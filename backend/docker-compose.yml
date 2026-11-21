@@ -1,4 +1,8 @@
-# 2단계: PostgreSQL만 실행 (4단계에서 FastAPI 서비스가 추가될 예정)
+# 4단계: PostgreSQL(db) + FastAPI(api)를 함께 실행
+#   켜기:   docker compose up -d --build
+#   상태:   docker compose ps
+#   로그:   docker compose logs -f api
+#   끄기:   docker compose down        (데이터는 남음. -v 를 붙이면 데이터까지 삭제되니 주의)
 services:
   db:
     image: postgres:16
@@ -14,6 +18,29 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    build: .                  # 같은 폴더의 Dockerfile로 이미지를 만든다
+    image: readable-api
+    container_name: readable-api
+    restart: unless-stopped
+    env_file: .env            # POSTGRES_USER/PASSWORD/DB, RECOMMENDER 등
+    environment:
+      # 컨테이너 안에서는 서비스 이름 'db'가 DB 주소 (.env 의 127.0.0.1 보다 우선)
+      DB_HOST: db
+      DB_PORT: "5432"
+    ports:
+      - "127.0.0.1:8000:8000" # 내 PC(127.0.0.1)에서만 접속 가능. 외부 공개는 Nginx가 담당
+    depends_on:
+      db:
+        condition: service_healthy  # DB가 healthy가 된 뒤에 FastAPI를 켠다
+    healthcheck:
+      # 파이썬 기본 기능만으로 /health 를 불러서 확인 (curl이 없는 slim 이미지라서)
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
 volumes:
   pgdata:

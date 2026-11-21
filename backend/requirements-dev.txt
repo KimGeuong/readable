@@ -1,0 +1,7 @@
+# NOTE: keep this file ASCII-only (Windows pip reads it as cp949)
+# Development packages = runtime packages + test tools (not in the Docker image)
+-r requirements.txt
+
+# test
+pytest==8.3.4
+httpx==0.28.1

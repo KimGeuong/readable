@@ -3,20 +3,44 @@
 ## 처음 한 번만
 ```powershell
 cd C:\dev\readable\backend
-python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
 Copy-Item .env.example .env      # 그다음 .env 의 POSTGRES_PASSWORD 를 바꾸기
+
+# (내 PC에서 테스트·개발할 때만) 파이썬 환경
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+```
+- `requirements.txt` = 서버 실행용 (Docker 이미지에 들어감)
+- `requirements-dev.txt` = 서버 실행용 + 테스트 도구 (내 PC 전용)
+
+## 방법 1: Docker로 DB + API 함께 실행 (기본)
+```powershell
+docker compose up -d --build                        # DB가 healthy 된 뒤 API가 켜짐
+docker compose ps                                   # 둘 다 (healthy) 면 준비 완료
+docker compose exec api python -m scripts.seed_sample   # 표 만들기 + [샘플] 데이터 (처음 한 번)
+docker compose logs -f api                          # API 로그 보기 (나가기: Ctrl+C)
+docker compose down                                 # 끄기 (데이터 유지)
+```
+- API: http://127.0.0.1:8000/docs (127.0.0.1에서만 접속 가능)
+- 코드를 바꿨으면 `docker compose up -d --build`로 다시 만들기 (`--reload` 없음)
+- 컨테이너 안에서 API는 `DB_HOST=db`로 DB에 접속합니다 (docker-compose.yml에서 지정)
+
+## 방법 2: DB만 Docker, API는 내 PC에서 (코드 고치면서 바로 확인할 때)
+```powershell
+docker compose stop api                             # 8000번 포트를 비우기
+docker compose up -d db
+.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+- 이때는 `.env`의 `DB_HOST=127.0.0.1`로 접속합니다.
+
+## 테스트
+```powershell
+.venv\Scripts\python -m pytest -q      # 메모리 SQLite 사용, Docker 꺼져 있어도 됨
 ```
 
-## DB 실행 (Docker)
-```powershell
-docker compose up -d                       # PostgreSQL 켜기 (127.0.0.1:5432)
-docker compose ps                          # 상태 확인 (healthy 이면 준비 완료)
-.venv\Scripts\python -m scripts.seed_sample   # 표 만들기 + [샘플] 데이터 넣기
-docker compose stop                        # 끄기 (데이터 유지)
-docker compose down -v                     # 완전 삭제 (데이터까지 삭제, 주의)
-```
-DB 안 직접 보기:
+## 설정
+- 추천기 선택: `.env`의 `RECOMMENDER` (지금은 `mock`만 가능, 없으면 mock). 서버가 켜질 때 한 번 읽으므로 바꾸면 재시작하세요 (`docker compose up -d`).
+
+## DB 안 직접 보기
 ```powershell
 docker exec -it readable-db psql -U readable -d readable
 # psql 안에서: \dt (표 목록), SELECT * FROM books; , \q (나가기)
@@ -28,26 +52,20 @@ docker exec -it readable-db psql -U readable -d readable
 # 방법 A: 데이터는 두고 인덱스만 추가 (holdings.isbn13 인덱스)
 docker exec readable-db psql -U readable -d readable -c "CREATE INDEX IF NOT EXISTS ix_holdings_isbn13 ON holdings (isbn13);"
 
-# 방법 B: DB를 통째로 지우고 새로 만들기 (샘플 데이터만 있을 때 권장, 데이터 모두 삭제)
+# 방법 B: DB를 통째로 지우고 새로 만들기 (⚠️ 데이터 모두 삭제, 샘플 데이터만 있을 때만)
 docker compose down -v
-docker compose up -d
-.venv\Scripts\python -m scripts.seed_sample
+docker compose up -d --build
+docker compose exec api python -m scripts.seed_sample
 ```
 
-## API 서버 실행
-```powershell
-.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-```
-- API 문서: http://127.0.0.1:8000/docs
-- 테스트: `.venv\Scripts\python -m pytest -q` (메모리 SQLite 사용, Docker 꺼져 있어도 됨)
-- ※ API는 PostgreSQL을 읽습니다. 서버 켜기 전에 DB 실행 + seed 가 되어 있어야 합니다.
-- 추천기 선택: `.env`의 `RECOMMENDER` (지금은 `mock`만 가능, 없으면 mock). 서버가 켜질 때 한 번 읽으므로 바꾸면 서버를 재시작하세요.
+## 배포
+Azure VM(Ubuntu) 배포 순서는 [docs/VM배포메모.md](../docs/VM배포메모.md)를 참고하세요.
 
 ## 폴더 구조
 ```
 backend/
   app/
-    main.py        앱 시작점, 라우터를 모음
+    main.py        앱 시작점, 라우터를 모음, 서버 시작 때 추천기 준비(lifespan)
     schemas.py     요청/응답 데이터 모양 (Pydantic)
     config.py      .env 에서 설정 읽기
     db.py          DB 연결 준비
@@ -61,6 +79,11 @@ backend/
   tests/
     conftest.py    테스트 준비 (메모리 SQLite + 샘플 데이터)
     test_api.py    API 테스트
-  docker-compose.yml  PostgreSQL 실행 설정
+    test_recommender.py 추천 모듈 테스트
+  Dockerfile          FastAPI 이미지 만드는 방법
+  .dockerignore       이미지에서 뺄 파일 (.env, .venv, tests 등)
+  docker-compose.yml  DB + API 함께 실행 설정
+  requirements.txt    서버 실행용 패키지
+  requirements-dev.txt 테스트 도구 포함 (내 PC 전용)
   .env.example     설정 양식 (.env 는 git에 안 올라감)
 ```
