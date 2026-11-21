@@ -6,7 +6,7 @@ Pydantic 모델을 쓰면 FastAPI가 자동으로
 - /docs 문서 자동 생성
 을 해준다.
 """
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Holding(BaseModel):
@@ -51,6 +51,9 @@ class ErrorResponse(BaseModel):
 
 
 class Library(BaseModel):
+    # DB에서 꺼낸 객체(models.Library)를 그대로 이 모양으로 바꿀 수 있게 허용
+    model_config = ConfigDict(from_attributes=True)
+
     lib_code: str
     name: str
     address: str

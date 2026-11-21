@@ -1,32 +1,51 @@
-"""추천 API (1단계: 고정된 가짜 결과를 돌려주는 Mock)
+"""추천 API
 
-3단계에서 실제 추천 로직을 별도 모듈로 분리할 예정이다.
-지금은 '응답 형식'을 먼저 확정하는 것이 목적이다.
+이 파일은 '연결'만 한다:
+  1) 추천기(recommender.py)에게 isbn13 + 점수 목록을 받고
+  2) DB(crud.py)에서 책 제목·소장 도서관을 채워서
+  3) 약속한 응답 모양(schemas.py)으로 돌려준다.
 """
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
-from app import mock_data
-from app.routers.books import get_holdings
+from app import crud
+from app.db import get_db
+from app.models import Book
+from app.recommender import Recommender, get_recommender
 from app.schemas import RecommendedBook, RecommendRequest, RecommendResponse
 
 router = APIRouter(prefix="/api")
 
 
+def make_reason(query: str, book: Book) -> str:
+    """[임시] 추천 이유 문장. AI가 붙으면 더 구체적인 이유로 바뀔 예정"""
+    return f"[샘플] '{query}' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
+
+
 @router.post("/recommend", response_model=RecommendResponse)
-def recommend(req: RecommendRequest):
+def recommend(
+    req: RecommendRequest,
+    db: Session = Depends(get_db),  # 요청마다 DB 세션을 자동으로 받음
+    recommender: Recommender = Depends(get_recommender),  # 지금 쓸 추천기를 자동으로 받음
+):
+    recs = recommender.recommend(db, req.query, req.genre, req.lib_codes, req.top_k)
+
+    isbns = [r.isbn13 for r in recs]
+    books = crud.get_books(db, isbns)
+    holdings = crud.get_holdings(db, isbns, req.lib_codes)
+
     results = []
-    for i, book in enumerate(mock_data.BOOKS):
-        holdings = get_holdings(book["isbn13"])
-        # 도서관 코드가 주어졌으면 그 도서관 소장 정보만 남긴다
-        if req.lib_codes:
-            holdings = [h for h in holdings if h.lib_code in req.lib_codes]
+    for r in recs:  # 추천기가 정한 순서(점수 순)를 그대로 유지
+        book = books.get(r.isbn13)
+        if book is None:
+            continue  # 추천기가 DB에 없는 책을 주면 건너뜀 (AI 교체 대비 안전장치)
         results.append(
             RecommendedBook(
-                isbn13=book["isbn13"],
-                title=book["title"],
-                score=round(0.9 - i * 0.1, 2),  # 가짜 점수
-                reason=f"[샘플] '{req.query}'와(과) 관련 있어 보이는 책입니다",
-                holdings=holdings,
+                isbn13=book.isbn13,
+                title=book.title,
+                score=r.score,
+                reason=make_reason(req.query, book),
+                holdings=holdings[r.isbn13],
             )
         )
-    return RecommendResponse(books=results[: req.top_k])
+    return RecommendResponse(books=results)

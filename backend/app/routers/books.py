@@ -1,20 +1,12 @@
 """책 상세 API"""
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 
-from app import mock_data
-from app.schemas import BookDetail, ErrorResponse, Holding
+from app import crud
+from app.db import get_db
+from app.schemas import BookDetail, ErrorResponse
 
 router = APIRouter(prefix="/api")
-
-
-def get_holdings(isbn13: str) -> list[Holding]:
-    """이 책을 가진 도서관 목록 (도서관 홈페이지 주소 포함)"""
-    homepages = {lib["lib_code"]: lib["homepage"] for lib in mock_data.LIBRARIES}
-    return [
-        Holding(lib_code=h["lib_code"], homepage=homepages.get(h["lib_code"], ""))
-        for h in mock_data.HOLDINGS
-        if h["isbn13"] == isbn13
-    ]
 
 
 @router.get(
@@ -29,9 +21,16 @@ def get_holdings(isbn13: str) -> list[Holding]:
         }
     },
 )
-def get_book(isbn13: str):
-    book = next((b for b in mock_data.BOOKS if b["isbn13"] == isbn13), None)
+def get_book(isbn13: str, db: Session = Depends(get_db)):
+    book = crud.get_book(db, isbn13)
     if book is None:
         # 없는 책이면 404 (Not Found)
         raise HTTPException(status_code=404, detail="책을 찾을 수 없습니다")
-    return BookDetail(**book, holdings=get_holdings(isbn13))
+    return BookDetail(
+        isbn13=book.isbn13,
+        title=book.title,
+        authors=book.authors,
+        publisher=book.publisher,
+        description=book.description,
+        holdings=crud.get_holdings(db, [isbn13])[isbn13],
+    )

@@ -4,7 +4,8 @@
   - ISBN은 일부러 979000... 으로 시작하는 가짜 번호
   - 도서관 코드는 SAMPLE 로 시작
   - 제목/이름에는 [샘플] 표시
-1단계 Mock API와 2단계 DB 샘플 넣기 스크립트(scripts/seed_sample.py)가 함께 사용한다.
+3단계부터 API는 이 파일을 읽지 않고 DB를 읽는다.
+이 파일은 DB 샘플 넣기 스크립트(scripts/seed_sample.py)와 테스트만 사용한다.
 """
 from datetime import date
 
