@@ -1,0 +1,10 @@
+# 모든 텍스트 파일의 줄바꿈을 LF로 통일 (Windows/Linux(Azure VM) 어디서나 같게)
+* text=auto eol=lf
+
+# 이미지 등은 바이너리로 취급 (줄바꿈 변환 금지)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary

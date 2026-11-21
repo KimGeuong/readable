@@ -45,6 +45,11 @@ class BookDetail(BaseModel):
     holdings: list[Holding]
 
 
+class ErrorResponse(BaseModel):
+    """에러 응답 모양 (예: 404일 때 {"detail": "책을 찾을 수 없습니다"})"""
+    detail: str
+
+
 class Library(BaseModel):
     lib_code: str
     name: str

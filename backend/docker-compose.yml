@@ -1,0 +1,19 @@
+# 2단계: PostgreSQL만 실행 (4단계에서 FastAPI 서비스가 추가될 예정)
+services:
+  db:
+    image: postgres:16
+    container_name: readable-db
+    restart: unless-stopped
+    env_file: .env            # 비밀번호 등은 .env 에서 읽음
+    ports:
+      - "127.0.0.1:5432:5432" # 내 PC(127.0.0.1)에서만 접속 가능
+    volumes:
+      - pgdata:/var/lib/postgresql/data  # 컨테이너를 지워도 데이터 유지
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

@@ -39,6 +39,11 @@ def test_book_없으면_404():
     assert r.status_code == 404
 
 
+def test_docs에_404_표시():
+    spec = client.get("/openapi.json").json()
+    assert "404" in spec["paths"]["/api/books/{isbn13}"]["get"]["responses"]
+
+
 def test_libraries():
     r = client.get("/api/libraries")
     assert r.status_code == 200
