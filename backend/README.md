@@ -22,6 +22,18 @@ docker exec -it readable-db psql -U readable -d readable
 # psql 안에서: \dt (표 목록), SELECT * FROM books; , \q (나가기)
 ```
 
+### 표 구조가 바뀌었을 때 (예: 인덱스 추가)
+`create_all`은 이미 있는 표를 고치지 않습니다. 둘 중 하나를 실행하세요.
+```powershell
+# 방법 A: 데이터는 두고 인덱스만 추가 (holdings.isbn13 인덱스)
+docker exec readable-db psql -U readable -d readable -c "CREATE INDEX IF NOT EXISTS ix_holdings_isbn13 ON holdings (isbn13);"
+
+# 방법 B: DB를 통째로 지우고 새로 만들기 (샘플 데이터만 있을 때 권장, 데이터 모두 삭제)
+docker compose down -v
+docker compose up -d
+.venv\Scripts\python -m scripts.seed_sample
+```
+
 ## API 서버 실행
 ```powershell
 .venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
@@ -29,6 +41,7 @@ docker exec -it readable-db psql -U readable -d readable
 - API 문서: http://127.0.0.1:8000/docs
 - 테스트: `.venv\Scripts\python -m pytest -q` (메모리 SQLite 사용, Docker 꺼져 있어도 됨)
 - ※ API는 PostgreSQL을 읽습니다. 서버 켜기 전에 DB 실행 + seed 가 되어 있어야 합니다.
+- 추천기 선택: `.env`의 `RECOMMENDER` (지금은 `mock`만 가능, 없으면 mock). 서버가 켜질 때 한 번 읽으므로 바꾸면 서버를 재시작하세요.
 
 ## 폴더 구조
 ```

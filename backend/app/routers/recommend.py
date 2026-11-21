@@ -44,7 +44,8 @@ def recommend(
                 isbn13=book.isbn13,
                 title=book.title,
                 score=r.score,
-                reason=make_reason(req.query, book),
+                # 추천기가 이유를 줬으면 그것을, 없으면 기본 문장을 사용
+                reason=r.reason or make_reason(req.query, book),
                 holdings=holdings[r.isbn13],
             )
         )

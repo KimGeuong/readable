@@ -11,6 +11,8 @@ import os
 os.environ.setdefault("POSTGRES_USER", "test")
 os.environ.setdefault("POSTGRES_PASSWORD", "test")
 os.environ.setdefault("POSTGRES_DB", "test")
+# .env 에 다른 추천기가 설정돼 있어도 테스트는 항상 mock 으로
+os.environ["RECOMMENDER"] = "mock"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -23,7 +25,7 @@ from app.main import app  # noqa: E402
 from scripts.seed_sample import seed  # noqa: E402
 
 
-def _make_client(with_sample: bool) -> TestClient:
+def _make_session_factory(with_sample: bool):
     # sqlite:// = 메모리 DB. StaticPool = 테스트 동안 같은 메모리 DB를 계속 사용
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -33,7 +35,10 @@ def _make_client(with_sample: bool) -> TestClient:
     if with_sample:
         with TestSession() as db:
             seed(db)
+    return TestSession
 
+
+def _client_with(TestSession):
     def override_get_db():
         db = TestSession()
         try:
@@ -43,18 +48,27 @@ def _make_client(with_sample: bool) -> TestClient:
 
     # API가 get_db를 부르면, 진짜 DB 대신 테스트 DB를 주도록 바꿔치기
     app.dependency_overrides[get_db] = override_get_db
-    return TestClient(app)
+    # with 로 열어야 서버 시작(lifespan: 추천기 만들기)이 실행된다
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture
 def client():
-    """[샘플] 데이터가 들어 있는 테스트 DB"""
-    yield _make_client(with_sample=True)
-    app.dependency_overrides.clear()
+    """[샘플] 데이터가 들어 있는 테스트 DB에 연결된 API"""
+    yield from _client_with(_make_session_factory(with_sample=True))
 
 
 @pytest.fixture
 def empty_client():
-    """아무 데이터도 없는 테스트 DB"""
-    yield _make_client(with_sample=False)
-    app.dependency_overrides.clear()
+    """아무 데이터도 없는 테스트 DB에 연결된 API"""
+    yield from _client_with(_make_session_factory(with_sample=False))
+
+
+@pytest.fixture
+def db():
+    """[샘플] 데이터가 들어 있는 테스트 DB 세션 (함수를 직접 테스트할 때)"""
+    TestSession = _make_session_factory(with_sample=True)
+    with TestSession() as session:
+        yield session

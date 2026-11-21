@@ -12,6 +12,11 @@ from sqlalchemy import URL
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 
+def get_recommender_name() -> str:
+    """사용할 추천기 이름 (없으면 mock)"""
+    return os.getenv("RECOMMENDER", "mock")
+
+
 def get_database_url() -> URL:
     # URL.create 를 쓰면 비밀번호에 특수문자가 있어도 안전하게 처리된다
     return URL.create(

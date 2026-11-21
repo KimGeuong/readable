@@ -38,7 +38,8 @@ class Holding(Base):
 
     # (도서관, 책) 쌍이 한 줄을 구분하는 기준 = 복합 기본키
     lib_code: Mapped[str] = mapped_column(ForeignKey("libraries.lib_code"), primary_key=True)
-    isbn13: Mapped[str] = mapped_column(ForeignKey("books.isbn13"), primary_key=True)
+    # index=True: 기본키 순서가 (lib_code, isbn13)라서 "이 책을 가진 도서관" 찾기용 인덱스를 따로 둔다
+    isbn13: Mapped[str] = mapped_column(ForeignKey("books.isbn13"), primary_key=True, index=True)
     reg_date: Mapped[date | None] = mapped_column(default=None)  # 도서관 등록일
     shelf: Mapped[str | None] = mapped_column(String(100), default=None)  # 서가 위치
 

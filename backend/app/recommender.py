@@ -1,16 +1,19 @@
 """추천 모듈: "어떤 책을, 몇 점으로 추천할지"만 결정한다.
 
-약속(인터페이스): recommend(...)는 [Recommendation(isbn13, score), ...] 를 점수 높은 순으로 돌려준다.
+약속(인터페이스): recommend(...)는 [Recommendation(isbn13, score, reason?), ...] 를 점수 높은 순으로 돌려준다.
 - 책 제목, 소장 도서관, 응답 모양 만들기는 router(routers/recommend.py)가 한다.
-- 그래서 나중에 AI 모델로 바꿀 때는, 같은 약속을 지키는 클래스를 만들고
-  get_recommender()가 그것을 돌려주게 바꾸기만 하면 된다.
+- 어떤 추천기를 쓸지는 .env 의 RECOMMENDER 값으로 고른다 (build_recommender).
+- 추천기는 서버가 켜질 때 한 번만 만들어 app.state 에 보관한다 (main.py의 lifespan).
 
-지금은 MockRecommender: 규칙으로 후보를 고르고 '가짜 점수'를 매긴다.
+나중에 AI 추천기를 붙일 때:
+  1) Recommender 약속을 지키는 클래스를 만들고 (AI 결과를 filter_candidates로 거르기)
+  2) build_recommender()에 RECOMMENDER 이름 하나를 추가하면 된다.
 """
 import hashlib
 from dataclasses import dataclass
 from typing import Protocol
 
+from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,9 +22,10 @@ from app.models import Book, Holding, PopularitySnapshot
 
 @dataclass
 class Recommendation:
-    """추천 결과 한 건: 책 번호와 점수만"""
+    """추천 결과 한 건: 책 번호와 점수 (+ 추천 이유는 선택)"""
     isbn13: str
     score: float
+    reason: str | None = None  # 추천기가 이유를 주면 사용, 없으면 router가 기본 문장을 붙임
 
 
 class Recommender(Protocol):
@@ -36,6 +40,10 @@ class Recommender(Protocol):
         top_k: int,
     ) -> list[Recommendation]: ...
 
+
+# ---------------------------------------------------------------------------
+# 공통 규칙: 어떤 추천기를 쓰든 "빌릴 수 있는 숨은 책"만 남긴다
+# ---------------------------------------------------------------------------
 
 # 장르 이름 → KDC(한국십진분류) 앞자리
 GENRE_TO_KDC = {
@@ -52,6 +60,57 @@ def genre_to_kdc_prefix(genre: str) -> str | None:
     return GENRE_TO_KDC.get(g)
 
 
+def filter_candidates(
+    db: Session,
+    isbns: list[str] | None,
+    genre: str | None,
+    lib_codes: list[str] | None,
+) -> list[str]:
+    """후보 책 중에서 우리 규칙을 통과한 책 번호만 돌려준다.
+
+    규칙
+      1) 소장 중인 책만 (lib_codes가 오면 그 도서관에 있는 책만)
+      2) 인기 목록(popularity_snapshots)에 있는 책은 제외
+      3) genre가 오면 kdc 앞자리로 필터 (모르는 장르면 빈 결과)
+
+    isbns
+      - None  : DB의 모든 책을 후보로 (Mock 추천기)
+      - 목록  : 그 책들만 검사 (AI가 준 후보를 거를 때). 돌려줄 때 원래 순서를 유지한다.
+    """
+    if isbns is not None and not isbns:
+        return []
+
+    # 소장 중인 책 번호 목록 (서브쿼리: 쿼리 안에 들어가는 쿼리)
+    held = select(Holding.isbn13)
+    if lib_codes:
+        held = held.where(Holding.lib_code.in_(lib_codes))
+
+    # 인기 목록에 있는 책 번호 목록
+    popular = select(PopularitySnapshot.isbn13)
+
+    stmt = select(Book.isbn13).where(
+        Book.isbn13.in_(held),
+        Book.isbn13.not_in(popular),
+    )
+
+    if genre:
+        prefix = genre_to_kdc_prefix(genre)
+        if prefix is None:
+            return []  # 모르는 장르 → 추천 없음
+        stmt = stmt.where(Book.kdc.startswith(prefix))
+
+    if isbns is None:
+        return list(db.scalars(stmt.order_by(Book.isbn13)))
+
+    stmt = stmt.where(Book.isbn13.in_(isbns))
+    passed = set(db.scalars(stmt))
+    return [i for i in isbns if i in passed]  # 들어온 순서 그대로
+
+
+# ---------------------------------------------------------------------------
+# 추천기들
+# ---------------------------------------------------------------------------
+
 def fake_score(query: str, isbn13: str) -> float:
     """[가짜 점수] 질문+ISBN으로 0.50~0.99 사이 숫자를 만든다.
 
@@ -63,41 +122,28 @@ def fake_score(query: str, isbn13: str) -> float:
 
 
 class MockRecommender:
-    """규칙 기반 임시 추천기
-
-    1) 소장 중인 책만 (lib_codes가 오면 그 도서관에 있는 책만)
-    2) 인기 목록(popularity_snapshots)에 있는 책은 제외 → '숨은 책' 추천
-    3) genre가 오면 kdc 앞자리로 필터
-    4) 가짜 점수로 정렬해서 top_k개
-    """
+    """규칙 기반 임시 추천기: 규칙을 통과한 책 전부에 가짜 점수를 매겨 top_k개"""
 
     def recommend(self, db, query, genre, lib_codes, top_k):
-        # 소장 중인 책 번호 목록 (서브쿼리: 쿼리 안에 들어가는 쿼리)
-        held = select(Holding.isbn13)
-        if lib_codes:
-            held = held.where(Holding.lib_code.in_(lib_codes))
-
-        # 인기 목록에 있는 책 번호 목록
-        popular = select(PopularitySnapshot.isbn13)
-
-        stmt = select(Book.isbn13).where(
-            Book.isbn13.in_(held),
-            Book.isbn13.not_in(popular),
-        )
-
-        if genre:
-            prefix = genre_to_kdc_prefix(genre)
-            if prefix is None:
-                return []  # 모르는 장르 → 추천 없음
-            stmt = stmt.where(Book.kdc.startswith(prefix))
-
-        isbns = db.scalars(stmt).all()
+        isbns = filter_candidates(db, None, genre, lib_codes)
         recs = [Recommendation(isbn13=i, score=fake_score(query, i)) for i in isbns]
         # 점수 높은 순, 점수가 같으면 ISBN 순 (항상 같은 순서가 나오게)
         recs.sort(key=lambda r: (-r.score, r.isbn13))
         return recs[:top_k]
 
 
-def get_recommender() -> Recommender:
-    """지금 사용할 추천기를 돌려준다. AI로 바꿀 때는 여기만 바꾼다."""
-    return MockRecommender()
+def build_recommender(name: str) -> Recommender:
+    """RECOMMENDER 이름으로 추천기를 만든다. 서버가 켜질 때 한 번만 호출된다.
+
+    모르는 이름이면 서버가 아예 켜지지 않게 에러를 낸다 (잘못된 설정을 빨리 발견).
+    """
+    name = name.strip().lower()
+    if name == "mock":
+        return MockRecommender()
+    # 나중에 추가 예: if name == "azure": return AzureMlRecommender(...)
+    raise ValueError(f"알 수 없는 RECOMMENDER 값입니다: {name!r} (사용 가능: mock)")
+
+
+def get_recommender(request: Request) -> Recommender:
+    """API 요청마다 '서버가 켜질 때 만들어 둔' 추천기를 꺼내 준다 (새로 만들지 않음)."""
+    return request.app.state.recommender
