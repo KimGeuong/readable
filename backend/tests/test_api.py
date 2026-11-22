@@ -61,6 +61,17 @@ def test_recommend_장르_이름(client):
     assert isbns_of(r) == [B1]  # 문학 중 4번은 인기 책이라 빠짐
 
 
+def test_recommend_장르_별칭(client):
+    # "소설"로 보내도 "8"(문학)로 보낸 것과 응답이 완전히 같아야 한다 (응답 형식 그대로)
+    by_alias = client.post("/api/recommend", json={"query": "모험", "genre": "소설"})
+    by_code = client.post("/api/recommend", json={"query": "모험", "genre": "8"})
+    assert by_alias.status_code == 200
+    assert isbns_of(by_alias) == [B1]
+    assert by_alias.json() == by_code.json()
+    for b in by_alias.json()["books"]:
+        assert set(b) == {"isbn13", "title", "score", "reason", "holdings"}
+
+
 def test_recommend_장르_숫자(client):
     r = client.post("/api/recommend", json={"query": "과학", "genre": "4"})
     assert isbns_of(r) == [B2]  # 5번은 소장 없음이라 빠짐

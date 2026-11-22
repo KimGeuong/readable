@@ -14,6 +14,7 @@ from app.recommender import (
     Recommendation,
     build_recommender,
     filter_candidates,
+    genre_to_kdc_prefix,
     get_recommender,
 )
 
@@ -42,6 +43,13 @@ def test_filter_장르와_도서관(db):
     assert filter_candidates(db, None, "문학", None) == [B1]
     assert filter_candidates(db, None, None, ["SAMPLE002"]) == [B1, B3]
     assert filter_candidates(db, None, "없는장르", None) == []
+
+
+@pytest.mark.parametrize("alias", ["소설", "시", "에세이", "수필", " 소설 "])
+def test_장르_별칭은_문학(db, alias):
+    # 문학의 하위 장르 이름(별칭)도 문학(8)으로 바뀌고, 결과도 "문학"과 같아야 한다
+    assert genre_to_kdc_prefix(alias) == "8"
+    assert filter_candidates(db, None, alias, None) == [B1]
 
 
 # ---------- RECOMMENDER 설정 ----------
