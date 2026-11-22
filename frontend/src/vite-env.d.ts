@@ -1,0 +1,11 @@
+// .env 의 VITE_ 값들이 어떤 타입인지 TypeScript에게 알려주는 파일
+// (여기에 적어 두면 import.meta.env.VITE_API_BASE_URL 을 쓸 때 자동완성과 오타 검사가 됨)
+
+interface ImportMetaEnv {
+  /** 백엔드(FastAPI) 주소. 예: http://127.0.0.1:8000 */
+  readonly VITE_API_BASE_URL: string
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv
+}
