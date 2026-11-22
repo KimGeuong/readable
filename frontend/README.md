@@ -17,8 +17,16 @@ npm run dev
 - 코드를 저장하면 화면이 바로 바뀝니다 (HMR)
 - `.env`를 바꾸면 개발 서버를 껐다(Ctrl+C) 다시 켜야 적용됩니다
 
+## 가짜 / 실제 API 바꾸기 (`.env` 한 줄)
+```
+VITE_API_MODE=real   # 실제 백엔드 (VITE_API_BASE_URL, 기본) — 백엔드가 켜져 있어야 함
+VITE_API_MODE=mock   # 가짜 데이터 — 백엔드 없이 동작, 화면 위에 노란 "가짜 데이터 모드" 띠 표시
+```
+- 실제 모드는 백엔드 CORS 허용 주소가 `http://localhost:5173`이어야 합니다. 그래서 브라우저도 **localhost**로 여세요 (127.0.0.1:5173은 다른 주소로 취급됨).
+- 요청 시간 제한은 10초입니다(`api/http.ts`). 넘으면 "서버에 연결할 수 없어요" 화면이 나옵니다.
+
 ## 상태 화면 확인용 (가짜 API 전용, 개발 서버에서만)
-주소 뒤에 붙이면 켜지고, 지우면 꺼집니다. 배포용 빌드에서는 동작하지 않습니다.
+`VITE_API_MODE=mock`일 때만 동작합니다. 주소 뒤에 붙이면 켜지고, 지우면 꺼집니다. 배포용 빌드에서는 동작하지 않습니다.
 
 | 주소 | 확인할 화면 |
 |---|---|
@@ -59,7 +67,8 @@ frontend/
         ErrorState.tsx      요청 실패
     hooks/useApi.ts  불러오기 공통 훅 (loading / success / error + 다시 시도)
     api/            데이터를 받는 창구 (화면은 api/index.ts 만 사용)
-      index.ts            지금은 mock.ts 를 연결 (R4에서 실제 API로 교체)
+      index.ts            VITE_API_MODE 에 따라 http.ts 또는 mock.ts 연결
+      http.ts             실제 API (axios, 시간 제한 10초, 에러 → ApiError)
       mock.ts             [샘플] 가짜 데이터 + 가짜 API
       mockOptions.ts      가짜 지연·실패 설정 (?mock_delay, ?mock_fail)
       errors.ts           ApiError (network / server / validation / not_found)

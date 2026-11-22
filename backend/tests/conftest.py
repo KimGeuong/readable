@@ -13,6 +13,8 @@ os.environ.setdefault("POSTGRES_PASSWORD", "test")
 os.environ.setdefault("POSTGRES_DB", "test")
 # .env 에 다른 추천기가 설정돼 있어도 테스트는 항상 mock 으로
 os.environ["RECOMMENDER"] = "mock"
+# .env 에 다른 CORS 주소가 있어도 테스트는 항상 기본 주소로
+os.environ["CORS_ALLOW_ORIGINS"] = "http://localhost:5173"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

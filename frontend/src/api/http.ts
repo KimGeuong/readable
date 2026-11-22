@@ -1,0 +1,80 @@
+// [실제 API] axios로 백엔드(FastAPI)를 부른다.
+// 가짜 API(mock.ts)와 함수 이름·모양이 같고, 실패하면 똑같이 ApiError 를 던진다.
+//   → 화면(R3의 오류 화면 포함)은 어느 쪽이 연결돼 있는지 몰라도 된다.
+//
+// axios: 브라우저에서 서버로 HTTP 요청을 보내는 라이브러리 (JSON 변환, 시간 제한, 에러 구분이 편함)
+import axios, { type AxiosInstance } from 'axios'
+import type {
+  BookDetail,
+  Library,
+  RecommendRequest,
+  RecommendResponse,
+} from '../types/api.ts'
+import { ApiError } from './errors.ts'
+
+/** 요청 시간 제한: 10초 안에 응답이 없으면 포기하고 '연결 실패'로 처리 */
+export const REQUEST_TIMEOUT_MS = 10_000
+
+/** axios 에러 → 우리 ApiError 4종류로 바꾸기 */
+export function toApiError(error: unknown): ApiError {
+  if (axios.isAxiosError(error)) {
+    const status = error.response?.status
+    if (status === undefined) {
+      // 응답 자체를 못 받음: 서버 꺼짐, 시간 초과, 인터넷 끊김, CORS 거절 등
+      return new ApiError('network', null, error.message)
+    }
+    if (status === 404) return new ApiError('not_found', status, error.message)
+    if (status === 422) return new ApiError('validation', status, error.message)
+    return new ApiError('server', status, error.message) // 500번대, 그 밖의 상태 코드
+  }
+  if (error instanceof ApiError) return error
+  return new ApiError('server', null, String(error))
+}
+
+/** 응답 모양이 예상과 다르면 (예: HTML 오류 페이지) 서버 오류로 처리 */
+function expect(ok: boolean, what: string): void {
+  if (!ok) throw new ApiError('server', null, `예상과 다른 응답 형식: ${what}`)
+}
+
+/** 백엔드 주소를 받아 API 함수 묶음을 만든다 (테스트에서 다른 주소로도 만들 수 있게) */
+export function createHttpApi(baseURL: string, timeout: number = REQUEST_TIMEOUT_MS) {
+  const client: AxiosInstance = axios.create({
+    baseURL,
+    timeout,
+    headers: { 'Content-Type': 'application/json' },
+  })
+
+  /** 요청을 보내고, 실패하면 ApiError 로 바꿔서 던진다 */
+  async function call<T>(send: () => Promise<{ data: T }>): Promise<T> {
+    try {
+      const res = await send()
+      return res.data
+    } catch (error) {
+      throw toApiError(error)
+    }
+  }
+
+  return {
+    /** POST /api/recommend */
+    async recommend(req: RecommendRequest): Promise<RecommendResponse> {
+      const data = await call(() => client.post<RecommendResponse>('/api/recommend', req))
+      expect(Array.isArray(data?.books), 'recommend.books')
+      return data
+    },
+
+    /** GET /api/books/{isbn13} (없으면 ApiError('not_found')) */
+    async getBook(isbn13: string): Promise<BookDetail> {
+      // encodeURIComponent: 주소에 특수문자가 들어가도 안전하게
+      const data = await call(() => client.get<BookDetail>(`/api/books/${encodeURIComponent(isbn13)}`))
+      expect(typeof data?.isbn13 === 'string' && Array.isArray(data?.holdings), 'book')
+      return data
+    },
+
+    /** GET /api/libraries */
+    async getLibraries(): Promise<Library[]> {
+      const data = await call(() => client.get<Library[]>('/api/libraries'))
+      expect(Array.isArray(data), 'libraries')
+      return data
+    },
+  }
+}

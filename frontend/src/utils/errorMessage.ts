@@ -1,7 +1,8 @@
 // 에러 → 사용자용 안내 문장
 // ⚠️ 서버가 보낸 자세한 오류 내용(에러 메시지, 코드 위치 등)은 절대 화면에 보여주지 않는다.
 //    보안상 서버 내부 정보가 드러날 수 있고, 사용자에게는 도움이 안 되기 때문.
-import { ApiError, type ApiErrorKind } from '../api/index.ts'
+// 에러 종류만 필요하므로 api/index.ts(설정·연결 포함)가 아니라 errors.ts 를 직접 가져온다
+import { ApiError, type ApiErrorKind } from '../api/errors.ts'
 
 /** 어떤 요청에서 난 에러인지 (같은 404라도 안내 문장이 다를 수 있음) */
 export type ErrorContext = 'recommend' | 'book'

@@ -71,6 +71,11 @@ $ chmod 600 .env               # 나만 읽을 수 있게
 - `DB_HOST=127.0.0.1`은 그대로 둬도 됩니다. api 컨테이너 안에서는 docker-compose.yml이 `DB_HOST=db`로 덮어씁니다.
 - `.env`는 git에 올라가지 않습니다. VM에서 직접 만들고 **비밀번호는 따로 안전하게 보관**합니다.
 - ⚠️ DB는 **처음 만들어질 때**의 비밀번호로 고정됩니다. 나중에 `.env` 비밀번호만 바꾸면 접속이 안 됩니다.
+- **CORS**: 프론트엔드를 열 주소를 적습니다. 끝에 `/`는 붙이지 않습니다.
+  ```
+  CORS_ALLOW_ORIGINS=https://<도메인>
+  ```
+  프론트와 API를 같은 도메인으로 서비스하면(아래 10번) 브라우저가 CORS 검사를 하지 않습니다. 그래도 정확한 주소를 적어 둡니다.
 
 ## 4. 실행
 
@@ -172,6 +177,47 @@ $ docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' >
 ```bash
 $ docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < ~/backup_<날짜>.sql
 ```
+
+## 10. 프론트엔드 올리기 (정적 파일)
+
+프론트엔드는 빌드하면 HTML·JS·CSS 파일(`dist/`)이 됩니다. 이 파일들은 Nginx가 그대로 보내 주면 됩니다.
+
+```bash
+# Node.js 설치 (한 번만, 22 이상)
+$ curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+$ sudo apt-get install -y nodejs
+
+$ cd ~/readable/frontend
+$ cp .env.example .env
+$ nano .env      # VITE_API_BASE_URL=https://<도메인>   VITE_API_MODE=real
+$ npm ci         # package-lock.json 그대로 설치
+$ npm run build  # → dist/
+$ sudo mkdir -p /var/www/readable
+$ sudo rsync -a --delete dist/ /var/www/readable/
+```
+Nginx 설정(`/etc/nginx/sites-available/readable`)의 `location /` 부분을 아래처럼 나눕니다.
+```nginx
+    root /var/www/readable;
+
+    # 화면 (빌드 결과)
+    location / {
+        try_files $uri /index.html;
+    }
+
+    # API → FastAPI
+    location /api/ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+```
+```bash
+$ sudo nginx -t && sudo systemctl reload nginx
+```
+- 프론트 `.env`를 바꿨으면 **다시 `npm run build`**를 해야 적용됩니다. 값이 빌드 파일 안에 들어가기 때문입니다.
+- `.env`의 값은 누구나 볼 수 있으니 비밀값은 넣지 않습니다.
 
 ## ⚠️ DB 데이터가 지워지는 명령 (함부로 실행 금지)
 

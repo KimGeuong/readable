@@ -39,6 +39,15 @@ docker compose up -d db
 
 ## 설정
 - 추천기 선택: `.env`의 `RECOMMENDER` (지금은 `mock`만 가능, 없으면 mock). 서버가 켜질 때 한 번 읽으므로 바꾸면 재시작하세요 (`docker compose up -d`).
+- CORS 허용 주소: `.env`의 `CORS_ALLOW_ORIGINS` (쉼표로 여러 개, `*` 금지, 없으면 `http://localhost:5173`). 허용 메서드는 GET·POST만.
+
+## 코드나 .env를 바꾼 뒤 다시 반영하기 (DB 데이터는 유지)
+```powershell
+docker compose up -d --build              # 백엔드 코드를 바꿨을 때: 이미지 다시 만들고 api 재시작
+docker compose up -d --force-recreate api # .env 만 바꿨을 때: api 컨테이너만 새로 만들기
+docker compose ps                         # 둘 다 (healthy) 인지 확인
+```
+⚠️ `docker compose down -v`는 DB 데이터까지 지우므로 이 용도로 쓰지 마세요.
 
 ## DB 안 직접 보기
 ```powershell

@@ -3,7 +3,9 @@
 
 interface ImportMetaEnv {
   /** 백엔드(FastAPI) 주소. 예: http://127.0.0.1:8000 */
-  readonly VITE_API_BASE_URL: string
+  readonly VITE_API_BASE_URL?: string
+  /** 'real' = 실제 백엔드, 'mock' = 가짜 데이터 (없으면 real) */
+  readonly VITE_API_MODE?: string
 }
 
 interface ImportMeta {

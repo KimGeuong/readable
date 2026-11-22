@@ -6,6 +6,7 @@
 //
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 import { useState } from 'react'
+import { API_MODE } from './config.ts'
 import { BookDetailPage } from './pages/BookDetailPage.tsx'
 import { ResultsPage } from './pages/ResultsPage.tsx'
 import { SearchPage } from './pages/SearchPage.tsx'
@@ -32,7 +33,14 @@ function App() {
 
   return (
     <main className="container">
-      {screen.name === 'search' && <SearchPage initial={lastRequest} onSearch={goResults} />}
+      {/* 가짜 데이터로 동작 중일 때만 보이는 안내 (시연 중 착각 방지) */}
+      {API_MODE === 'mock' && (
+        <p className="mode-banner" role="note">
+          가짜 데이터 모드입니다 (VITE_API_MODE=mock). 실제 도서관 데이터가 아니에요.
+        </p>
+      )}
+
+      {screen.name === 'search' &&<SearchPage initial={lastRequest} onSearch={goResults} />}
 
       {screen.name === 'results' && (
         <ResultsPage

@@ -63,6 +63,16 @@ a {
   white-space: nowrap;
 }
 
+/* 가짜 데이터 모드 안내 띠 */
+.mode-banner {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff8c5;
+  border: 1px solid #d4a72c;
+  font-size: 0.9rem;
+}
+
 /* ---------- 검색 화면 ---------- */
 .search-form {
   display: flex;

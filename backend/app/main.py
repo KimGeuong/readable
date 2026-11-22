@@ -2,8 +2,9 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import get_recommender_name
+from app.config import get_cors_origins, get_recommender_name
 from app.recommender import build_recommender
 from app.routers import books, health, libraries, recommend
 
@@ -17,6 +18,18 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="읽어볼래 API", version="0.1.0", lifespan=lifespan)
+
+# CORS: 다른 주소(프론트엔드 http://localhost:5173)의 화면이 브라우저에서 이 API를 부를 수 있게 허락
+#   - 허용 주소는 .env 의 CORS_ALLOW_ORIGINS (없으면 http://localhost:5173)
+#   - 이 API가 쓰는 GET, POST 만 허용
+#   - 로그인 쿠키를 쓰지 않으므로 allow_credentials=False
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_cors_origins(),
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+    allow_credentials=False,
+)
 
 app.include_router(health.router)
 app.include_router(recommend.router)

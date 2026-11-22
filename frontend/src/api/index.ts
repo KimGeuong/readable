@@ -1,8 +1,18 @@
 // 화면(컴포넌트)이 데이터를 받는 유일한 창구
 // 화면은 항상 이 파일에서만 import 한다:  import { recommend } from '../api/index.ts'
 //
-// 지금(R2~R3): 가짜 API(mock.ts)
-// R4에서:   아래 줄의 './mock.ts' 를 실제 API 파일(axios 사용)로 바꾸면 끝.
-//           함수 이름과 모양, 그리고 실패할 때 ApiError 를 던지는 약속이 같으므로 화면 코드는 고치지 않는다.
-export { getBook, getLibraries, recommend } from './mock.ts'
+// 가짜(mock)와 실제(real) 중 무엇을 쓸지는 frontend/.env 의 VITE_API_MODE 로 고른다.
+//   VITE_API_MODE=real  → http.ts (axios로 실제 백엔드)
+//   VITE_API_MODE=mock  → mock.ts (가짜 데이터, 시연 안전장치)
+// 두 쪽 모두 함수 이름·모양이 같고, 실패하면 ApiError 를 던지므로 화면 코드는 그대로다.
+import { API_BASE_URL, API_MODE } from '../config.ts'
+import { createHttpApi } from './http.ts'
+import * as mockApi from './mock.ts'
+
+const api = API_MODE === 'mock' ? mockApi : createHttpApi(API_BASE_URL)
+
+export const recommend = api.recommend
+export const getBook = api.getBook
+export const getLibraries = api.getLibraries
+
 export { ApiError, type ApiErrorKind } from './errors.ts'
