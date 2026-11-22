@@ -1,9 +1,11 @@
-// [가짜 API] R2용. 백엔드와 같은 형식(types/api.ts)으로 가짜 데이터를 돌려준다.
+// [가짜 API] R2~R3용. 백엔드와 같은 형식(types/api.ts)으로 가짜 데이터를 돌려준다.
 //
 // ※ 실제 책/도서관 정보가 아닙니다. backend/app/mock_data.py 의 [샘플] 데이터와 같게 맞췄고,
 //   링크 안전 검사를 확인하려고 http 홈페이지를 가진 도서관(SAMPLE003)을 하나 더 넣었습니다.
 // ※ 추천 규칙도 백엔드 MockRecommender 를 흉내 냅니다:
 //   소장 중인 책만 + 인기 목록 제외 + 장르(kdc 앞자리) 필터 + 가짜 점수 순 top_k
+//
+// ※ 상태 화면 확인용으로 일부러 느리게/실패하게 만들 수 있습니다 → mockOptions.ts 참고 (?mock_delay, ?mock_fail)
 //
 // R4에서 api/index.ts 가 이 파일 대신 실제 API 파일을 쓰도록 바꾸면 이 파일은 더 이상 쓰지 않는다.
 import type {
@@ -13,13 +15,18 @@ import type {
   RecommendRequest,
   RecommendResponse,
 } from '../types/api.ts'
-import { NotFoundError } from './errors.ts'
+import { ApiError } from './errors.ts'
+import { currentMockOptions, failureFor, type MockOperation } from './mockOptions.ts'
 
-/** 실제 네트워크처럼 약간 기다렸다가 응답 (밀리초) */
-const MOCK_DELAY_MS = 400
-
-function wait(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, MOCK_DELAY_MS))
+/** 실제 네트워크처럼 기다렸다가, 설정에 따라 일부러 실패시킨다 */
+async function simulate(operation: MockOperation): Promise<void> {
+  const { delayMs, fail } = currentMockOptions()
+  await new Promise((resolve) => setTimeout(resolve, delayMs))
+  const kind = failureFor(operation, fail)
+  if (kind) {
+    const status = { network: null, server: 500, validation: 422, not_found: 404 }[kind]
+    throw new ApiError(kind, status, `[mock] ${operation} 일부러 실패: ${kind}`)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -94,7 +101,9 @@ function fakeScore(query: string, isbn13: string): number {
 
 /** POST /api/recommend 흉내 */
 export async function recommend(req: RecommendRequest): Promise<RecommendResponse> {
-  await wait()
+  await simulate('recommend')
+  // 백엔드와 같은 입력 검사: 문장이 비어 있으면 422
+  if (!req.query.trim()) throw new ApiError('validation', 422, '[mock] query 가 비어 있음')
   const topK = req.top_k ?? 5
 
   const books = BOOKS.filter((b) => holdingsOf(b.isbn13, req.lib_codes).length > 0) // 소장 중
@@ -113,11 +122,11 @@ export async function recommend(req: RecommendRequest): Promise<RecommendRespons
   return { books }
 }
 
-/** GET /api/books/{isbn13} 흉내. 없으면 NotFoundError (백엔드 404) */
+/** GET /api/books/{isbn13} 흉내. 없으면 ApiError('not_found') (백엔드 404) */
 export async function getBook(isbn13: string): Promise<BookDetail> {
-  await wait()
+  await simulate('getBook')
   const book = BOOKS.find((b) => b.isbn13 === isbn13)
-  if (!book) throw new NotFoundError('책을 찾을 수 없습니다')
+  if (!book) throw new ApiError('not_found', 404, '책을 찾을 수 없습니다')
   return {
     isbn13: book.isbn13,
     title: book.title,
@@ -130,6 +139,6 @@ export async function getBook(isbn13: string): Promise<BookDetail> {
 
 /** GET /api/libraries 흉내 */
 export async function getLibraries(): Promise<Library[]> {
-  await wait()
+  await simulate('getLibraries')
   return LIBRARIES
 }

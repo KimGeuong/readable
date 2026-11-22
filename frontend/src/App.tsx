@@ -3,6 +3,8 @@
 //   검색(search) ──추천 받기──▶ 결과(results) ──카드 클릭──▶ 상세(detail)
 //        ▲                         │  ▲                          │
 //        └────── 다시 검색 ─────────┘  └────── 결과로 돌아가기 ────┘
+//
+// 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 import { useState } from 'react'
 import { BookDetailPage } from './pages/BookDetailPage.tsx'
 import { ResultsPage } from './pages/ResultsPage.tsx'
@@ -19,9 +21,12 @@ function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'search' })
   // 마지막 검색 내용 (다시 검색할 때 입력칸에 채워 두기)
   const [lastRequest, setLastRequest] = useState<RecommendRequest | null>(null)
+  // 새 검색마다 1씩 증가 → 결과 화면을 새로 만들어(key) 이전 결과가 잠깐이라도 보이지 않게
+  const [searchId, setSearchId] = useState(0)
 
   function goResults(request: RecommendRequest) {
     setLastRequest(request)
+    setSearchId((n) => n + 1)
     setScreen({ name: 'results', request })
   }
 
@@ -31,14 +36,17 @@ function App() {
 
       {screen.name === 'results' && (
         <ResultsPage
+          key={searchId}
           request={screen.request}
           onSelect={(isbn13) => setScreen({ name: 'detail', request: screen.request, isbn13 })}
           onBack={() => setScreen({ name: 'search' })}
+          onSearchAllGenres={() => goResults({ ...screen.request, genre: null })}
         />
       )}
 
       {screen.name === 'detail' && (
         <BookDetailPage
+          key={screen.isbn13}
           isbn13={screen.isbn13}
           onBack={() => setScreen({ name: 'results', request: screen.request })}
         />

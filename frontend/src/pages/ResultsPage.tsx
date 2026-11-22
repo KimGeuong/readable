@@ -1,35 +1,29 @@
 // 화면 2: 추천 결과 Top 5 카드
-import { useEffect, useState } from 'react'
+// 상태: 로딩 → (성공: 카드 / 결과 없음) 또는 (실패: 오류 안내)
+import { useCallback } from 'react'
 import { recommend } from '../api/index.ts'
 import { BookCard } from '../components/BookCard.tsx'
+import { EmptyState } from '../components/status/EmptyState.tsx'
+import { ErrorState } from '../components/status/ErrorState.tsx'
+import { LoadingState } from '../components/status/LoadingState.tsx'
 import { genreLabel } from '../constants/genres.ts'
-import type { RecommendedBook, RecommendRequest } from '../types/api.ts'
+import { useApi } from '../hooks/useApi.ts'
+import type { RecommendRequest } from '../types/api.ts'
+import { toUserMessage } from '../utils/errorMessage.ts'
 
 interface Props {
   request: RecommendRequest
   onSelect: (isbn13: string) => void
+  /** 검색 화면으로 (이전 입력 유지) */
   onBack: () => void
+  /** 같은 문장으로 장르만 '전체'로 바꿔 다시 검색 */
+  onSearchAllGenres: () => void
 }
 
-export function ResultsPage({ request, onSelect, onBack }: Props) {
-  // null = 아직 응답 전
-  const [books, setBooks] = useState<RecommendedBook[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  // 화면이 처음 나타날 때(또는 request가 바뀔 때) 추천을 요청
-  useEffect(() => {
-    let ignore = false // 응답이 오기 전에 화면을 떠나면 결과를 무시하기 위한 표시
-    recommend(request)
-      .then((res) => {
-        if (!ignore) setBooks(res.books)
-      })
-      .catch(() => {
-        if (!ignore) setError('추천을 불러오지 못했어요.')
-      })
-    return () => {
-      ignore = true
-    }
-  }, [request])
+export function ResultsPage({ request, onSelect, onBack, onSearchAllGenres }: Props) {
+  // request 가 바뀔 때만 새 요청 함수를 만든다 (useCallback)
+  const load = useCallback(() => recommend(request), [request])
+  const { state, retry } = useApi(load)
 
   return (
     <section>
@@ -41,14 +35,30 @@ export function ResultsPage({ request, onSelect, onBack }: Props) {
         “{request.query}” · {genreLabel(request.genre)}
       </p>
 
-      {/* R3에서 로딩 / 결과 없음 / 실패 화면을 제대로 만들 예정. 지금은 최소한의 문구만 */}
-      {error && <p>{error}</p>}
-      {!error && books === null && <p className="muted">불러오는 중…</p>}
-      {books !== null && books.length === 0 && <p>조건에 맞는 책이 없어요.</p>}
+      {state.status === 'loading' && (
+        <LoadingState message="추천 책을 찾고 있어요…" skeletonCount={request.top_k ?? 5} />
+      )}
 
-      {books !== null && books.length > 0 && (
+      {state.status === 'error' && (
+        <ErrorState
+          message={toUserMessage(state.error, 'recommend')}
+          onRetry={retry}
+          backLabel="검색 화면으로"
+          onBack={onBack}
+        />
+      )}
+
+      {state.status === 'success' && state.data.books.length === 0 && (
+        <EmptyState
+          hasGenre={Boolean(request.genre)}
+          onSearchAgain={onBack}
+          onSearchAllGenres={onSearchAllGenres}
+        />
+      )}
+
+      {state.status === 'success' && state.data.books.length > 0 && (
         <ol className="card-list">
-          {books.map((book, i) => (
+          {state.data.books.map((book, i) => (
             <BookCard key={book.isbn13} book={book} rank={i + 1} onSelect={onSelect} />
           ))}
         </ol>

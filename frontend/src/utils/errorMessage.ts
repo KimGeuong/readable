@@ -1,0 +1,53 @@
+// 에러 → 사용자용 안내 문장
+// ⚠️ 서버가 보낸 자세한 오류 내용(에러 메시지, 코드 위치 등)은 절대 화면에 보여주지 않는다.
+//    보안상 서버 내부 정보가 드러날 수 있고, 사용자에게는 도움이 안 되기 때문.
+import { ApiError, type ApiErrorKind } from '../api/index.ts'
+
+/** 어떤 요청에서 난 에러인지 (같은 404라도 안내 문장이 다를 수 있음) */
+export type ErrorContext = 'recommend' | 'book'
+
+export interface UserMessage {
+  title: string
+  description: string
+  /** "다시 시도" 버튼을 보여줄지 (같은 요청을 다시 보내면 나아질 수 있는 경우만) */
+  canRetry: boolean
+}
+
+export function toUserMessage(error: unknown, context: ErrorContext): UserMessage {
+  // ApiError가 아니면(예: 코드 실수) 서버 오류와 똑같이 안내
+  const kind: ApiErrorKind = error instanceof ApiError ? error.kind : 'server'
+
+  switch (kind) {
+    case 'network':
+      return {
+        title: '서버에 연결할 수 없어요',
+        description: '인터넷 연결을 확인하거나, 잠시 후 다시 시도해 주세요.',
+        canRetry: true,
+      }
+    case 'validation':
+      return {
+        title: '입력한 내용을 확인해 주세요',
+        description: '읽고 싶은 책을 문장으로 다시 입력한 뒤 검색해 주세요.',
+        canRetry: false, // 같은 입력을 다시 보내도 똑같이 실패하므로
+      }
+    case 'not_found':
+      return context === 'book'
+        ? {
+            title: '책 정보를 찾을 수 없어요',
+            description: '책 정보가 바뀌었거나 삭제되었을 수 있어요. 결과 목록에서 다른 책을 골라 주세요.',
+            canRetry: false,
+          }
+        : {
+            title: '요청한 정보를 찾을 수 없어요',
+            description: '처음 화면에서 다시 검색해 주세요.',
+            canRetry: false,
+          }
+    case 'server':
+    default:
+      return {
+        title: '일시적인 오류가 생겼어요',
+        description: '잠시 후 다시 시도해 주세요. 계속되면 나중에 다시 방문해 주세요.',
+        canRetry: true,
+      }
+  }
+}

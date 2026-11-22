@@ -17,6 +17,20 @@ npm run dev
 - 코드를 저장하면 화면이 바로 바뀝니다 (HMR)
 - `.env`를 바꾸면 개발 서버를 껐다(Ctrl+C) 다시 켜야 적용됩니다
 
+## 상태 화면 확인용 (가짜 API 전용, 개발 서버에서만)
+주소 뒤에 붙이면 켜지고, 지우면 꺼집니다. 배포용 빌드에서는 동작하지 않습니다.
+
+| 주소 | 확인할 화면 |
+|---|---|
+| `http://localhost:5173/?mock_delay=5000` | 로딩 (모든 응답 5초 지연) |
+| `http://localhost:5173/?mock_fail=network` | 요청 실패: 서버 연결 실패 (추천·상세) |
+| `http://localhost:5173/?mock_fail=server` | 요청 실패: 서버 오류 500 (추천·상세) |
+| `http://localhost:5173/?mock_fail=validation` | 요청 실패: 입력 형식 오류 422 (추천만) |
+| `http://localhost:5173/?mock_fail=not_found` | 요청 실패: 책 없음 404 (상세만) |
+| 장르 "종교"로 검색 | 결과 없음 |
+
+같이 쓰기: `?mock_delay=3000&mock_fail=network`
+
 ## 검사와 빌드
 ```powershell
 npm run lint      # 코드 검사 (oxlint)
@@ -39,10 +53,17 @@ frontend/
     components/     여러 화면이 쓰는 부품
       BookCard.tsx        결과 카드 한 장
       HomepageLink.tsx    https 주소만 새 탭 링크로
+      status/             상태 화면 3개
+        LoadingState.tsx    로딩
+        EmptyState.tsx      결과 없음
+        ErrorState.tsx      요청 실패
+    hooks/useApi.ts  불러오기 공통 훅 (loading / success / error + 다시 시도)
     api/            데이터를 받는 창구 (화면은 api/index.ts 만 사용)
       index.ts            지금은 mock.ts 를 연결 (R4에서 실제 API로 교체)
       mock.ts             [샘플] 가짜 데이터 + 가짜 API
-      errors.ts           NotFoundError 등 에러 종류
+      mockOptions.ts      가짜 지연·실패 설정 (?mock_delay, ?mock_fail)
+      errors.ts           ApiError (network / server / validation / not_found)
+    utils/errorMessage.ts  에러 종류 → 사용자용 안내 문장
     types/api.ts    백엔드 schemas.py 와 같은 TypeScript 타입
     constants/genres.ts  장르 선택지 (백엔드 KDC 대분류와 같음)
     utils/url.ts    링크 안전 검사 (https만)
