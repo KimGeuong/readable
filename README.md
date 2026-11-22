@@ -63,7 +63,7 @@ readable/
 ### 1) 코드 받기
 ```powershell
 cd C:\dev
-git clone https://github.com/KimGeuong/readable.git
+git clone https://github.com/<GitHub계정>/readable.git
 cd readable
 ```
 
