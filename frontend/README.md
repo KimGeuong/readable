@@ -31,7 +31,21 @@ frontend/
   index.html        첫 HTML. 여기의 <div id="root"> 안에 React 화면이 그려짐
   src/
     main.tsx        React 시작점 (App을 화면에 붙임)
-    App.tsx         첫 화면 컴포넌트
+    App.tsx         지금 화면이 무엇인지 기억하고 화면 3개를 바꿔 끼움
+    pages/          화면 3개
+      SearchPage.tsx      검색 (문장 + 장르)
+      ResultsPage.tsx     추천 결과 Top 5 카드
+      BookDetailPage.tsx  책 상세 + 소장 도서관 링크
+    components/     여러 화면이 쓰는 부품
+      BookCard.tsx        결과 카드 한 장
+      HomepageLink.tsx    https 주소만 새 탭 링크로
+    api/            데이터를 받는 창구 (화면은 api/index.ts 만 사용)
+      index.ts            지금은 mock.ts 를 연결 (R4에서 실제 API로 교체)
+      mock.ts             [샘플] 가짜 데이터 + 가짜 API
+      errors.ts           NotFoundError 등 에러 종류
+    types/api.ts    백엔드 schemas.py 와 같은 TypeScript 타입
+    constants/genres.ts  장르 선택지 (백엔드 KDC 대분류와 같음)
+    utils/url.ts    링크 안전 검사 (https만)
     config.ts       설정 모음 (API 주소)
     vite-env.d.ts   .env 값의 TypeScript 타입
     index.css       전체 스타일
