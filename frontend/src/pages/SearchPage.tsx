@@ -1,5 +1,12 @@
 // 화면 1: 검색 (읽고 싶은 책 설명 + 장르)
-import { useState, type FormEvent } from 'react'
+// 디자인 v2: 가운데 큰 제목 → 둥근 검색 상자 → 장르 → 예시 문장 칩 → "이렇게 이용해요" 3단계
+//
+// 바뀌면 안 되는 동작 (작업지시서 2장)
+//   - 문장은 최대 500자, 앞뒤 공백 제거, 비어 있으면 버튼 비활성
+//   - 장르 11개(전체 + KDC 0~9)
+//   - 결과에서 돌아오면 입력한 문장·장르가 남아 있음 (initial)
+import { useRef, useState, type FormEvent } from 'react'
+import { EXAMPLE_QUERIES } from '../constants/examples.ts'
 import { GENRE_OPTIONS } from '../constants/genres.ts'
 import type { RecommendRequest } from '../types/api.ts'
 
@@ -9,10 +16,19 @@ interface Props {
   onSearch: (request: RecommendRequest) => void
 }
 
+/** "이렇게 이용해요" 3단계 (로그인·내 책장 문구는 넣지 않음, 03은 소장 ≠ 대출 가능이라 "확인하기") */
+const STEPS = [
+  { no: '01 · DESCRIBE', title: '문장으로 말하기', desc: '읽고 싶은 분위기나 주제를 편하게 한 문장으로 적어요.' },
+  { no: '02 · DISCOVER', title: '숨은 책 살펴보기', desc: '인기 목록 밖에 있는, 도서관이 가진 책을 최대 5권 추천해요.' },
+  { no: '03 · CHECK', title: '도서관에서 확인하기', desc: '소장 도서관 홈페이지에서 대출 가능 여부를 확인해요.' },
+]
+
 export function SearchPage({ initial, onSearch }: Props) {
   // 입력칸의 현재 값 (useState: 화면이 기억하는 값. 바뀌면 화면이 다시 그려짐)
   const [query, setQuery] = useState(initial?.query ?? '')
   const [genre, setGenre] = useState(initial?.genre ?? '')
+  // useRef: 입력칸(textarea) 자체를 가리키는 손잡이. 예시 칩을 누른 뒤 입력칸으로 커서를 옮길 때 사용
+  const queryRef = useRef<HTMLTextAreaElement>(null)
 
   const trimmed = query.trim()
 
@@ -26,38 +42,93 @@ export function SearchPage({ initial, onSearch }: Props) {
     })
   }
 
+  /** 예시 칩: 검색하지 않고 입력칸에 채우기만 한다 (사용자가 고쳐 쓸 수 있게) */
+  function fillExample(example: string) {
+    setQuery(example)
+    queryRef.current?.focus()
+  }
+
   return (
-    <section>
-      <h1>읽어볼래</h1>
-      <p className="lead">
-        읽고 싶은 책을 문장으로 적어 주세요. 우리 동네 도서관에 있는 <strong>숨은 책</strong> 5권을
-        찾아드려요.
-      </p>
+    <section className="home">
+      <div className="home-hero">
+        <p className="kicker">
+          <span aria-hidden="true">✧</span> 읽고 싶은 마음을 한 문장으로
+        </p>
+        <h1 className="home-title">
+          오늘의 기분에 맞는 책,
+          <br />
+          <span>한 권 발견해 볼래?</span>
+        </h1>
+        <p className="home-desc">
+          책 제목을 몰라도 괜찮아요. 읽고 싶은 이야기의 분위기나 마음을 적어 주세요.
+          <br />
+          도서관에 있지만 잘 알려지지 않은 <strong>숨은 책</strong>을 최대 5권 찾아 드려요.
+        </p>
 
-      <form className="search-form" onSubmit={handleSubmit}>
-        <label htmlFor="query">어떤 책을 읽고 싶나요?</label>
-        <textarea
-          id="query"
-          rows={3}
-          maxLength={500}
-          placeholder="예: 바다가 나오는 따뜻한 모험 이야기"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <form className="search-form" onSubmit={handleSubmit}>
+          {/* 둥근 검색 상자: 아이콘 + 입력칸 + 버튼 */}
+          <div className="searchbox">
+            <span className="searchbox-icon" aria-hidden="true">
+              ⌕
+            </span>
+            {/* 글자 라벨은 화면에서 숨기지만, 화면 낭독기는 읽어 준다 */}
+            <label htmlFor="query" className="visually-hidden">
+              어떤 책을 읽고 싶나요?
+            </label>
+            <textarea
+              id="query"
+              ref={queryRef}
+              rows={2}
+              maxLength={500}
+              placeholder="예: 지친 마음을 위로해 줄 성장 소설"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <button type="submit" className="primary" disabled={!trimmed}>
+              책 추천받기 <span aria-hidden="true">→</span>
+            </button>
+          </div>
 
-        <label htmlFor="genre">장르</label>
-        <select id="genre" value={genre} onChange={(e) => setGenre(e.target.value)}>
-          {GENRE_OPTIONS.map((g) => (
-            <option key={g.value} value={g.value}>
-              {g.label}
-            </option>
+          {/* 장르 선택: 와이어프레임에는 없지만 기능이므로 검색 상자 바로 아래에 둔다 */}
+          <div className="search-options">
+            <label htmlFor="genre">장르</label>
+            <select id="genre" value={genre} onChange={(e) => setGenre(e.target.value)}>
+              {GENRE_OPTIONS.map((g) => (
+                <option key={g.value} value={g.value}>
+                  {g.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </form>
+
+        {/* 예시 문장 칩: type="button" 이라 눌러도 검색(제출)되지 않는다 */}
+        <div className="example-chips" role="group" aria-labelledby="example-chips-label">
+          <span id="example-chips-label" className="example-chips-label">
+            이렇게 검색해 보세요
+          </span>
+          {EXAMPLE_QUERIES.map((example) => (
+            <button key={example} type="button" className="chip" onClick={() => fillExample(example)}>
+              {example}
+            </button>
           ))}
-        </select>
+        </div>
+      </div>
 
-        <button type="submit" className="primary" disabled={!trimmed}>
-          추천 받기
-        </button>
-      </form>
+      <section className="home-steps" aria-labelledby="home-steps-title">
+        <h2 id="home-steps-title" className="visually-hidden">
+          이렇게 이용해요
+        </h2>
+        <ol>
+          {STEPS.map((step) => (
+            <li key={step.no} className="home-step">
+              <span className="step-no">{step.no}</span>
+              <strong>{step.title}</strong>
+              <p>{step.desc}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
     </section>
   )
 }

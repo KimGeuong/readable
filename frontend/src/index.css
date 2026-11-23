@@ -103,8 +103,8 @@ a {
   width: 32px;
   height: 32px;
   border-radius: var(--radius-button);
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: #375f54; /* 와이어프레임 v2: 진녹색 바탕 + 흰 글자 */
+  color: #ffffff;
   font-size: 1rem;
 }
 
@@ -139,10 +139,6 @@ a {
   font-size: 0.82rem;
 }
 
-.lead {
-  margin-top: 0;
-}
-
 .muted {
   color: var(--muted);
   font-size: 0.92rem;
@@ -174,31 +170,187 @@ a {
   text-align: center;
 }
 
-/* ---------- 검색 화면 ---------- */
-.search-form {
+/* ---------- 검색 화면 (홈) ---------- */
+/* 위쪽: 가운데 정렬된 큰 제목 영역 */
+.home-hero {
+  padding: 40px 0 24px;
+  text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 24px;
+  align-items: center;
 }
 
-.search-form label {
-  font-weight: 600;
-  margin-top: 8px;
+/* 제목 위 작은 알약 모양 글자 */
+.kicker {
+  margin: 0;
+  padding: 8px 13px;
+  border-radius: 99px;
+  background: #e8f0e9;
+  color: #4f6b5f;
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
-.search-form textarea,
-.search-form select {
+.home-title {
+  margin: 20px 0 12px;
+  font-size: clamp(1.7rem, 5vw, 2.3rem); /* 화면 폭에 따라 27~37px 사이에서 자동 조절 */
+  line-height: 1.43;
+  letter-spacing: -1.5px;
+  font-weight: 800;
+}
+
+.home-title span {
+  color: #4f7868;
+}
+
+.home-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.9;
+}
+
+.search-form {
+  width: min(735px, 100%);
+  margin-top: 28px;
+}
+
+/* 둥근 검색 상자: 아이콘 + 입력칸 + 버튼 */
+.searchbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px;
+  background: var(--bg);
+  border: 1px solid #cbd7d2;
+  border-radius: 15px;
+  box-shadow: 0 6px 26px rgba(48, 69, 59, 0.08);
+}
+
+/* 입력칸 자체의 테두리는 없앴으므로, 상자 전체에 초점 표시를 한다 (키보드 사용자가 위치를 알 수 있게) */
+.searchbox:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(49, 93, 79, 0.18);
+}
+
+.searchbox-icon {
+  padding-left: 10px;
+  color: #6b877d;
+  font-size: 1.4rem;
+}
+
+.searchbox textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 6px;
+  border: 0;
+  outline: none; /* 초점 표시는 위 .searchbox:focus-within 이 대신 한다 */
+  background: transparent;
+  color: var(--text);
   font: inherit;
-  padding: 10px 12px;
+  line-height: 1.5;
+  resize: none;
+}
+
+.searchbox button.primary {
+  margin: 0;
+  padding: 15px 22px;
+  white-space: nowrap;
+}
+
+/* 장르 선택 (검색 상자 아래) */
+.search-options {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.search-options label {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.search-options select {
+  padding: 8px 12px;
   border: 1px solid #cbd7d2;
   border-radius: var(--radius-button);
   background: var(--bg);
   color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
 }
 
-.search-form textarea {
-  resize: vertical;
+/* 예시 문장 칩 */
+.example-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.example-chips-label {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.chip {
+  padding: 9px 12px;
+  border: 1px solid #dde5df;
+  border-radius: 99px;
+  background: #f8faf8;
+  color: #4f6b5f;
+  font-size: 0.8rem;
+}
+
+.chip:hover {
+  background: #edf4ee;
+  border-color: #a9c3b5;
+}
+
+/* 아래쪽: "이렇게 이용해요" 3단계 상자 */
+.home-steps ol {
+  list-style: none;
+  margin: 40px 0 0;
+  padding: 22px 10px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: #f8faf8;
+  border: 1px solid #e3eae4;
+  border-radius: 16px;
+}
+
+.home-step {
+  padding: 8px 22px;
+  border-right: 1px solid #e0e8e1;
+}
+
+.home-step:last-child {
+  border-right: 0;
+}
+
+.step-no {
+  color: #4f7262;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+
+.home-step strong {
+  display: block;
+  margin: 8px 0 6px;
+  font-size: 0.95rem;
+}
+
+.home-step p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.7;
 }
 
 button {
