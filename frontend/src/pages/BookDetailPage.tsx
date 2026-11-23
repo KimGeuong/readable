@@ -71,7 +71,7 @@ export function BookDetailPage({ isbn13, reason, onBack, onGoSearch }: Props) {
         </nav>
       </div>
 
-      {state.status === 'loading' && <LoadingState message="책 정보를 불러오고 있어요…" />}
+      {state.status === 'loading' && <LoadingState message="책 정보를 불러오고 있어요…" detailSkeleton />}
 
       {state.status === 'error' && (
         <ErrorState
