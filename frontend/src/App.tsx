@@ -5,7 +5,10 @@
 //        └────── 다시 검색 ─────────┘  └────── 결과로 돌아가기 ────┘
 //
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
+// 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → 본문(main) → 꼬리말(SiteFooter)
 import { useState } from 'react'
+import { SiteFooter } from './components/SiteFooter.tsx'
+import { SiteHeader } from './components/SiteHeader.tsx'
 import { API_MODE } from './config.ts'
 import { BookDetailPage } from './pages/BookDetailPage.tsx'
 import { ResultsPage } from './pages/ResultsPage.tsx'
@@ -31,35 +34,46 @@ function App() {
     setScreen({ name: 'results', request })
   }
 
+  /** 검색 화면으로 (머리말의 로고·"책 찾기"). 이전 입력(lastRequest)은 지우지 않으므로 그대로 남는다 */
+  function goSearch() {
+    setScreen({ name: 'search' })
+  }
+
   return (
-    <main className="container">
-      {/* 가짜 데이터로 동작 중일 때만 보이는 안내 (시연 중 착각 방지) */}
+    <div className="app">
+      {/* 가짜 데이터로 동작 중일 때만 보이는 안내 (시연 중 착각 방지). 화면 맨 위에 둔다 */}
       {API_MODE === 'mock' && (
         <p className="mode-banner" role="note">
           가짜 데이터 모드입니다 (VITE_API_MODE=mock). 실제 도서관 데이터가 아니에요.
         </p>
       )}
 
-      {screen.name === 'search' &&<SearchPage initial={lastRequest} onSearch={goResults} />}
+      <SiteHeader onGoSearch={goSearch} />
 
-      {screen.name === 'results' && (
-        <ResultsPage
-          key={searchId}
-          request={screen.request}
-          onSelect={(isbn13) => setScreen({ name: 'detail', request: screen.request, isbn13 })}
-          onBack={() => setScreen({ name: 'search' })}
-          onSearchAllGenres={() => goResults({ ...screen.request, genre: null })}
-        />
-      )}
+      <main className="container">
+        {screen.name === 'search' && <SearchPage initial={lastRequest} onSearch={goResults} />}
 
-      {screen.name === 'detail' && (
-        <BookDetailPage
-          key={screen.isbn13}
-          isbn13={screen.isbn13}
-          onBack={() => setScreen({ name: 'results', request: screen.request })}
-        />
-      )}
-    </main>
+        {screen.name === 'results' && (
+          <ResultsPage
+            key={searchId}
+            request={screen.request}
+            onSelect={(isbn13) => setScreen({ name: 'detail', request: screen.request, isbn13 })}
+            onBack={goSearch}
+            onSearchAllGenres={() => goResults({ ...screen.request, genre: null })}
+          />
+        )}
+
+        {screen.name === 'detail' && (
+          <BookDetailPage
+            key={screen.isbn13}
+            isbn13={screen.isbn13}
+            onBack={() => setScreen({ name: 'results', request: screen.request })}
+          />
+        )}
+      </main>
+
+      <SiteFooter />
+    </div>
   )
 }
 

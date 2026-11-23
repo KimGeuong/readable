@@ -1,41 +1,142 @@
-/* 앱 전체 스타일 */
+/* 앱 전체 스타일 (디자인 v2: 팀 와이어프레임 v2.0의 색·글꼴·모서리) */
 :root {
-  --text: #1f2328;
-  --muted: #59636e;
-  --line: #d1d9e0;
-  --bg: #ffffff;
-  --card-bg: #f6f8fa;
-  --accent: #1a7f37;
-  --accent-text: #ffffff;
-  --link: #0969da;
+  /* 색 (와이어프레임 v2 기준) */
+  --text: #202b35; /* 기본 글자 */
+  --text-sub: #40505b; /* 조금 연한 글자 */
+  --muted: #5f6b74; /* 보조 글자. 와이어프레임(#78838d)보다 살짝 진하게: 흰 바탕에서 읽기 쉬운 대비(4.5:1 이상) */
+  --line: #dce2e3; /* 테두리·구분선 */
+  --bg: #ffffff; /* 상자(카드·입력칸) 바탕 */
+  --page: #f6f7f6; /* 페이지 바탕 (연한 회녹색) */
+  --card-bg: #ffffff; /* 카드 바탕 */
+  --accent: #315d4f; /* 진한 녹색: 주 버튼, 강조 */
+  --accent-hover: #284d41; /* 주 버튼에 마우스를 올렸을 때 */
+  --accent-soft: #e7eee9; /* 연녹색: 강조 상자 바탕 */
+  --accent-text: #ffffff; /* 진한 녹색 위의 글자 */
+  --outline-line: #b8cac1; /* 테두리 버튼의 선 */
+  --outline-text: #47695a; /* 테두리 버튼의 글자 */
+  --link: #2f6b58; /* 링크 */
 
-  font-family: system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  /* 모서리 둥글기 */
+  --radius-card: 14px;
+  --radius-button: 9px;
+
+  /* 폭: 화면이 넓어도 내용은 가운데 이 폭까지만 */
+  --content-width: 960px;
+
+  /* 글꼴: Pretendard → Noto Sans KR → 맑은 고딕 순서로, 컴퓨터에 있는 글꼴을 사용 (외부 글꼴 파일은 불러오지 않음) */
+  font-family: Pretendard, 'Noto Sans KR', 'Malgun Gothic', sans-serif;
   line-height: 1.6;
   color: var(--text);
-  background-color: var(--bg);
+  background-color: var(--page);
 }
 
 body {
   margin: 0;
 }
 
+/* 머리말(헤더) · 본문 · 꼬리말(푸터)을 세로로 쌓고, 내용이 짧아도 꼬리말은 화면 맨 아래에 */
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
 .container {
-  max-width: 720px;
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-width);
   margin: 0 auto;
   padding: 32px 16px 64px;
+  box-sizing: border-box;
 }
 
 h1 {
   margin: 8px 0 4px;
+  letter-spacing: -0.5px;
 }
 
 h2 {
   margin-top: 32px;
   font-size: 1.15rem;
+  letter-spacing: -0.3px;
 }
 
 a {
   color: var(--link);
+}
+
+/* ---------- 머리말 (헤더) ---------- */
+.site-header {
+  background: var(--bg);
+  border-bottom: 1px solid var(--line); /* 아래 얇은 선 */
+}
+
+.site-header-inner {
+  max-width: var(--content-width);
+  margin: 0 auto;
+  padding: 0 16px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+/* 로고: 누르면 검색 화면으로 (버튼이지만 글자처럼 보이게) */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+.brand-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-button);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 1rem;
+}
+
+/* 머리말 오른쪽 "책 찾기" 버튼 */
+.site-nav-button {
+  padding: 9px 14px;
+  border: 1px solid #d7e2da;
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: #3e6755;
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.site-nav-button:hover {
+  background: #f0f7f1;
+}
+
+/* ---------- 꼬리말 (푸터) ---------- */
+.site-footer {
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.site-footer p {
+  max-width: var(--content-width);
+  margin: 0 auto;
+  padding: 20px 16px;
+  box-sizing: border-box;
+  color: var(--muted);
+  font-size: 0.82rem;
 }
 
 .lead {
@@ -49,7 +150,7 @@ a {
 
 /* 키보드로 이동할 때 어디에 있는지 잘 보이게 */
 :focus-visible {
-  outline: 3px solid var(--link);
+  outline: 3px solid #7aa595;
   outline-offset: 2px;
 }
 
@@ -63,14 +164,14 @@ a {
   white-space: nowrap;
 }
 
-/* 가짜 데이터 모드 안내 띠 */
+/* 가짜 데이터 모드 안내 띠 (화면 맨 위, 머리말보다 위에 가로로 길게) */
 .mode-banner {
-  margin: 0 0 16px;
-  padding: 8px 12px;
-  border-radius: 8px;
+  margin: 0;
+  padding: 8px 16px;
   background: #fff8c5;
-  border: 1px solid #d4a72c;
+  border-bottom: 1px solid #d4a72c;
   font-size: 0.9rem;
+  text-align: center;
 }
 
 /* ---------- 검색 화면 ---------- */
@@ -90,8 +191,8 @@ a {
 .search-form select {
   font: inherit;
   padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border: 1px solid #cbd7d2;
+  border-radius: var(--radius-button);
   background: var(--bg);
   color: var(--text);
 }
@@ -105,14 +206,19 @@ button {
   cursor: pointer;
 }
 
+/* 주 버튼: 진한 녹색 */
 button.primary {
   margin-top: 16px;
   padding: 12px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-button);
   background: var(--accent);
   color: var(--accent-text);
-  font-weight: 600;
+  font-weight: 700;
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
 }
 
 button.primary:disabled {
@@ -125,6 +231,7 @@ button.primary:disabled {
   border: none;
   background: none;
   color: var(--link);
+  font-weight: 600;
 }
 
 /* ---------- 결과 카드 ---------- */
@@ -143,14 +250,15 @@ button.primary:disabled {
   width: 100%;
   padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--card-bg);
   color: var(--text);
   text-align: left;
 }
 
 .card:hover {
-  border-color: var(--link);
+  border-color: var(--outline-line);
+  background: #fbfcfb;
 }
 
 .card-rank {
@@ -191,7 +299,7 @@ button.primary:disabled {
   margin-top: 20px;
   padding: 20px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--card-bg);
 }
 
@@ -224,12 +332,18 @@ button.primary:disabled {
   padding: 10px 16px;
 }
 
+/* 보조 버튼: 흰 바탕 + 녹색 테두리 (와이어프레임의 outline 버튼) */
 button.secondary {
   padding: 10px 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border: 1px solid var(--outline-line);
+  border-radius: var(--radius-button);
   background: var(--bg);
-  color: var(--text);
+  color: var(--outline-text);
+  font-weight: 700;
+}
+
+button.secondary:hover {
+  background: #f0f5f1;
 }
 
 .status-error {
