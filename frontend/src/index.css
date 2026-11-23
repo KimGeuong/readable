@@ -386,6 +386,83 @@ button.primary:disabled {
   font-weight: 600;
 }
 
+/* ---------- 화면 위쪽 공통: 돌아가기 + 경로 (결과·상세에서 사용) ---------- */
+.page-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-bottom: 20px;
+}
+
+.breadcrumb ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* 경로 사이의 "/" 는 글자가 아니라 장식으로 붙인다 (화면 낭독기가 "슬래시"라고 읽지 않게) */
+.breadcrumb li + li::before {
+  content: '/';
+  margin-right: 6px;
+  color: #a3ada8;
+}
+
+.breadcrumb-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: #4d6c60;
+  font-size: inherit;
+  text-decoration: underline;
+}
+
+/* 영문 작은 머리글 (예: FOR YOU · 책 추천) */
+.section-eyebrow {
+  margin: 0;
+  color: #4f7262;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+/* ---------- 결과 화면 ---------- */
+.results-intro {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.results-intro h1 {
+  margin: 8px 0;
+  font-size: 1.55rem;
+  letter-spacing: -1px;
+}
+
+.results-query {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.results-query strong {
+  color: var(--text-sub);
+}
+
+.results-intro button.secondary {
+  flex: none;
+  font-size: 0.85rem;
+}
+
 /* ---------- 결과 카드 ---------- */
 .card-list {
   list-style: none;
@@ -396,54 +473,103 @@ button.primary:disabled {
   gap: 12px;
 }
 
+/* 카드 = 버튼 하나. [순위] [표지 자리] [내용] 세 칸 */
 .card {
-  display: flex;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: 27px 75px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
   width: 100%;
-  padding: 16px;
-  border: 1px solid var(--line);
+  padding: 17px;
+  border: 1px solid #dee7e1;
   border-radius: var(--radius-card);
   background: var(--card-bg);
   color: var(--text);
   text-align: left;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .card:hover {
-  border-color: var(--outline-line);
-  background: #fbfcfb;
+  border-color: #a8c3b5;
+  box-shadow: 0 6px 15px rgba(47, 96, 71, 0.06);
 }
 
 .card-rank {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-text);
   display: grid;
   place-items: center;
-  font-weight: 700;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: #f0f5ef;
+  color: #406a55;
+  font-size: 0.78rem;
+  font-weight: 900;
 }
+
+/* 표지 자리 (회색 상자 + 책 아이콘) */
+.card-cover {
+  display: grid;
+  place-items: center;
+  width: 75px;
+  height: 109px;
+  border: 1px solid #d2d8d1;
+  border-radius: 4px;
+  box-shadow: 3px 3px 0 #e5e9e5;
+  color: #7f988b;
+  font-size: 1.5rem;
+}
+
+.cover-tone-1 { background: #e9ece5; }
+.cover-tone-2 { background: #e5e8eb; }
+.cover-tone-3 { background: #eeebe3; }
+.cover-tone-4 { background: #e9e7ec; }
+.cover-tone-5 { background: #e1e9e4; }
 
 .card-body {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   min-width: 0;
 }
 
 .card-title {
-  font-weight: 700;
-  font-size: 1.05rem;
+  margin: 1px 0 0;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  overflow-wrap: anywhere;
 }
 
 .card-reason {
+  margin: 10px 0 0;
+  color: #4f6b5c;
+  font-size: 0.85rem;
+  line-height: 1.65;
   overflow-wrap: anywhere;
+}
+
+/* 카드 아래 줄: 왼쪽 점수·소장 수, 오른쪽 "자세히 보기" */
+.card-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid #eff2ee;
 }
 
 .card-meta {
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: 0.8rem;
+}
+
+/* "자세히 보기"는 버튼이 아니라 글자 표시 (카드 전체가 버튼이라서) */
+.card-more {
+  flex: none;
+  color: #345f51;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-decoration: underline;
 }
 
 /* ---------- 상태 화면 (로딩 / 결과 없음 / 실패) ---------- */
@@ -565,6 +691,10 @@ button.secondary:hover {
   .spinner,
   .skeleton-line {
     animation: none;
+  }
+
+  .card {
+    transition: none;
   }
 }
 

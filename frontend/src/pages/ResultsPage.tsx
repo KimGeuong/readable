@@ -1,5 +1,7 @@
 // 화면 2: 추천 결과 Top 5 카드
 // 상태: 로딩 → (성공: 카드 / 결과 없음) 또는 (실패: 오류 안내)
+// 디자인 v2: 경로(처음 / 추천 결과) → "이런 책은 어떠세요?" + 검색 문장 → 카드 목록
+//   ※ "← 다시 검색", 경로의 "처음", "다른 문장으로 검색" 은 모두 같은 동작(onBack: 검색 화면, 이전 입력 유지)
 import { useCallback } from 'react'
 import { recommend } from '../api/index.ts'
 import { BookCard } from '../components/BookCard.tsx'
@@ -27,13 +29,36 @@ export function ResultsPage({ request, onSelect, onBack, onSearchAllGenres }: Pr
 
   return (
     <section>
-      <button type="button" className="link-button" onClick={onBack}>
-        ← 다시 검색
-      </button>
-      <h1>추천 결과</h1>
-      <p className="muted">
-        “{request.query}” · {genreLabel(request.genre)}
-      </p>
+      {/* 위쪽 줄: 돌아가기 + 지금 위치(경로) */}
+      <div className="page-top">
+        <button type="button" className="link-button" onClick={onBack}>
+          ← 다시 검색
+        </button>
+        <nav className="breadcrumb" aria-label="현재 위치">
+          <ol>
+            <li>
+              <button type="button" className="breadcrumb-link" onClick={onBack}>
+                처음
+              </button>
+            </li>
+            <li aria-current="page">추천 결과</li>
+          </ol>
+        </nav>
+      </div>
+
+      {/* 제목 + 검색 문장 다시 보여 주기 + 오른쪽 "다른 문장으로 검색" (← 다시 검색과 같은 동작) */}
+      <div className="results-intro">
+        <div>
+          <p className="section-eyebrow">FOR YOU · 책 추천</p>
+          <h1>이런 책은 어떠세요?</h1>
+          <p className="results-query">
+            검색 문장 : “<strong>{request.query}</strong>” · {genreLabel(request.genre)}
+          </p>
+        </div>
+        <button type="button" className="secondary" onClick={onBack}>
+          <span aria-hidden="true">⌕ </span>다른 문장으로 검색
+        </button>
+      </div>
 
       {state.status === 'loading' && (
         <LoadingState message="추천 책을 찾고 있어요…" skeletonCount={request.top_k ?? 5} />
