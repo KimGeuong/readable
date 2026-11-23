@@ -26,6 +26,11 @@
   /* 글꼴: Pretendard → Noto Sans KR → 맑은 고딕 순서로, 컴퓨터에 있는 글꼴을 사용 (외부 글꼴 파일은 불러오지 않음) */
   font-family: Pretendard, 'Noto Sans KR', 'Malgun Gothic', sans-serif;
   line-height: 1.6;
+
+  /* 한글 줄바꿈: 단어 중간("찾 / 아 드려요")이 아니라 띄어쓰기에서만 줄을 바꾼다 (모든 요소가 물려받음) */
+  word-break: keep-all;
+  /* 그래도 한 줄보다 긴 단어(영어·URL·ISBN 등)는 화면 밖으로 넘치지 않게 그 안에서 줄을 바꾼다 */
+  overflow-wrap: break-word;
   color: var(--text);
   background-color: var(--page);
 }
@@ -904,4 +909,196 @@ button.secondary:hover {
 
 .holding-list li:last-child {
   border-bottom: 0;
+}
+
+/* ======================================================================
+   좁은 화면 (디자인 v2 7단계) — 와이어프레임 v2의 800px / 550px 기준
+   @media (max-width: N): 화면 폭이 N 이하일 때만 적용되는 규칙
+   ====================================================================== */
+
+/* ---------- 800px 이하 (태블릿·작은 노트북 창) ---------- */
+@media (max-width: 800px) {
+  /* 검색 홈: 3단계 상자를 세로로 */
+  .home-steps ol {
+    grid-template-columns: 1fr;
+    padding: 0;
+  }
+
+  .home-step {
+    padding: 16px 20px;
+    border-right: 0;
+    border-bottom: 1px solid #e0e8e1;
+  }
+
+  .home-step:last-child {
+    border-bottom: 0;
+  }
+
+  /* 결과: 제목 아래로 "다른 문장으로 검색" 버튼 */
+  .results-intro {
+    display: block;
+  }
+
+  .results-intro button.secondary {
+    margin-top: 14px;
+  }
+
+  /* 상세: 아래 두 칸(책 소개 | 소장 도서관)을 위아래로 */
+  .detail-split,
+  .skeleton-detail-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- 550px 이하 (휴대폰) ---------- */
+@media (max-width: 550px) {
+  .container {
+    padding: 24px 14px 48px;
+  }
+
+  /* 머리말·꼬리말 여백 줄이기 */
+  .site-header-inner {
+    padding: 0 12px;
+  }
+
+  .brand {
+    font-size: 1.05rem;
+  }
+
+  .site-footer p {
+    padding: 16px 14px;
+  }
+
+  /* 검색 홈 */
+  .home-hero {
+    padding: 24px 0 16px;
+  }
+
+  .home-title {
+    font-size: 1.55rem;
+  }
+
+  /* 검색 상자: 버튼을 입력칸 아래로, 버튼은 가로 전체 */
+  .searchbox {
+    flex-wrap: wrap;
+  }
+
+  /* 돋보기 아이콘은 숨긴다: 꾸밈용(화면 낭독기에서도 이미 숨김)이라 빠져도 정보가 줄지 않고,
+     좁은 화면에서는 그 폭만큼 입력칸을 넓히는 편이 글자 쓰기에 낫다 */
+  .searchbox-icon {
+    display: none;
+  }
+
+  .searchbox textarea {
+    flex-basis: 100%; /* 첫 줄 전체를 입력칸으로, 버튼은 다음 줄 */
+    font-size: 16px; /* 16px보다 작으면 아이폰이 입력할 때 화면을 확대해 버림 */
+  }
+
+  .searchbox button.primary {
+    width: 100%;
+  }
+
+  .search-options {
+    flex-wrap: wrap;
+  }
+
+  .search-options select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .example-chips {
+    justify-content: flex-start;
+  }
+
+  .example-chips-label {
+    width: 100%;
+    text-align: left;
+  }
+
+  /* 결과 카드: 순위·표지를 작게 */
+  .card {
+    grid-template-columns: 22px 50px minmax(0, 1fr);
+    gap: 9px;
+    padding: 12px;
+  }
+
+  .card-rank {
+    width: 21px;
+    height: 23px;
+    font-size: 0.65rem;
+  }
+
+  .card-cover {
+    width: 50px;
+    height: 79px;
+    font-size: 1.1rem;
+  }
+
+  .card-title {
+    font-size: 0.9rem;
+  }
+
+  .card-reason {
+    font-size: 0.8rem;
+  }
+
+  /* 카드 아래 줄: 점수·소장 수 아래에 "자세히 보기" */
+  .card-bottom {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  /* 상세: 표지를 위로 (가운데), 정보는 그 아래 */
+  .detail-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .detail-cover {
+    width: 150px;
+    height: 220px;
+    margin: 0 auto 25px;
+  }
+
+  .detail-box {
+    padding: 18px;
+  }
+
+  /* 상태 화면 */
+  .status {
+    margin: 28px auto 16px;
+  }
+
+  .status-title {
+    font-size: 1.25rem;
+  }
+
+  .state-icon {
+    width: 76px;
+    height: 76px;
+    font-size: 2.1rem;
+  }
+
+  /* 로딩 자리표시도 같은 배치로 */
+  .skeleton-card {
+    grid-template-columns: 60px 1fr;
+    gap: 14px;
+    padding: 14px;
+  }
+
+  .skeleton-cover {
+    height: 85px;
+  }
+
+  .skeleton-detail-top {
+    grid-template-columns: 1fr;
+  }
+
+  .skeleton-detail-cover {
+    width: 150px;
+    height: 220px;
+    margin: 0 auto;
+  }
 }
