@@ -9,13 +9,14 @@ interface Props {
   book: RecommendedBook
   /** 몇 번째 추천인지 (1부터) */
   rank: number
-  onSelect: (isbn13: string) => void
+  /** 카드를 눌렀을 때: 책 번호 + 추천 이유 (상세 화면의 "이 책을 추천한 이유" 상자에 쓰려고 같이 넘긴다) */
+  onSelect: (isbn13: string, reason: string) => void
 }
 
 export function BookCard({ book, rank, onSelect }: Props) {
   return (
     <li>
-      <button type="button" className="card" onClick={() => onSelect(book.isbn13)}>
+      <button type="button" className="card" onClick={() => onSelect(book.isbn13, book.reason)}>
         {/* 화면에는 숫자만, 화면 낭독기는 "추천 1위"로 읽는다 */}
         <span className="card-rank">
           <span className="visually-hidden">추천 </span>

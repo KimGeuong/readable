@@ -699,10 +699,118 @@ button.secondary:hover {
 }
 
 /* ---------- 상세 ---------- */
+/* 위쪽: 왼쪽 표지 자리 | 오른쪽 제목·정보·추천 이유 */
+.detail-grid {
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  gap: 31px;
+  align-items: start;
+}
+
+.detail-cover {
+  height: 272px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: #e9eee8;
+  border: 1px solid #ccd6ce;
+  border-radius: 4px;
+  box-shadow: 7px 7px 0 #edf1ed;
+  color: #5d7466;
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.detail-cover-icon {
+  font-size: 3.2rem;
+  line-height: 1;
+  color: #7f988b;
+}
+
+.detail-title {
+  margin: 8px 0;
+  font-size: clamp(1.5rem, 4vw, 1.9rem);
+  font-weight: 850;
+  letter-spacing: -1px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.detail-meta {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+/* "이 책을 추천한 이유" 강조 상자 (왼쪽 녹색 막대) */
+.detail-reason {
+  padding: 14px 18px;
+  background: #f1f6f1;
+  border-left: 3px solid #779b83;
+  border-radius: 0 8px 8px 0;
+  color: #44604f;
+  font-size: 0.88rem;
+  line-height: 1.8;
+}
+
+.detail-reason p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* 아래쪽 두 칸: 책 소개 | 소장 도서관 */
+.detail-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-top: 35px;
+}
+
+.detail-box {
+  padding: 22px;
+  background: var(--bg);
+  border: 1px solid #e2e9e3;
+  border-radius: 12px;
+}
+
+.detail-box h2 {
+  margin: 0 0 11px;
+  font-size: 0.95rem;
+}
+
+.detail-box p {
+  margin: 0;
+  color: var(--text-sub);
+  font-size: 0.88rem;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+
+/* 소장 = 대출 가능이 아니라는 안내 (작은 글자) */
+.detail-box p.detail-note {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #eff2ef;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
 .holding-list {
-  padding-left: 20px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
 .holding-list li {
-  margin: 6px 0;
+  padding: 10px 0;
+  border-bottom: 1px solid #eff2ef;
+  font-size: 0.9rem;
+}
+
+.holding-list li:last-child {
+  border-bottom: 0;
 }

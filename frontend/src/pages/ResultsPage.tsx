@@ -15,7 +15,8 @@ import { toUserMessage } from '../utils/errorMessage.ts'
 
 interface Props {
   request: RecommendRequest
-  onSelect: (isbn13: string) => void
+  /** 카드 선택: 책 번호 + 그 책의 추천 이유 */
+  onSelect: (isbn13: string, reason: string) => void
   /** 검색 화면으로 (이전 입력 유지) */
   onBack: () => void
   /** 같은 문장으로 장르만 '전체'로 바꿔 다시 검색 */

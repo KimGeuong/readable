@@ -19,7 +19,8 @@ import type { RecommendRequest } from './types/api.ts'
 type Screen =
   | { name: 'search' }
   | { name: 'results'; request: RecommendRequest }
-  | { name: 'detail'; request: RecommendRequest; isbn13: string }
+  // reason: 결과 카드에서 넘겨받은 추천 이유 (상세 API에는 없어서 결과 화면에서 같이 가져온다)
+  | { name: 'detail'; request: RecommendRequest; isbn13: string; reason: string }
 
 function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'search' })
@@ -57,7 +58,7 @@ function App() {
           <ResultsPage
             key={searchId}
             request={screen.request}
-            onSelect={(isbn13) => setScreen({ name: 'detail', request: screen.request, isbn13 })}
+            onSelect={(isbn13, reason) => setScreen({ name: 'detail', request: screen.request, isbn13, reason })}
             onBack={goSearch}
             onSearchAllGenres={() => goResults({ ...screen.request, genre: null })}
           />
@@ -67,7 +68,9 @@ function App() {
           <BookDetailPage
             key={screen.isbn13}
             isbn13={screen.isbn13}
+            reason={screen.reason}
             onBack={() => setScreen({ name: 'results', request: screen.request })}
+            onGoSearch={goSearch}
           />
         )}
       </main>

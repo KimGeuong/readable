@@ -1,5 +1,12 @@
 // 화면 3: 책 상세 (책 소개 + 소장 도서관 홈페이지 링크)
 // 상태: 로딩 → 성공(책 정보) 또는 실패(오류 안내: 404 책 없음 / 연결 실패 / 서버 오류)
+// 디자인 v2: 경로 → [왼쪽 표지 자리 | 오른쪽 제목 · 저자 정보 · 추천 이유 상자] → 아래 두 칸 [책 소개 | 소장 도서관]
+//
+// 바뀌면 안 되는 동작 (작업지시서 2장)
+//   - 제목, 저자 · 출판사 · ISBN, 소개, 소장 도서관 목록
+//   - 홈페이지는 https만 링크(새 탭 + noopener noreferrer), 아니면 이름 + "(홈페이지 링크 없음)" → HomepageLink
+//   - 소장 도서관이 없으면 "이 책을 가진 도서관이 없어요."
+//   - "← 결과로 돌아가기"
 import { useCallback } from 'react'
 import { getBook, getLibraries } from '../api/index.ts'
 import { HomepageLink } from '../components/HomepageLink.tsx'
@@ -11,7 +18,12 @@ import { toUserMessage } from '../utils/errorMessage.ts'
 
 interface Props {
   isbn13: string
+  /** 결과 카드에서 넘겨받은 추천 이유 (상세 API에는 없음). 비어 있으면 상자를 보여 주지 않는다 */
+  reason?: string
+  /** 결과 화면으로 */
   onBack: () => void
+  /** 검색 화면으로 (경로의 "처음") */
+  onGoSearch: () => void
 }
 
 interface DetailData {
@@ -30,16 +42,34 @@ async function loadDetail(isbn13: string): Promise<DetailData> {
   return { book, libNames: Object.fromEntries(libraries.map((lib) => [lib.lib_code, lib.name])) }
 }
 
-export function BookDetailPage({ isbn13, onBack }: Props) {
+export function BookDetailPage({ isbn13, reason, onBack, onGoSearch }: Props) {
   // isbn13 이 바뀔 때만 새 요청 함수를 만든다 (useCallback)
   const load = useCallback(() => loadDetail(isbn13), [isbn13])
   const { state, retry } = useApi(load)
 
   return (
     <section>
-      <button type="button" className="link-button" onClick={onBack}>
-        ← 결과로 돌아가기
-      </button>
+      {/* 위쪽 줄: 돌아가기 + 지금 위치(경로) */}
+      <div className="page-top">
+        <button type="button" className="link-button" onClick={onBack}>
+          ← 결과로 돌아가기
+        </button>
+        <nav className="breadcrumb" aria-label="현재 위치">
+          <ol>
+            <li>
+              <button type="button" className="breadcrumb-link" onClick={onGoSearch}>
+                처음
+              </button>
+            </li>
+            <li>
+              <button type="button" className="breadcrumb-link" onClick={onBack}>
+                추천 결과
+              </button>
+            </li>
+            <li aria-current="page">도서 상세</li>
+          </ol>
+        </nav>
+      </div>
 
       {state.status === 'loading' && <LoadingState message="책 정보를 불러오고 있어요…" />}
 
@@ -52,32 +82,65 @@ export function BookDetailPage({ isbn13, onBack }: Props) {
         />
       )}
 
-      {state.status === 'success' && <BookInfo {...state.data} />}
+      {state.status === 'success' && <BookInfo {...state.data} reason={reason} />}
     </section>
   )
 }
 
-function BookInfo({ book, libNames }: DetailData) {
+function BookInfo({ book, libNames, reason }: DetailData & { reason?: string }) {
   return (
     <article>
-      <h1>{book.title}</h1>
-      <p className="muted">
-        {book.authors} · {book.publisher} · ISBN {book.isbn13}
-      </p>
-      <p>{book.description}</p>
+      <div className="detail-grid">
+        {/* 표지 자리: 지금 API에 표지 이미지가 없어서 회색 상자만 둔다 */}
+        <div className="detail-cover" aria-hidden="true">
+          <span className="detail-cover-icon">▤</span>
+          <span>표지 이미지 없음</span>
+        </div>
 
-      <h2>소장 도서관</h2>
-      {book.holdings.length === 0 ? (
-        <p className="muted">이 책을 가진 도서관이 없어요.</p>
-      ) : (
-        <ul className="holding-list">
-          {book.holdings.map((h) => (
-            <li key={h.lib_code}>
-              <HomepageLink url={h.homepage} label={libNames[h.lib_code] ?? h.lib_code} />
-            </li>
-          ))}
-        </ul>
-      )}
+        <div className="detail-main">
+          <p className="section-eyebrow">BOOK DETAIL · 도서 정보</p>
+          <h1 className="detail-title">{book.title}</h1>
+          <p className="detail-meta">
+            {book.authors} · {book.publisher} · ISBN {book.isbn13}
+          </p>
+
+          {/* 추천 이유 강조 상자: 결과 화면에서 온 reason 이 있을 때만 (글자 그대로 표시) */}
+          {reason && (
+            <div className="detail-reason">
+              <strong>이 책을 추천한 이유</strong>
+              <p>{reason}</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 아래 두 칸: 책 소개 | 소장 도서관 */}
+      <div className="detail-split">
+        <section className="detail-box" aria-labelledby="detail-description-title">
+          <h2 id="detail-description-title">책 소개</h2>
+          {book.description ? (
+            <p>{book.description}</p>
+          ) : (
+            <p className="muted">등록된 책 소개가 없어요.</p>
+          )}
+        </section>
+
+        <section className="detail-box" aria-labelledby="detail-holdings-title">
+          <h2 id="detail-holdings-title">소장 도서관</h2>
+          {book.holdings.length === 0 ? (
+            <p className="muted">이 책을 가진 도서관이 없어요.</p>
+          ) : (
+            <ul className="holding-list">
+              {book.holdings.map((h) => (
+                <li key={h.lib_code}>
+                  <HomepageLink url={h.homepage} label={libNames[h.lib_code] ?? h.lib_code} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="detail-note">소장 정보는 대출 가능 여부를 뜻하지 않아요. 도서관 홈페이지에서 확인해 주세요.</p>
+        </section>
+      </div>
     </article>
   )
 }
