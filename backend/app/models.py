@@ -2,11 +2,12 @@
 
 클래스 하나 = 표 하나, 속성 하나 = 칸(컬럼) 하나.
 """
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.clock import utc_now
 from app.db import Base
 
 
@@ -57,3 +58,50 @@ class PopularitySnapshot(Base):
     isbn13: Mapped[str] = mapped_column(String(13), index=True)
     rank: Mapped[int]
     loan_count: Mapped[int | None] = mapped_column(default=None)  # 대출 횟수 (비어도 됨)
+
+
+# ---------------------------------------------------------------------------
+# 로그인용 표 3개 (로그인 L1에서 새로 추가. 위의 표 4개는 바꾸지 않는다)
+#   - 시간 칸은 모두 DateTime(timezone=True) = "시간대까지 저장" (PostgreSQL의 timestamptz)
+#   - 시간은 모두 UTC로 넣는다 (app/clock.py)
+# ---------------------------------------------------------------------------
+
+
+class User(Base):
+    """회원 계정"""
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)  # 자동 번호
+    # 아이디: 같은 값이 두 개 있을 수 없음(unique). 비워 둘 수 있는 이유 = L2 구글 계정은 아이디가 없음
+    login_id: Mapped[str | None] = mapped_column(String(20), unique=True, default=None)
+    # 비밀번호 "해시"만 저장 (평문 저장 금지). 구글 계정은 비밀번호가 없어서 비워 둘 수 있음
+    password_hash: Mapped[str | None] = mapped_column(String(255), default=None)
+    nickname: Mapped[str] = mapped_column(String(20))
+    failed_login_count: Mapped[int] = mapped_column(default=0)  # 연속 로그인 실패 횟수
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)  # 이 시각까지 잠금
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class UserSession(Base):
+    """로그인 상태 (로그인 1번 = 1줄). 브라우저 쿠키의 값은 저장하지 않고 그 해시만 저장한다"""
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    # ondelete="CASCADE": 사용자 줄이 지워지면 그 사용자의 세션 줄도 DB가 같이 지운다
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # 쿠키 값의 SHA-256 해시 (64글자). 요청마다 이 칸으로 찾으므로 인덱스(unique=True가 만들어 줌)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)  # 만료 시각 (정리할 때 사용)
+    remember: Mapped[bool] = mapped_column(default=False)  # "로그인 상태 유지"를 체크했는지
+
+
+class BookshelfItem(Base):
+    """내 책장에 담은 책 (사용자 ↔ 책 연결 표)"""
+    __tablename__ = "bookshelf"
+
+    # (사용자, 책) 쌍이 기본키 → 같은 사람이 같은 책을 두 번 담아도 한 줄뿐
+    # 사용자가 지워지면 책장 줄도 같이 지운다 (결정기록 11/24 질문 5)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    isbn13: Mapped[str] = mapped_column(ForeignKey("books.isbn13"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 담은 시각

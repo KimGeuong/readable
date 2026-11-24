@@ -17,6 +17,7 @@ python -m venv .venv
 docker compose up -d --build                        # DB가 healthy 된 뒤 API가 켜짐
 docker compose ps                                   # 둘 다 (healthy) 면 준비 완료
 docker compose exec api python -m scripts.seed_sample   # 표 만들기 + [샘플] 데이터 (처음 한 번)
+docker compose exec api python -m scripts.create_tables # 없는 표만 만들기 (로그인용 표 3개, 데이터는 그대로)
 docker compose logs -f api                          # API 로그 보기 (나가기: Ctrl+C)
 docker compose down                                 # 끄기 (데이터 유지)
 ```
@@ -55,6 +56,14 @@ docker exec -it readable-db psql -U readable -d readable
 # psql 안에서: \dt (표 목록), SELECT * FROM books; , \q (나가기)
 ```
 
+### 새 표가 추가됐을 때 (예: 로그인용 users · sessions · bookshelf)
+`create_tables`는 **DB에 없는 표만** 만들고, 기존 표와 데이터는 건드리지 않습니다. 여러 번 실행해도 안전합니다.
+```powershell
+docker compose exec api python -m scripts.create_tables
+# 출력 예) 새로 만든 표: bookshelf, sessions, users
+#         원래 있던 표 (그대로 둠): books, holdings, libraries, popularity_snapshots
+```
+
 ### 표 구조가 바뀌었을 때 (예: 인덱스 추가)
 `create_all`은 이미 있는 표를 고치지 않습니다. 둘 중 하나를 실행하세요.
 ```powershell
@@ -78,17 +87,20 @@ backend/
     schemas.py     요청/응답 데이터 모양 (Pydantic)
     config.py      .env 에서 설정 읽기
     db.py          DB 연결 준비
-    models.py      DB 표 4개 정의 (SQLAlchemy)
+    models.py      DB 표 정의 (SQLAlchemy). 책·도서관 4개 + 로그인용 3개(users, sessions, bookshelf)
+    clock.py       시간 도우미 (지금 UTC 시각, DB에서 꺼낸 시각을 UTC로 맞추기)
     crud.py        DB 조회 함수 (책, 소장, 도서관)
     recommender.py 추천 모듈 (isbn13 + score 반환, 나중에 AI로 교체)
     mock_data.py   [샘플] 가짜 데이터 (seed 스크립트와 테스트만 사용)
     routers/       주소별 기능 (health, recommend, books, libraries)
   scripts/
     seed_sample.py [샘플] 데이터를 DB에 넣는 스크립트
+    create_tables.py 없는 표만 만드는 스크립트 (데이터는 넣지 않음)
   tests/
     conftest.py    테스트 준비 (메모리 SQLite + 샘플 데이터)
     test_api.py    API 테스트
     test_recommender.py 추천 모듈 테스트
+    test_tables.py 로그인용 표 3개와 create_tables 테스트
   Dockerfile          FastAPI 이미지 만드는 방법
   .dockerignore       이미지에서 뺄 파일 (.env, .venv, tests 등)
   docker-compose.yml  DB + API 함께 실행 설정

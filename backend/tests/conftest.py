@@ -74,3 +74,40 @@ def db():
     TestSession = _make_session_factory(with_sample=True)
     with TestSession() as session:
         yield session
+
+
+# ---------- 로그인 L1에서 추가 (위의 기존 픽스처는 그대로) ----------
+
+
+def _make_fk_session_factory():
+    """외래키 검사를 켠 메모리 DB + [샘플] 데이터
+
+    SQLite는 기본으로 외래키를 검사하지 않는다 (PostgreSQL은 항상 검사).
+    그래서 "사용자를 지우면 세션·책장도 같이 지워진다(ON DELETE CASCADE)"를 시험하려면
+    연결할 때마다 PRAGMA foreign_keys=ON 을 켜 줘야 한다.
+    """
+    from sqlalchemy import event
+
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+
+    @event.listens_for(engine, "connect")
+    def _foreign_keys_on(dbapi_connection, _record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    Base.metadata.create_all(engine)
+    TestSession = sessionmaker(bind=engine, autoflush=False)
+    with TestSession() as db:
+        seed(db)
+    return TestSession
+
+
+@pytest.fixture
+def fk_db():
+    """외래키 검사가 켜진 [샘플] 테스트 DB 세션 (PostgreSQL처럼 외래키를 지키는지 볼 때)"""
+    TestSession = _make_fk_session_factory()
+    with TestSession() as session:
+        yield session
