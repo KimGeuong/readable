@@ -11,11 +11,26 @@
 //     로그인 후: 누르면 담기 / 다시 누르면 빼기
 //     로그인 전: "내 책장에 담으려면 로그인이 필요해요" → 로그인·가입에 성공하면 그 책을 이어서 담고 원래 화면으로
 //
+//   구글 로그인 L2: 로그인·회원가입 화면의 "구글로 계속하기" (서버 설정이 있을 때만)
+//     떠나기 직전: sessionStorage 에 {돌아갈 화면 이름, 담으려던 책 번호}만 저장 (utils/googleReturn.ts)
+//     돌아온 뒤 (/?google=ok|failed): 주소의 google= 은 바로 지우고
+//       ok     → 로그인 상태 반영 + "구글로 로그인했어요". 담으려던 책이 있으면 담고 내 책장으로
+//                (돌아갈 화면은 검색·내 책장이면 그대로, 결과·상세였으면 검색. 결정기록 11/25 Q3)
+//       failed → 로그인 화면 + "구글 로그인에 실패했어요. 다시 시도해 주세요." (저장한 값은 지움)
+//
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 // 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → [알림] → 본문(main) → 꼬리말(SiteFooter)
 // 로그인하지 않아도 검색 → 결과 → 상세는 전과 똑같이 동작한다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { addToBookshelf, ApiError, getBookshelf, getMe, logout, removeFromBookshelf } from './api/index.ts'
+import {
+  addToBookshelf,
+  ApiError,
+  getBookshelf,
+  getGoogleEnabled,
+  getMe,
+  logout,
+  removeFromBookshelf,
+} from './api/index.ts'
 import { LoginRequired } from './components/LoginRequired.tsx'
 import { SiteFooter } from './components/SiteFooter.tsx'
 import { SiteHeader, type HeaderPlace } from './components/SiteHeader.tsx'
@@ -27,6 +42,15 @@ import { ResultsPage } from './pages/ResultsPage.tsx'
 import { SearchPage } from './pages/SearchPage.tsx'
 import { SignupPage } from './pages/SignupPage.tsx'
 import type { BookshelfBook, RecommendRequest, User } from './types/api.ts'
+import {
+  clearGoogleReturn,
+  readGoogleResult,
+  readGoogleReturn,
+  removeGoogleResultFromUrl,
+  saveGoogleReturn,
+  type GoogleResult,
+  type GoogleReturn,
+} from './utils/googleReturn.ts'
 
 /** 로그인·회원가입이 아닌 화면 (로그인에 성공하면 돌아갈 곳) */
 type MainScreen =
@@ -58,6 +82,20 @@ function mainOf(screen: Screen): MainScreen {
 
 const isUnauthorized = (error: unknown) => error instanceof ApiError && error.kind === 'unauthorized'
 
+// ---------- 구글 로그인 L2 ----------
+const GOOGLE_FAILED_NOTICE: Notice = { text: '구글 로그인에 실패했어요. 다시 시도해 주세요.', tone: 'error' }
+
+/** 구글에서 돌아왔을 때 갈 화면: 검색·내 책장은 그대로, 결과·상세는 다시 만들 수 없어서 검색 */
+function returnScreenOf(saved: GoogleReturn | null): MainScreen {
+  return saved?.screen === 'bookshelf' ? { name: 'bookshelf' } : { name: 'search' }
+}
+
+/** 처음 열 때의 구글 결과 (주소의 google= 과 저장해 둔 값). 읽기만 하고, 지우는 것은 useEffect 에서 */
+interface GoogleArrival {
+  result: GoogleResult | null
+  saved: GoogleReturn | null
+}
+
 /** 담기·빼기 실패 → 알림 문장 (서버 문장을 그대로 쓰지 않음) */
 function saveErrorText(error: unknown, adding: boolean): string {
   const kind = error instanceof ApiError ? error.kind : 'server'
@@ -68,7 +106,13 @@ function saveErrorText(error: unknown, adding: boolean): string {
 }
 
 function App() {
-  const [screen, setScreen] = useState<Screen>({ name: 'search' })
+  // 구글에서 돌아온 경우 (한 번만 읽음). failed 면 처음부터 로그인 화면 + 실패 안내
+  const [googleArrival] = useState<GoogleArrival>(() => ({ result: readGoogleResult(), saved: readGoogleReturn() }))
+  const [screen, setScreen] = useState<Screen>(() =>
+    googleArrival.result === 'failed'
+      ? { name: 'login', back: returnScreenOf(googleArrival.saved), pendingSave: null }
+      : { name: 'search' },
+  )
   // 마지막 검색 내용 (다시 검색할 때 입력칸에 채워 두기)
   const [lastRequest, setLastRequest] = useState<RecommendRequest | null>(null)
   // 새 검색마다 1씩 증가 → 결과 화면을 새로 만들어(key) 이전 결과가 잠깐이라도 보이지 않게
@@ -79,9 +123,17 @@ function App() {
   const [shelfIsbns, setShelfIsbns] = useState<string[] | null>(null) // 내 책장에 담은 책 번호들 (모르면 null)
   const [savingIsbns, setSavingIsbns] = useState<ReadonlySet<string>>(new Set()) // 담기·빼기 요청 중인 책
   const [savePrompt, setSavePrompt] = useState<string | null>(null) // 로그인 전에 ♡를 누른 책 (안내 상자 표시 중)
-  const [notice, setNotice] = useState<Notice | null>(null) // 화면 위 알림
+  const [notice, setNotice] = useState<Notice | null>(() =>
+    googleArrival.result === 'failed' ? GOOGLE_FAILED_NOTICE : null,
+  ) // 화면 위 알림
   // 사용자가 직접 로그인·로그아웃했는지. 했다면, 늦게 도착한 처음의 "누가 로그인했나" 응답은 버린다
   const authChangedRef = useRef(false)
+  // 구글 로그인 L2
+  const [googleEnabled, setGoogleEnabled] = useState(false) // 구글 버튼을 보일지 (모르면 false = 안 보임)
+  const googleHandledRef = useRef(false) // 구글 결과(ok)를 이미 처리했는지 (개발 모드에서 처음 요청이 두 번 가도 한 번만)
+  // 아래 finishGoogleLogin 의 "가장 최근 것"을 들고 있는 손잡이.
+  //   처음 한 번만 도는 useEffect 안에서 부르기 위해 사용 (함수를 의존 목록에 넣으면 그릴 때마다 effect 가 다시 돎)
+  const finishGoogleLoginRef = useRef<(me: User | null) => Promise<void>>(async () => {})
 
   const savedIsbns = useMemo<ReadonlySet<string>>(() => new Set(shelfIsbns ?? []), [shelfIsbns])
 
@@ -102,18 +154,45 @@ function App() {
 
   // 처음 열 때 한 번: 이미 로그인한 상태인지 서버에 물어본다 (쿠키는 브라우저가 알아서 보냄)
   // 실패하면(서버 꺼짐 등) 로그인 안 한 것으로 보고 넘어간다 → 검색은 그대로 쓸 수 있음
+  // 구글에서 성공하고 돌아왔으면(?google=ok) 이 응답으로 로그인을 마무리한다
   useEffect(() => {
+    finishGoogleLoginRef.current = finishGoogleLogin // 그릴 때마다 최신 함수로 바꿔 둔다
+  })
+
+  useEffect(() => {
+    const googleOk = () => googleArrival.result === 'ok' && !googleHandledRef.current
     getMe().then(
       (me) => {
         if (authChangedRef.current) return
+        if (googleOk()) {
+          googleHandledRef.current = true
+          void finishGoogleLoginRef.current(me)
+          return
+        }
         setUser(me)
         if (me) refreshShelf()
       },
       () => {
-        if (!authChangedRef.current) setUser(null)
+        if (authChangedRef.current) return
+        setUser(null)
+        if (googleOk()) {
+          googleHandledRef.current = true
+          void finishGoogleLoginRef.current(null)
+        }
       },
     )
-  }, [refreshShelf])
+  }, [refreshShelf, googleArrival])
+
+  // 구글 결과는 읽었으니 주소와 저장소에서 지운다 (새로고침해도 다시 처리하지 않게. 여러 번 불려도 안전)
+  useEffect(() => {
+    removeGoogleResultFromUrl()
+    clearGoogleReturn()
+  }, [])
+
+  // 구글 버튼을 보일지 서버에 물어본다 (실패하면 안 보임. 아이디 로그인은 그대로)
+  useEffect(() => {
+    getGoogleEnabled().then(setGoogleEnabled, () => setGoogleEnabled(false))
+  }, [])
 
   /** 서버가 "로그인이 필요해요"(401)라고 함: 로그인이 끝난 것으로 처리 */
   const handleSessionExpired = useCallback(() => {
@@ -196,6 +275,40 @@ function App() {
       if (await save(pending)) setNotice({ text: '로그인했어요. 그 책을 내 책장에 담았어요.', tone: 'info' })
     }
     refreshShelf() // 담기가 끝난 뒤에 받아 와야 방금 담은 책까지 권수에 들어감
+  }
+
+  /** 구글에서 성공하고 돌아온 뒤 (?google=ok). me 가 없으면(세션 쿠키가 안 붙음 등) 실패로 본다 */
+  async function finishGoogleLogin(me: User | null) {
+    authChangedRef.current = true
+    const saved = googleArrival.saved
+    if (!me) {
+      setUser(null)
+      setSavePrompt(null)
+      setScreen({ name: 'login', back: returnScreenOf(saved), pendingSave: null })
+      setNotice(GOOGLE_FAILED_NOTICE)
+      return
+    }
+    setUser(me)
+    if (saved?.isbn13) {
+      // 이어서 담기: 담은 뒤 내 책장으로 (결과 화면은 검색을 다시 해야 만들 수 있어서 다시 만들지 않음)
+      if (await save(saved.isbn13)) {
+        go({ name: 'bookshelf' })
+        setNotice({ text: '구글로 로그인했어요. 그 책을 내 책장에 담았어요.', tone: 'info' })
+      }
+      // 담기에 실패하면 save 가 실패 알림을 이미 보여 줌
+    } else {
+      go(returnScreenOf(saved))
+      setNotice({ text: '구글로 로그인했어요.', tone: 'info' })
+    }
+    refreshShelf()
+  }
+
+  /** "구글로 계속하기"를 눌러 페이지를 떠나기 직전: 돌아갈 화면 이름과 담으려던 책 번호만 저장 */
+  function handleGoogleStart() {
+    saveGoogleReturn({
+      screen: mainOf(screen).name,
+      isbn13: isAuthScreen(screen) ? screen.pendingSave : null,
+    })
   }
 
   async function handleLogout() {
@@ -308,9 +421,23 @@ function App() {
           />
         )}
 
-        {screen.name === 'login' && <LoginPage onSuccess={handleAuthSuccess} onGoSignup={goSignup} />}
+        {screen.name === 'login' && (
+          <LoginPage
+            onSuccess={handleAuthSuccess}
+            onGoSignup={goSignup}
+            googleEnabled={googleEnabled}
+            onGoogleStart={handleGoogleStart}
+          />
+        )}
 
-        {screen.name === 'signup' && <SignupPage onSuccess={handleAuthSuccess} onGoLogin={goLogin} />}
+        {screen.name === 'signup' && (
+          <SignupPage
+            onSuccess={handleAuthSuccess}
+            onGoLogin={goLogin}
+            googleEnabled={googleEnabled}
+            onGoogleStart={handleGoogleStart}
+          />
+        )}
 
         {screen.name === 'bookshelf' && (
           <BookshelfPage

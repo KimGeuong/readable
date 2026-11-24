@@ -523,6 +523,52 @@ try {
   await go(MOCK + '?mock_fail=server')
   ok('[로그인] ?mock_fail=server: 로그인 확인 실패 → 로그인 전 헤더, 검색 화면 그대로', await waitFor(`!!document.querySelector('#query') && ${headerIs(LOGGED_OUT)}`))
 
+  // =====================================================================
+  // 구글 로그인 L2 (5단계에서 새로 추가. 위의 기존 점검은 그대로)
+  //   - 가짜(mock)에서는 구글 사용 여부가 항상 false → 버튼 없음
+  //   - 구글에서 돌아온 뒤의 처리(?google=ok|failed)는 주소만 바꿔서 확인 (진짜 구글에 가지 않음)
+  // =====================================================================
+  const GOOGLE_KEY = 'readable_google_return'
+  const GOOGLE_FAILED = '구글 로그인에 실패했어요. 다시 시도해 주세요.'
+  const noGoogleButton = `!document.querySelector('.google-button') && !document.querySelector('.auth-divider')`
+
+  await go(MOCK)
+  await clickText('.site-header button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  await sleep(500) // 구글 사용 여부 응답을 기다림
+  const noGoogleOnLogin = await ev(noGoogleButton)
+  await clickText('.site-header button', '회원가입')
+  await waitFor(`document.querySelector('h1')?.textContent === '회원가입'`)
+  ok('[구글] mock: 로그인·회원가입 화면 모두 구글 버튼·"또는" 줄 없음 (사용 여부 false)', noGoogleOnLogin && (await ev(noGoogleButton)))
+
+  // 구글로 떠나기 전에 저장해 둔 값이 있다고 치고(내 책장 화면, 책 1권) → 실패로 돌아옴
+  await ev(`sessionStorage.setItem(${JSON.stringify(GOOGLE_KEY)}, JSON.stringify({ screen: 'bookshelf', isbn13: '9790000000001', savedAt: Date.now() })), true`)
+  await go(MOCK + '?mock_delay=0&google=failed')
+  ok(
+    '[구글] ?google=failed → 로그인 화면 + 실패 안내(role=alert), 주소의 google= 만 지움, 저장한 값 지움',
+    (await waitFor(`document.querySelector('h1')?.textContent === '로그인' && document.querySelector('.app-notice[role=alert]')?.textContent === ${JSON.stringify(GOOGLE_FAILED)}`)) &&
+      (await ev(`location.search === '?mock_delay=0' && sessionStorage.getItem(${JSON.stringify(GOOGLE_KEY)}) === null`)),
+    await ev(`location.search`),
+  )
+  await mockLogin()
+  ok(
+    '[구글] 실패 뒤 아이디로 로그인 → 저장해 둔 화면(내 책장)으로, 저장해 둔 책은 담지 않음',
+    await waitFor(`document.querySelector('h1')?.textContent === '내 책장' && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (0권)', '로그아웃'])}`),
+  )
+
+  await go(MOCK + '?google=ok')
+  ok(
+    '[구글] ?google=ok 인데 서버는 로그인 안 됨 → 로그인 화면 + 실패 안내, 주소 정리',
+    (await waitFor(`document.querySelector('h1')?.textContent === '로그인' && document.querySelector('.app-notice[role=alert]')?.textContent === ${JSON.stringify(GOOGLE_FAILED)}`)) &&
+      (await ev(`location.search === ''`)),
+  )
+
+  await go(MOCK + '?google=hello')
+  ok(
+    '[구글] ?google=이상한값 → 무시하고 검색 화면 (안내 없음), 주소 정리',
+    (await waitFor(`!!document.querySelector('#query')`)) && (await ev(`!document.querySelector('.app-notice') && location.search === ''`)),
+  )
+
   // ----- 실제 백엔드 (프록시): DB에 쓰지 않는 확인만 -----
   await go(REAL)
   await clickText('.site-header button', '로그인')
@@ -537,6 +583,94 @@ try {
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
   ok('[real] 로그인 전 ♡ → 로그인 필요 안내 (검색 결과는 그대로)', await waitFor(`!!document.querySelector('.login-required') && document.querySelectorAll('.card').length === 3`))
+
+  // ----- 구글 로그인 L2 (real): 버튼은 서버의 사용 여부와 같아야 한다. 누르지는 않음 (구글로 이동하므로) -----
+  const googleEnabled = await ev(`fetch('/api/auth/google/enabled').then(r => r.json()).then(d => d.enabled === true)`)
+  const googleHref = `document.querySelector('a.google-button')?.getAttribute('href') ?? null`
+  await go(REAL)
+  await clickText('.site-header button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  await waitFor(googleEnabled ? `!!document.querySelector('a.google-button')` : 'false', 3000)
+  let googleOnLogin
+  if (googleEnabled) {
+    const before = await ev(googleHref)
+    await ev(`document.querySelector('.checkbox-line input').click(), true`)
+    const after = await ev(googleHref)
+    googleOnLogin = before === '/api/auth/google/start?remember=0' && after === '/api/auth/google/start?remember=1'
+  } else {
+    googleOnLogin = await ev(noGoogleButton)
+  }
+  ok(`[real][구글] 로그인 화면: 구글 버튼은 사용 여부(${googleEnabled})와 같음, 있으면 start 주소 링크 + 로그인 상태 유지 반영`, googleOnLogin)
+  await clickText('.auth-switch button', '회원가입')
+  await waitFor(`document.querySelector('h1')?.textContent === '회원가입'`)
+  await waitFor(googleEnabled ? `!!document.querySelector('a.google-button')` : 'false', 3000)
+  ok(
+    `[real][구글] 회원가입 화면: 구글 버튼은 사용 여부(${googleEnabled})와 같음, 있으면 remember=0`,
+    googleEnabled ? (await ev(googleHref)) === '/api/auth/google/start?remember=0' : await ev(noGoogleButton),
+  )
+  await go(REAL + '?google=failed')
+  ok(
+    '[real][구글] ?google=failed → 로그인 화면 + 실패 안내, 주소 정리',
+    (await waitFor(`document.querySelector('h1')?.textContent === '로그인' && document.querySelector('.app-notice[role=alert]')?.textContent === ${JSON.stringify(GOOGLE_FAILED)}`)) &&
+      (await ev(`location.search === ''`)),
+  )
+  await shot('30_login_google_real_1280')
+
+  // ----- 구글 버튼이 "보이는" 경우 (real, enabled 응답만 true 로 바꿔치기 — 백엔드 설정은 그대로) -----
+  //   버튼을 누르면 서버 start 로 이동한다. 서버에 구글 설정이 없으면 start 는 404 라서 구글에는 가지 않음.
+  //   설정이 있으면 진짜 구글로 가 버리므로 이 점검은 건너뛴다 (위의 점검이 진짜 버튼을 확인함)
+  if (!googleEnabled) {
+    eventHandlers.length = 0 // 위에서 쓴 /api/recommend 가로채기 함수는 빼고 이것만
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/auth/google/enabled', requestStage: 'Request' }] })
+    eventHandlers.push(async (m) => {
+      if (m.method !== 'Fetch.requestPaused') return
+      await send('Fetch.fulfillRequest', {
+        requestId: m.params.requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+        body: Buffer.from(JSON.stringify({ enabled: true }), 'utf8').toString('base64'),
+      })
+    })
+    await go(REAL)
+    await search('모험')
+    await waitFor(`document.querySelectorAll('.card').length === 3`)
+    await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
+    await waitFor(`!!document.querySelector('.login-required')`)
+    await clickText('.login-required button', '로그인')
+    await waitFor(`!!document.querySelector('a.google-button')`)
+    ok(
+      '[real][구글] 사용 여부 true → 로그인 버튼 아래 "또는" 줄 + "구글로 계속하기" 링크 + 안내 문장, G 마크는 낭독기에서 숨김',
+      await ev(`(() => {
+        const a = document.querySelector('a.google-button')
+        const submit = document.querySelector('.auth-submit')
+        return !!a && a.textContent.trim() === '구글로 계속하기'
+          && a.getAttribute('href') === '/api/auth/google/start?remember=0'
+          && !!document.querySelector('.auth-divider') && document.querySelector('.auth-divider').textContent.trim() === '또는'
+          && document.querySelector('.google-notice')?.textContent === '구글 계정의 고유 번호와 이름만 받아요. 이메일은 저장하지 않아요.'
+          && a.querySelector('svg')?.getAttribute('aria-hidden') === 'true'
+          && (submit.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+      })()`),
+    )
+    await shot('31_login_google_button_1280')
+    await viewport(375)
+    await noHScroll('[구글] 구글 버튼이 있는 로그인 화면', 375)
+    await viewport(1280)
+    // 누르면: 떠나기 직전에 sessionStorage 에 {화면 이름, 책 번호, 시각}만 저장하고 start 주소로 이동
+    await ev(`document.querySelector('a.google-button').click(), true`)
+    await waitFor(`location.pathname === '/api/auth/google/start'`)
+    const savedReturn = await ev(`sessionStorage.getItem(${JSON.stringify(GOOGLE_KEY)})`)
+    let savedOk = false
+    try {
+      const v = JSON.parse(savedReturn)
+      savedOk = JSON.stringify(Object.keys(v).sort()) === JSON.stringify(['isbn13', 'savedAt', 'screen'])
+        && v.screen === 'results' && /^[0-9]{13}$/.test(v.isbn13) && Math.abs(Date.now() - v.savedAt) < 60_000
+    } catch {
+      /* savedOk = false */
+    }
+    ok('[real][구글] 누르면 start 주소로 이동, sessionStorage 에는 화면 이름·책 번호·시각만 저장', savedOk, String(savedReturn))
+    await send('Fetch.disable')
+    eventHandlers.length = 0
+  }
 } catch (e) {
   ok('점검 스크립트 실행', false, String(e))
 } finally {

@@ -70,7 +70,8 @@ export interface Library {
 
 /** schemas.UserOut: 로그인한 사람 (비밀번호·세션 값은 절대 오지 않음) */
 export interface User {
-  login_id: string
+  /** 아이디. 구글 회원(L2)은 아이디가 없어서 null → 화면에는 아이디 대신 닉네임을 보여 준다 */
+  login_id: string | null
   nickname: string
 }
 
@@ -110,4 +111,14 @@ export interface BookshelfBook {
 /** schemas.BookshelfResponse: GET /api/bookshelf 응답 (최근에 담은 순) */
 export interface BookshelfResponse {
   books: BookshelfBook[]
+}
+
+// ---------------------------------------------------------------------------
+// 구글 로그인 L2 (backend/app/schemas.py 맨 아래와 1:1)
+// ---------------------------------------------------------------------------
+
+/** schemas.GoogleEnabledResponse: GET /api/auth/google/enabled 응답 */
+export interface GoogleEnabledResponse {
+  /** backend/.env 에 구글 설정 3개가 모두 있으면 true */
+  enabled: boolean
 }

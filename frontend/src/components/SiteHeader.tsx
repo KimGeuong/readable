@@ -5,7 +5,7 @@
 //     로그인 후: 책 찾기 · ♡ 내 책장 (권수) · ○○님 · 로그아웃
 // - 지금 보고 있는 화면의 메뉴에는 aria-current="page" (화면 낭독기가 "현재 페이지"라고 읽음)
 // - 550px 이하에서는 메뉴가 로고 아래 줄로 내려간다 (가로로 넘치지 않게)
-// ※ 구글 로그인은 L2에서. 지금은 누를 수 없는 버튼을 만들지 않는다.
+// - 로그인 후에는 아이디가 아니라 닉네임(○○님)을 보여 준다 → 아이디가 없는 구글 회원(L2)도 그대로
 import type { User } from '../types/api.ts'
 
 export type HeaderPlace = 'search' | 'bookshelf' | 'login' | 'signup' | 'other'

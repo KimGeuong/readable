@@ -8,6 +8,7 @@ import type {
   BookDetail,
   BookshelfBook,
   BookshelfResponse,
+  GoogleEnabledResponse,
   Library,
   LoginRequest,
   MeResponse,
@@ -134,6 +135,26 @@ export function createHttpApi(baseURL: string, timeout: number = REQUEST_TIMEOUT
     /** DELETE /api/bookshelf/{isbn13} (담겨 있지 않아도 성공) */
     async removeFromBookshelf(isbn13: string): Promise<void> {
       await call(() => client.delete(`/api/bookshelf/${encodeURIComponent(isbn13)}`))
+    },
+
+    // ---------- 구글 로그인 L2 ----------
+
+    /** GET /api/auth/google/enabled → 구글 버튼을 보일지
+     *
+     * 화면과 API가 "같은 주소"(VITE_API_BASE_URL=/)일 때만 true 를 믿는다.
+     * 다른 주소(http://127.0.0.1:8000 등)로 직접 부르면, 서버가 주는 임시 쿠키가 그 주소에 붙고
+     * 구글은 화면 주소(localhost:5173)로 돌려보내서 반드시 실패한다 → 동작하지 않는 버튼을 보이지 않게 false.
+     */
+    async getGoogleEnabled(): Promise<boolean> {
+      if (baseURL !== '') return false
+      const data = await call(() => client.get<GoogleEnabledResponse>('/api/auth/google/enabled'))
+      expect(typeof data?.enabled === 'boolean', 'google.enabled')
+      return data.enabled
+    },
+
+    /** 구글 로그인 시작 주소 (axios 로 부르지 않고, 브라우저가 이 주소로 "이동"한다) */
+    googleStartUrl(remember: boolean): string {
+      return `${baseURL}/api/auth/google/start?remember=${remember ? '1' : '0'}`
     },
   }
 }

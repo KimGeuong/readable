@@ -22,5 +22,8 @@ export const getMe = api.getMe
 export const getBookshelf = api.getBookshelf
 export const addToBookshelf = api.addToBookshelf
 export const removeFromBookshelf = api.removeFromBookshelf
+// 구글 로그인 L2
+export const getGoogleEnabled = api.getGoogleEnabled
+export const googleStartUrl = api.googleStartUrl
 
 export { ApiError, type ApiErrorKind } from './errors.ts'

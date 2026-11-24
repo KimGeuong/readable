@@ -294,3 +294,18 @@ export async function removeFromBookshelf(isbn13: string): Promise<void> {
   const loginId = requireLogin()
   bookshelves.set(loginId, (bookshelves.get(loginId) ?? []).filter((i) => i.isbn13 !== isbn13))
 }
+
+// ---------------------------------------------------------------------------
+// 구글 로그인 L2: 가짜 모드에서는 구글 로그인을 쓰지 않는다 (작업지시서 3-6 "mock 모드에서는 false")
+//   → 구글 버튼이 보이지 않는다. 구글에 다녀오는 흐름은 실제 백엔드로만 확인한다.
+// ---------------------------------------------------------------------------
+
+/** GET /api/auth/google/enabled 흉내: 항상 false */
+export async function getGoogleEnabled(): Promise<boolean> {
+  return false
+}
+
+/** 구글 로그인 시작 주소 (가짜 모드에서는 버튼이 없어서 쓰이지 않음. 실제 API와 모양만 맞춤) */
+export function googleStartUrl(remember: boolean): string {
+  return `/api/auth/google/start?remember=${remember ? '1' : '0'}`
+}

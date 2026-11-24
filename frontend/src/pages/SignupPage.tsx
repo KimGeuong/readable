@@ -6,8 +6,11 @@
 // - 가입하기를 눌렀는데 틀린 칸이 있으면 첫 번째 틀린 칸으로 커서를 옮긴다.
 // - 비밀번호 확인은 화면에서만 비교하고 서버로 보내지 않는다.
 // - 가입에 성공하면 바로 로그인된 상태가 된다 (서버가 세션 쿠키를 줌).
+// - 구글 로그인(L2): 구글은 가입이 따로 없어서 여기에도 같은 버튼을 둔다 (서버 설정이 있을 때만).
+//   이 화면에는 "로그인 상태 유지" 체크가 없으므로 유지 안 함(remember=0)으로 보낸다 (결정기록 11/25 Q4).
 import { useRef, useState, type FormEvent, type RefObject } from 'react'
 import { signup } from '../api/index.ts'
+import { GoogleButton } from '../components/GoogleButton.tsx'
 import type { User } from '../types/api.ts'
 import { signupErrorMessage } from '../utils/authMessage.ts'
 import { isValidLoginId, isValidNickname, isValidPassword } from '../utils/authRules.ts'
@@ -15,12 +18,16 @@ import { isValidLoginId, isValidNickname, isValidPassword } from '../utils/authR
 interface Props {
   onSuccess: (user: User) => void
   onGoLogin: () => void
+  /** 구글 버튼을 보일지 (/api/auth/google/enabled) */
+  googleEnabled: boolean
+  /** 구글로 떠나기 직전 (돌아갈 화면·담을 책 저장) */
+  onGoogleStart: () => void
 }
 
 type FieldName = 'loginId' | 'nickname' | 'password' | 'confirm' | 'agreed'
 const FIELD_ORDER: FieldName[] = ['loginId', 'nickname', 'password', 'confirm', 'agreed']
 
-export function SignupPage({ onSuccess, onGoLogin }: Props) {
+export function SignupPage({ onSuccess, onGoLogin, googleEnabled, onGoogleStart }: Props) {
   const [loginId, setLoginId] = useState('')
   const [nickname, setNickname] = useState('')
   const [password, setPassword] = useState('')
@@ -178,6 +185,8 @@ export function SignupPage({ onSuccess, onGoLogin }: Props) {
             </p>
           )}
         </form>
+
+        {googleEnabled && <GoogleButton remember={false} onBeforeLeave={onGoogleStart} />}
 
         <p className="auth-switch">
           이미 계정이 있으신가요?{' '}

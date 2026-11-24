@@ -5,9 +5,11 @@
 //   "아이디 또는 비밀번호가 틀렸어요"로 답하므로, 화면도 빈 칸만 막는다.
 // - 아이디는 앞뒤 공백을 지우고 보낸다 (아이디에는 공백이 있을 수 없음). 비밀번호는 입력한 그대로.
 // - 실패하면 비밀번호 칸을 비우고 그 칸으로 커서를 옮긴다.
-// - 구글 로그인 버튼은 L2에서 "또는" 줄과 함께 추가한다 (지금은 누를 수 없는 버튼을 만들지 않음).
+// - 구글 로그인(L2): [로그인] 아래 "또는" 줄 → "구글로 계속하기". 서버의 구글 설정이 있을 때만 보인다
+//   (googleEnabled). "로그인 상태 유지" 체크 값을 그대로 구글 로그인에도 쓴다.
 import { useRef, useState, type FormEvent } from 'react'
 import { login } from '../api/index.ts'
+import { GoogleButton } from '../components/GoogleButton.tsx'
 import type { User } from '../types/api.ts'
 import { loginErrorMessage } from '../utils/authMessage.ts'
 
@@ -15,9 +17,13 @@ interface Props {
   /** 로그인 성공 (App 이 원래 화면으로 돌려보낸다) */
   onSuccess: (user: User) => void
   onGoSignup: () => void
+  /** 구글 버튼을 보일지 (/api/auth/google/enabled) */
+  googleEnabled: boolean
+  /** 구글로 떠나기 직전 (돌아갈 화면·담을 책 저장) */
+  onGoogleStart: () => void
 }
 
-export function LoginPage({ onSuccess, onGoSignup }: Props) {
+export function LoginPage({ onSuccess, onGoSignup, googleEnabled, onGoogleStart }: Props) {
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const [remember, setRemember] = useState(false)
@@ -98,6 +104,8 @@ export function LoginPage({ onSuccess, onGoSignup }: Props) {
             </p>
           )}
         </form>
+
+        {googleEnabled && <GoogleButton remember={remember} onBeforeLeave={onGoogleStart} />}
 
         <p className="auth-switch">
           아직 계정이 없으신가요?{' '}

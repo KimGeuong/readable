@@ -1301,6 +1301,64 @@ button.primary.auth-submit {
   text-decoration: underline;
 }
 
+/* ---------- 구글 로그인 (L2) ---------- */
+/* "또는" 줄: 글자 양옆에 가는 선 */
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 14px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
+/* 구글 로그인 버튼 안내(흰 바탕 버튼)에 맞춤: 흰 바탕 · 회색 테두리 · 진한 회색 글자 · 왼쪽 G 마크 */
+.google-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid #747775;
+  border-radius: var(--radius-button);
+  background: #ffffff;
+  color: #1f1f1f;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.google-button:hover {
+  background: #f8f9fa;
+}
+
+.google-button:focus-visible {
+  outline: 3px solid #6f9a7f;
+  outline-offset: 2px;
+}
+
+.google-mark {
+  flex-shrink: 0;
+}
+
+.google-notice {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
 /* ---------- 로그인 필요 안내 · 내 책장 ---------- */
 .login-required {
   max-width: 560px;

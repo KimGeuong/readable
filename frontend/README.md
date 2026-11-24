@@ -33,6 +33,12 @@ VITE_API_BASE_URL=/   # .env 기본값. 화면(5173)과 같은 주소의 /api/..
 - 예전 값 `http://127.0.0.1:8000`도 검색·상세는 되지만, 로그인·내 책장은 쿠키가 붙지 않아 안 됩니다.
 - `npm run preview`(4173)도 같은 프록시를 쓰지만, 4173은 백엔드 허용 주소에 없어서 로그인·책장 POST는 403입니다. 필요하면 `backend/.env`의 `CORS_ALLOW_ORIGINS`에 `,http://localhost:4173`을 더하세요.
 - 가짜 모드의 [샘플] 계정: 아이디 `sample01` / 비밀번호 `sample1234` (메모리에만 저장, 새로고침하면 가입한 계정·책장이 사라짐)
+
+## 구글 로그인 (L2)
+- 로그인·회원가입 화면의 "구글로 계속하기"는 **백엔드 `.env`에 구글 설정 3개가 있을 때만** 보입니다 (`/api/auth/google/enabled`).
+- 가짜(mock) 모드와 `VITE_API_BASE_URL`이 `/`가 아닐 때는 보이지 않습니다. 구글에서 돌아오는 주소가 `localhost:5173`이라, 화면과 API가 같은 주소여야 하기 때문입니다.
+- 구글에서 돌아오면 주소가 `/?google=ok` 또는 `/?google=failed`가 되고, 화면이 읽은 뒤 바로 지웁니다.
+- 로그인 전에 ♡를 누른 뒤 구글로 로그인하면, 그 책을 담고 내 책장으로 갑니다 (sessionStorage에 화면 이름·책 번호·시각만 10분 동안).
 - 요청 시간 제한은 10초입니다(`api/http.ts`). 넘으면 "서버에 연결할 수 없어요" 화면이 나옵니다.
 
 ## 상태 화면 확인용 (가짜 API 전용, 개발 서버에서만)
@@ -58,7 +64,7 @@ npm run preview   # dist/ 결과를 http://localhost:4173 에서 미리보기
 - 배포할 때도 `.env`의 `VITE_API_BASE_URL=/` 그대로 `npm run build` (Nginx가 같은 주소로 묶어 줌)
 
 ## 화면 자동 점검 (`npm run ui-check`)
-화면 없는 브라우저(Edge 또는 Chrome)를 띄워 사람 대신 클릭·입력하면서, 디자인 v2의 "바뀌면 안 되는 동작" 48개와 로그인 L1 흐름 30개(로그인·회원가입·잠금 안내·♡ 이어서 담기·내 책장 빼기·375px)를 확인합니다. (추천 이유가 빈 글자·공백뿐일 때 화면도 포함) 로그인 점검은 가짜(mock) 서버에서 하므로 실제 DB에 계정이 쌓이지 않습니다. 새 패키지는 필요 없습니다(Node 22 이상).
+화면 없는 브라우저(Edge 또는 Chrome)를 띄워 사람 대신 클릭·입력하면서, 디자인 v2의 "바뀌면 안 되는 동작" 48개와 로그인 L1 흐름 30개(로그인·회원가입·잠금 안내·♡ 이어서 담기·내 책장 빼기·375px), 구글 로그인 L2 11개(버튼은 사용 여부와 같은지, 돌아온 뒤 성공·실패 처리, 저장하는 값)를 확인합니다. 구글 점검은 진짜 구글로 가지 않습니다. (추천 이유가 빈 글자·공백뿐일 때 화면도 포함) 로그인 점검은 가짜(mock) 서버에서 하므로 실제 DB에 계정이 쌓이지 않습니다. 새 패키지는 필요 없습니다(Node 22 이상).
 
 **준비할 것**
 1. 백엔드가 켜져 있고 [샘플] 데이터가 들어 있어야 합니다. `backend` 폴더에서 `docker compose up -d` (처음이면 `docker compose exec api python -m scripts.seed_sample`)
@@ -71,7 +77,7 @@ npm run ui-check
 ```
 
 **결과 보는 법**
-- 화면에 항목마다 `PASS` / `FAIL`이 나오고, 마지막 줄에 `합계: 78개 중 78개 통과, 0개 실패`처럼 나옵니다. 하나라도 실패하면 종료 코드가 1입니다.
+- 화면에 항목마다 `PASS` / `FAIL`이 나오고, 마지막 줄에 `합계: 89개 중 89개 통과, 0개 실패`처럼 나옵니다. 하나라도 실패하면 종료 코드가 1입니다.
 - `frontend/ui-check-output/` 폴더
   - `results.json`: 항목별 결과
   - `01_search_1280.png` ~ `13_empty_reason_results_1280.png`: 화면 사진 (넓은 화면 1280px, 휴대폰 375px)
@@ -91,13 +97,14 @@ frontend/
   src/
     main.tsx        React 시작점 (App을 화면에 붙임)
     App.tsx         지금 화면이 무엇인지 기억하고 화면 3개를 바꿔 끼움
-    pages/          화면 6개 (검색 · 결과 · 상세 + 로그인 L1: 로그인 · 회원가입 · 내 책장)
+    pages/          화면 6개 (검색 · 결과 · 상세 + 로그인 L1: 로그인 · 회원가입 · 내 책장. 구글 버튼은 로그인·회원가입 안에)
       SearchPage.tsx      검색 (문장 + 장르)
       ResultsPage.tsx     추천 결과 Top 5 카드
       BookDetailPage.tsx  책 상세 + 소장 도서관 링크
     components/     여러 화면이 쓰는 부품
       BookCard.tsx        결과 카드 한 장
       HomepageLink.tsx    https 주소만 새 탭 링크로
+      GoogleButton.tsx    "또는" 줄 + 구글로 계속하기 + 안내 (구글 로그인 L2)
       status/             상태 화면 3개
         LoadingState.tsx    로딩
         EmptyState.tsx      결과 없음
@@ -115,6 +122,7 @@ frontend/
     utils/url.ts    링크 안전 검사 (https만)
     utils/authRules.ts  회원가입 입력 규칙 (백엔드 schemas.py 와 같음)
     utils/authMessage.ts  로그인·회원가입 실패 → 화면 문장
+    utils/googleReturn.ts  구글에 다녀오는 동안의 기억 (?google=ok|failed 읽고 지우기, sessionStorage)
     config.ts       설정 모음 (API 주소)
     vite-env.d.ts   .env 값의 TypeScript 타입
     index.css       전체 스타일
