@@ -58,7 +58,7 @@ npm run preview   # dist/ 결과를 http://localhost:4173 에서 미리보기
 - 배포할 때도 `.env`의 `VITE_API_BASE_URL=/` 그대로 `npm run build` (Nginx가 같은 주소로 묶어 줌)
 
 ## 화면 자동 점검 (`npm run ui-check`)
-화면 없는 브라우저(Edge 또는 Chrome)를 띄워 사람 대신 클릭·입력하면서, 디자인 v2의 "바뀌면 안 되는 동작" 48개를 확인합니다. (추천 이유가 빈 글자·공백뿐일 때 화면도 포함) 새 패키지는 필요 없습니다(Node 22 이상).
+화면 없는 브라우저(Edge 또는 Chrome)를 띄워 사람 대신 클릭·입력하면서, 디자인 v2의 "바뀌면 안 되는 동작" 48개와 로그인 L1 흐름 30개(로그인·회원가입·잠금 안내·♡ 이어서 담기·내 책장 빼기·375px)를 확인합니다. (추천 이유가 빈 글자·공백뿐일 때 화면도 포함) 로그인 점검은 가짜(mock) 서버에서 하므로 실제 DB에 계정이 쌓이지 않습니다. 새 패키지는 필요 없습니다(Node 22 이상).
 
 **준비할 것**
 1. 백엔드가 켜져 있고 [샘플] 데이터가 들어 있어야 합니다. `backend` 폴더에서 `docker compose up -d` (처음이면 `docker compose exec api python -m scripts.seed_sample`)
@@ -71,7 +71,7 @@ npm run ui-check
 ```
 
 **결과 보는 법**
-- 화면에 항목마다 `PASS` / `FAIL`이 나오고, 마지막 줄에 `합계: 48개 중 48개 통과, 0개 실패`처럼 나옵니다. 하나라도 실패하면 종료 코드가 1입니다.
+- 화면에 항목마다 `PASS` / `FAIL`이 나오고, 마지막 줄에 `합계: 78개 중 78개 통과, 0개 실패`처럼 나옵니다. 하나라도 실패하면 종료 코드가 1입니다.
 - `frontend/ui-check-output/` 폴더
   - `results.json`: 항목별 결과
   - `01_search_1280.png` ~ `13_empty_reason_results_1280.png`: 화면 사진 (넓은 화면 1280px, 휴대폰 375px)

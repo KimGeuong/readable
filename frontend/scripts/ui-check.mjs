@@ -2,6 +2,7 @@
 //
 // 하는 일: 화면 없는(headless) 브라우저를 띄워, 사람 대신 클릭·입력하며
 //          "바뀌면 안 되는 동작"(docs/디자인v2_작업지시.md 2장·5장) 48개를 확인하고 화면 사진을 남긴다.
+//          + 로그인 L1(11단계)에서 로그인·회원가입·♡·내 책장 점검을 새로 추가 (기존 48개는 그대로)
 // 새 패키지 없이 Node 기본 기능(fetch, WebSocket, child_process)만 쓴다. (Node 22 이상)
 // 브라우저 조종: CDP(Chrome DevTools Protocol, 크롬 개발자 도구가 브라우저와 대화하는 방법)
 //
@@ -374,6 +375,168 @@ try {
     await waitFor(`document.querySelectorAll('.card').length === 3`)
   }
   await send('Fetch.disable')
+
+  // =====================================================================
+  // 로그인 L1 (11단계에서 새로 추가. 위의 기존 48개는 그대로)
+  //   - 가짜(mock) 서버에서 확인한다: 페이지를 다시 열면 가짜 계정·책장이 사라지므로 실제 DB에 아무것도 쌓이지 않음
+  //   - 실제(real) 백엔드에서는 DB에 쓰지 않는 것만 확인 (없는 아이디 로그인 실패, 로그인 전 ♡ 안내)
+  //   - 샘플 계정: sample01 / sample1234 (api/mock.ts)
+  // =====================================================================
+  /** input 칸에 값 넣기 (위의 setValue 는 textarea·select 용) */
+  const setInput = (sel, v) =>
+    ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)});
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(v)});
+    el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); return true })()`)
+  const headerIs = (list) => `JSON.stringify([...document.querySelectorAll('.site-header button')].map(e => e.textContent.trim())) === ${JSON.stringify(JSON.stringify(list))}`
+  const LOGGED_OUT = ['▤읽어볼래', '책 찾기', '♡ 내 책장', '로그인', '회원가입']
+  async function mockLogin(id = 'sample01', pw = 'sample1234') {
+    await clickText('.site-header button', '로그인')
+    await waitFor(`!!document.querySelector('#login-id')`)
+    await setInput('#login-id', id)
+    await setInput('#login-password', pw)
+    await ev(`document.querySelector('.auth-submit').click(), true`)
+  }
+
+  await viewport(1280)
+  await go(MOCK)
+
+  // ----- 로그인 화면 -----
+  await clickText('.site-header button', '로그인')
+  ok('[로그인] 헤더 "로그인" → 로그인 화면, 아이디 칸에 커서, 구글 버튼 없음', await waitFor(`document.querySelector('h1')?.textContent === '로그인' && document.activeElement?.id === 'login-id'`) && !(await ev(`/구글|Google/.test(document.querySelector('main').textContent)`)))
+  await setInput('#login-id', 'sample01')
+  await setInput('#login-password', 'wrong-pass')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  const wrongPw = await waitFor(`document.querySelector('.auth-error[role=alert]')?.textContent === '아이디 또는 비밀번호가 틀렸어요'`)
+  await setInput('#login-id', 'nobody99')
+  await setInput('#login-password', 'wrong-pass')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  await sleep(600)
+  ok('[로그인] 틀린 비밀번호·없는 아이디 → 같은 문장(role=alert), 비밀번호 칸 비움', wrongPw && (await ev(`document.querySelector('.auth-error')?.textContent === '아이디 또는 비밀번호가 틀렸어요' && document.querySelector('#login-password').value === ''`)))
+  await shot('20_login_error_1280')
+  await setInput('#login-id', 'sample01')
+  await setInput('#login-password', 'sample1234')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  ok('[로그인] 성공 → 들어오기 전 화면(검색) + 헤더 "♡ 내 책장 (0권) · 로그아웃"', await waitFor(`!!document.querySelector('#query') && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (0권)', '로그아웃'])}`), JSON.stringify(await texts('.site-header button')))
+  ok('[로그인] 헤더에 "○○님"', (await texts('.site-user'))[0] === '[샘플] 독자님')
+  await clickText('.site-header button', '로그아웃')
+  ok('[로그인] 로그아웃 → 로그인 전 헤더', await waitFor(headerIs(LOGGED_OUT)))
+
+  // ----- 잠금 (5번 실패) -----
+  await clickText('.site-header button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  for (let i = 0; i < 5; i++) {
+    await setInput('#login-id', 'sample01')
+    await setInput('#login-password', 'wrong-pass')
+    await ev(`document.querySelector('.auth-submit').click(), true`)
+    await waitFor(`document.querySelector('#login-password').value === '' && !document.querySelector('.auth-submit').textContent.includes('중')`)
+  }
+  await setInput('#login-id', 'sample01')
+  await setInput('#login-password', 'sample1234')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  ok('[로그인] 5번 실패 → 맞는 비밀번호도 "10분 뒤에 다시 시도" 안내', await waitFor(`document.querySelector('.auth-error')?.textContent === '로그인 시도가 너무 많아요. 10분 뒤에 다시 시도해 주세요.'`))
+
+  // ----- 회원가입 -----
+  await go(MOCK)
+  await clickText('.site-header button', '회원가입')
+  await waitFor(`document.querySelector('h1')?.textContent === '회원가입'`)
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  ok('[회원가입] 빈 채로 가입하기 → 칸마다 오류 5개 + 첫 칸에 커서 + aria-invalid', await waitFor(`document.querySelectorAll('.field-error').length === 5 && document.activeElement?.id === 'signup-login-id' && document.activeElement.getAttribute('aria-invalid') === 'true'`))
+  ok('[회원가입] 개인정보 안내 문구 (이메일·전화번호는 받지 않음)', (await texts('.auth-notice'))[0]?.includes('이메일과 전화번호는 받지 않아요.'))
+  await shot('21_signup_errors_1280')
+  await setInput('#signup-login-id', 'Reader01')
+  ok('[회원가입] 대문자 아이디 → 규칙 오류', (await texts('#signup-login-id-error'))[0] === '영어 소문자와 숫자로 4~20자를 입력해 주세요')
+  await setInput('#signup-login-id', 'sample01')
+  await setInput('#signup-nickname', '책벌레')
+  await setInput('#signup-password', 'abcd1234')
+  await setInput('#signup-confirm', 'abcd1235')
+  ok('[회원가입] 비밀번호 확인이 다르면 오류', (await texts('#signup-confirm-error'))[0] === '비밀번호가 서로 달라요')
+  await setInput('#signup-confirm', 'abcd1234')
+  await ev(`document.querySelector('.checkbox-line input').click(), true`)
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  ok('[회원가입] 이미 있는 아이디 → 아이디 칸에 "이미 사용 중인 아이디예요"', await waitFor(`document.querySelector('#signup-login-id-error')?.textContent === '이미 사용 중인 아이디예요'`))
+  await setInput('#signup-login-id', 'reader01')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  ok('[회원가입] 성공 → 바로 로그인 (헤더 "책벌레님")', await waitFor(`(document.querySelector('.site-user')?.textContent ?? '') === '책벌레님'`))
+
+  // ----- ♡ 버튼 · 이어서 담기 -----
+  await go(MOCK)
+  await search('모험')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  ok('[♡] 결과 카드마다 "♡ 내 책장에 담기" (aria-pressed=false), 카드 버튼과 형제', await ev(`(() => { const b = [...document.querySelectorAll('.card-save')]; return b.length === 3 && b.every(x => x.textContent === '♡ 내 책장에 담기' && x.getAttribute('aria-pressed') === 'false' && x.parentElement.tagName === 'LI' && x.previousElementSibling.classList.contains('card')) && document.querySelectorAll('.card button').length === 0 })()`))
+  await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
+  ok('[♡] 로그인 전 ♡ → "내 책장에 담으려면 로그인이 필요해요" (결과 화면 그대로)', await waitFor(`document.querySelector('.login-required')?.textContent.includes('내 책장에 담으려면 로그인이 필요해요') && document.querySelectorAll('.card').length === 3`))
+  await clickText('.login-required button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  await setInput('#login-id', 'sample01')
+  await setInput('#login-password', 'sample1234')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  ok('[♡] 로그인 성공 → 결과로 돌아와 그 책을 이어서 담음 (♥ 담김 · 헤더 1권 · 안내)', await waitFor(`document.querySelectorAll('.card-save')[0]?.textContent === '♥ 내 책장에 담김' && document.querySelectorAll('.card-save')[0].getAttribute('aria-pressed') === 'true' && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (1권)', '로그아웃'])} && !!document.querySelector('.app-notice[role=status]')`))
+  await shot('22_results_saved_1280')
+  await ev(`document.querySelectorAll('.card-save')[1].click(), true`)
+  await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♥ 내 책장에 담김'`)
+  await ev(`document.querySelectorAll('.card-save')[1].click(), true`)
+  ok('[♡] 다시 누르면 빠짐 (헤더 1권)', await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♡ 내 책장에 담기' && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (1권)', '로그아웃'])}`))
+  await ev(`document.querySelectorAll('.card')[1].click(), true`)
+  await waitFor(`!!document.querySelector('.detail-title')`)
+  await ev(`document.querySelector('.detail-save').click(), true`)
+  ok('[♡] 상세 ♡ → 담김, 헤더 2권', await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 책장에 담김' && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (2권)', '로그아웃'])}`))
+
+  // ----- 내 책장 -----
+  await clickText('.site-header button', '내 책장')
+  ok('[책장] 목록 2권 (최근에 담은 순)', await waitFor(`document.querySelectorAll('.shelf-row').length === 2`) && (await texts('.shelf-title'))[1] === '[샘플] 바다로 간 고양이', JSON.stringify(await texts('.shelf-title')))
+  await clickText('.shelf-row button', '상세 보기')
+  await waitFor(`!!document.querySelector('.detail-title')`)
+  ok('[책장] 상세 보기 → "← 내 책장으로 돌아가기", 추천 이유 상자 없음', (await texts('.page-top .link-button'))[0] === '← 내 책장으로 돌아가기' && !(await ev(`!!document.querySelector('.detail-reason')`)))
+  await clickText('.link-button', '내 책장으로 돌아가기')
+  await waitFor(`document.querySelectorAll('.shelf-row').length === 2`)
+  await clickText('.shelf-row button', '빼기')
+  ok('[책장] 빼기 → "내 책장에서 뺄까요?" (커서는 취소)', await waitFor(`document.querySelector('.shelf-confirm')?.textContent.includes('내 책장에서 뺄까요?') && document.activeElement?.textContent === '취소'`))
+  await shot('23_shelf_confirm_1280')
+  await clickText('.shelf-confirm button', '취소')
+  const keptAfterCancel = await waitFor(`!document.querySelector('.shelf-confirm') && document.querySelectorAll('.shelf-row').length === 2`)
+  await clickText('.shelf-row button', '빼기')
+  await waitFor(`!!document.querySelector('.shelf-confirm')`)
+  await ev(`document.querySelector('.shelf-confirm-yes').click(), true`)
+  ok('[책장] 취소하면 그대로, 빼기 확인하면 1권 + 헤더 1권', keptAfterCancel && (await waitFor(`document.querySelectorAll('.shelf-row').length === 1 && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (1권)', '로그아웃'])}`)))
+  await clickText('.site-header button', '로그아웃')
+  ok('[책장] 로그아웃 → 내 책장은 "로그인이 필요해요" 안내', await waitFor(`document.querySelector('.login-required')?.textContent.includes('내 책장을 보려면 로그인이 필요해요')`))
+
+  // ----- 휴대폰 폭 -----
+  await viewport(375)
+  await go(MOCK)
+  await noHScroll('[로그인] 로그인 전 헤더', 375)
+  await mockLogin()
+  await waitFor(`!!document.querySelector('.site-user')`)
+  await search('모험')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  await noHScroll('[로그인] 로그인 후 헤더 + 결과 카드 ♡', 375)
+  ok('[♡] 375px: 카드 ♡는 하트만 보이고(글자는 낭독기용), 제목과 겹치지 않음', await ev(`(() => { const b = document.querySelector('.card-save').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(document.querySelector('.card-title')); return b.width < 50 && document.querySelector('.card-save').textContent === '♡ 내 책장에 담기' && [...r.getClientRects()].every(x => x.right <= b.left + 1 || x.top >= b.bottom - 1) })()`))
+  await shot('24_results_logged_in_375')
+  await clickText('.site-header button', '로그아웃')
+  await waitFor(headerIs(LOGGED_OUT))
+  await clickText('.site-header button', '회원가입')
+  await waitFor(`document.querySelector('h1')?.textContent === '회원가입'`)
+  await noHScroll('[회원가입] 화면', 375)
+  await viewport(1280)
+
+  // ----- 로그인 확인이 실패해도 검색은 그대로 -----
+  await go(MOCK + '?mock_fail=server')
+  ok('[로그인] ?mock_fail=server: 로그인 확인 실패 → 로그인 전 헤더, 검색 화면 그대로', await waitFor(`!!document.querySelector('#query') && ${headerIs(LOGGED_OUT)}`))
+
+  // ----- 실제 백엔드 (프록시): DB에 쓰지 않는 확인만 -----
+  await go(REAL)
+  await clickText('.site-header button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  await setInput('#login-id', 'nobody' + String(Date.now()).slice(-6))
+  await setInput('#login-password', 'wrong-pass')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  ok('[real] 없는 아이디 → 서버 401 → "아이디 또는 비밀번호가 틀렸어요"', await waitFor(`document.querySelector('.auth-error')?.textContent === '아이디 또는 비밀번호가 틀렸어요'`))
+  ok('[real] 로그인 안 함: document.cookie 에 세션 값 없음', !(await ev(`document.cookie.includes('readable_session')`)))
+  await clickText('.site-header button', '책 찾기')
+  await search('모험')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
+  ok('[real] 로그인 전 ♡ → 로그인 필요 안내 (검색 결과는 그대로)', await waitFor(`!!document.querySelector('.login-required') && document.querySelectorAll('.card').length === 3`))
 } catch (e) {
   ok('점검 스크립트 실행', false, String(e))
 } finally {
