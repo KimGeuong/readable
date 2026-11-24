@@ -91,7 +91,7 @@ frontend/
   src/
     main.tsx        React 시작점 (App을 화면에 붙임)
     App.tsx         지금 화면이 무엇인지 기억하고 화면 3개를 바꿔 끼움
-    pages/          화면 3개
+    pages/          화면 6개 (검색 · 결과 · 상세 + 로그인 L1: 로그인 · 회원가입 · 내 책장)
       SearchPage.tsx      검색 (문장 + 장르)
       ResultsPage.tsx     추천 결과 Top 5 카드
       BookDetailPage.tsx  책 상세 + 소장 도서관 링크
@@ -114,6 +114,7 @@ frontend/
     constants/genres.ts  장르 선택지 (백엔드 KDC 대분류와 같음)
     utils/url.ts    링크 안전 검사 (https만)
     utils/authRules.ts  회원가입 입력 규칙 (백엔드 schemas.py 와 같음)
+    utils/authMessage.ts  로그인·회원가입 실패 → 화면 문장
     config.ts       설정 모음 (API 주소)
     vite-env.d.ts   .env 값의 TypeScript 타입
     index.css       전체 스타일

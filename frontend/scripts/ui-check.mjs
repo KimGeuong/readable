@@ -223,7 +223,8 @@ try {
   await go(REAL)
   ok('real 모드: 노란 안내 띠 없음 (있으면 개발 서버가 mock 모드)', !(await ev(`!!document.querySelector('.mode-banner')`)))
   const headerButtons = await texts('.site-header button')
-  ok('헤더: 로고 + "책 찾기" 버튼 하나만', JSON.stringify(headerButtons) === JSON.stringify(['▤읽어볼래', '책 찾기']), JSON.stringify(headerButtons))
+  // 로그인 L1 9단계: 기대값만 새 헤더(로그인 전)로 바꿈 (사용자 허락 11/25). 구글 버튼 등 동작하지 않는 버튼이 없는지도 계속 확인
+  ok('헤더(로그인 전): 로고 + 책 찾기 · ♡ 내 책장 · 로그인 · 회원가입', JSON.stringify(headerButtons) === JSON.stringify(['▤읽어볼래', '책 찾기', '♡ 내 책장', '로그인', '회원가입']), JSON.stringify(headerButtons))
   ok('푸터 문구', (await texts('.site-footer'))[0] === '© 읽어볼래 · 취향으로 발견하는 도서 추천')
   ok('장르 선택지 11개', (await ev(`document.querySelectorAll('#genre option').length`)) === 11)
   ok('입력칸 최대 500자', (await ev(`document.querySelector('#query').maxLength`)) === 500)

@@ -5,7 +5,7 @@
 import { ApiError, type ApiErrorKind } from '../api/errors.ts'
 
 /** 어떤 요청에서 난 에러인지 (같은 404라도 안내 문장이 다를 수 있음) */
-export type ErrorContext = 'recommend' | 'book'
+export type ErrorContext = 'recommend' | 'book' | 'bookshelf' // bookshelf: 로그인 L1 (문장은 기존 것을 그대로 씀)
 
 export interface UserMessage {
   title: string
