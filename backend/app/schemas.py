@@ -133,3 +133,20 @@ class UserOut(BaseModel):
     """회원가입·로그인 성공 응답, /api/auth/me 의 user (비밀번호·세션 정보는 절대 넣지 않음)"""
     login_id: str
     nickname: str
+
+
+class LoginRequest(BaseModel):
+    """POST /api/auth/login 요청 본문
+
+    아이디·비밀번호의 규칙(길이·글자 종류)은 여기서 검사하지 않는다.
+    규칙에 안 맞는 값도 422가 아니라 "아이디 또는 비밀번호가 틀렸어요"(401)로 답한다 (결정기록 11/24 질문 3).
+    칸이 없거나 글자가 아닌 값이면 422 (입력값 없는 문장).
+    """
+    login_id: str
+    password: str
+    remember: bool = Field(False, description="로그인 상태 유지 (체크하면 14일)")
+
+
+class MeResponse(BaseModel):
+    """GET /api/auth/me 응답: 로그인했으면 user, 아니면 null (로그인 안 한 것은 오류가 아님)"""
+    user: UserOut | None

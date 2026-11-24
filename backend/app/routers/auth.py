@@ -9,14 +9,26 @@ from fastapi.routing import APIRoute
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auth_crud
+from app import auth_crud, security
 from app.db import get_db
-from app.schemas import ErrorResponse, SignupRequest, UserOut
+from app.models import User
+from app.schemas import (
+    LOGIN_ID_MAX,
+    PASSWORD_MAX,
+    ErrorResponse,
+    LoginRequest,
+    MeResponse,
+    SignupRequest,
+    UserOut,
+)
 from app.security import hash_password
 
 # ---------- 응답 문장 (화면과 테스트가 같은 문장을 쓰도록 한곳에) ----------
 INVALID_INPUT_DETAIL = "입력한 내용을 확인해 주세요"
 DUPLICATE_LOGIN_ID_DETAIL = "이미 사용 중인 아이디예요"
+# 로그인 실패는 이유(아이디 없음 / 비밀번호 틀림 / 구글 전용 계정)와 상관없이 이 문장 하나
+LOGIN_FAILED_DETAIL = "아이디 또는 비밀번호가 틀렸어요"
+LOCKED_DETAIL = "로그인 시도가 너무 많아요. 10분 뒤에 다시 시도해 주세요."
 
 # ---------- 세션 쿠키 (작업지시서 3-3) ----------
 SESSION_COOKIE_NAME = "readable_session"
@@ -102,3 +114,95 @@ def signup(req: SignupRequest, response: Response, db: Session = Depends(get_db)
     db.commit()
     set_session_cookie(response, token, remember=False)
     return UserOut(login_id=user.login_id, nickname=user.nickname)
+
+
+def clear_session_cookie(response: Response) -> None:
+    """브라우저에게 세션 쿠키를 지우라고 알린다 (만든 때와 같은 이름·경로·옵션으로)"""
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        secure=False,  # 6단계에서 COOKIE_SECURE 로
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> User | None:
+    """지금 요청을 보낸 사람 (쿠키가 없거나 만료됐으면 None = 로그인 안 함)"""
+    return auth_crud.get_user_by_session_token(db, request.cookies.get(SESSION_COOKIE_NAME))
+
+
+def _login_failed() -> HTTPException:
+    return HTTPException(status_code=401, detail=LOGIN_FAILED_DETAIL)
+
+
+@router.post(
+    "/login",
+    response_model=UserOut,
+    responses={
+        401: {
+            "model": ErrorResponse,
+            "description": "아이디가 없거나 비밀번호가 틀림 (어느 쪽인지 알려 주지 않음)",
+            "content": {"application/json": {"example": {"detail": LOGIN_FAILED_DETAIL}}},
+        },
+        429: {
+            "model": ErrorResponse,
+            "description": "연속 5번 실패해서 10분 잠김",
+            "content": {"application/json": {"example": {"detail": LOCKED_DETAIL}}},
+        },
+        422: _INVALID_INPUT_RESPONSE,
+    },
+)
+def login(req: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    """로그인. 성공하면 새 세션 쿠키 (remember=true면 14일 유지)"""
+    # 1) 규칙보다 긴 값은 있을 수 없는 계정 → 해시 계산 없이 바로 실패 (아주 긴 값으로 서버를 느리게 만드는 것 방지)
+    if len(req.login_id) > LOGIN_ID_MAX or len(req.password) > PASSWORD_MAX:
+        raise _login_failed()
+
+    user = auth_crud.get_user_by_login_id(db, req.login_id)
+
+    # 2) 아이디가 없거나 구글 전용 계정(비밀번호 없음): 가짜 해시로 검사 시간을 맞춘 뒤 같은 실패
+    if user is None or user.password_hash is None:
+        security.verify_dummy(req.password)
+        raise _login_failed()
+
+    # 3) 잠겨 있으면 비밀번호를 검사하지 않고 429 (잠긴 동안의 시도는 횟수도 세지 않음)
+    if auth_crud.locked_until(user) is not None:
+        raise HTTPException(status_code=429, detail=LOCKED_DETAIL)
+
+    # 4) 비밀번호가 틀리면 횟수 +1 (5번째면 10분 잠금)을 저장하고 같은 실패
+    if not security.verify_password(user.password_hash, req.password):
+        auth_crud.record_failed_login(user)
+        db.commit()
+        raise _login_failed()
+
+    # 5) 성공
+    auth_crud.record_successful_login(user)
+    if security.needs_rehash(user.password_hash):
+        # 해시 설정이 예전 것이면 지금 설정으로 다시 해시 (비밀번호 원문은 지금만 알 수 있음)
+        user.password_hash = hash_password(req.password)
+    # 예전 쿠키를 들고 왔으면 그 세션은 지우고, 항상 새 세션을 만든다 (예전 쿠키 값을 다시 쓰지 않음)
+    auth_crud.delete_session(db, request.cookies.get(SESSION_COOKIE_NAME))
+    auth_crud.delete_expired_sessions(db)
+    token = auth_crud.create_session(db, user, remember=req.remember)
+    db.commit()
+    set_session_cookie(response, token, remember=req.remember)
+    return UserOut(login_id=user.login_id, nickname=user.nickname)
+
+
+@router.post("/logout", status_code=204)
+def logout(request: Request, db: Session = Depends(get_db)):
+    """로그아웃: DB의 세션 줄을 지우고 쿠키도 지운다. 로그인 안 했어도 204"""
+    auth_crud.delete_session(db, request.cookies.get(SESSION_COOKIE_NAME))
+    db.commit()
+    response = Response(status_code=204)
+    clear_session_cookie(response)
+    return response
+
+
+@router.get("/me", response_model=MeResponse)
+def me(user: User | None = Depends(get_current_user)):
+    """지금 로그인한 사람. 로그인 안 했으면 {"user": null} (오류가 아님)"""
+    if user is None:
+        return MeResponse(user=None)
+    return MeResponse(user=UserOut(login_id=user.login_id, nickname=user.nickname))

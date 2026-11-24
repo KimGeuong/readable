@@ -2,19 +2,26 @@
 
 기존 crud.py(책·도서관 조회)는 고치지 않기로 해서, 사용자·세션·책장 처리는 이 파일에 따로 둔다.
 SQL은 SQLAlchemy가 파라미터 방식으로 만든다 (문자열을 이어 붙이지 않음).
-"""
-from datetime import timedelta
 
-from sqlalchemy import select
+시간은 clock.utc_now() 로 부른다 (from 으로 가져오지 않는 이유: 테스트에서 app.clock.utc_now 하나만
+바꿔치기하면 이 파일의 시간도 같이 바뀌게 하려고).
+"""
+from datetime import datetime, timedelta
+
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.clock import utc_now
+from app import clock
 from app.models import User, UserSession
 from app.security import hash_session_token, new_session_token
 
 # 서버 쪽 세션 유효 기간 (작업지시서 3-3)
 SESSION_DAYS_REMEMBER = 14  # "로그인 상태 유지" 체크
 SESSION_DAYS_DEFAULT = 1  # 체크 안 함 (브라우저를 오래 켜 둬도 하루가 지나면 끝)
+
+# 로그인 잠금 (작업지시서 3-4)
+MAX_FAILED_LOGINS = 5  # 연속 5번 틀리면
+LOCK_MINUTES = 10  # 10분 잠금
 
 
 def get_user_by_login_id(db: Session, login_id: str) -> User | None:
@@ -30,6 +37,9 @@ def create_user(db: Session, login_id: str, password_hash: str, nickname: str) -
     return user
 
 
+# ---------- 세션 ----------
+
+
 def create_session(db: Session, user: User, remember: bool) -> str:
     """새 세션 줄을 만들고, 쿠키에 담을 원래 값(토큰)을 돌려준다
 
@@ -37,12 +47,62 @@ def create_session(db: Session, user: User, remember: bool) -> str:
     """
     token = new_session_token()
     days = SESSION_DAYS_REMEMBER if remember else SESSION_DAYS_DEFAULT
+    now = clock.utc_now()
     db.add(
         UserSession(
             user_id=user.id,
             token_hash=hash_session_token(token),
-            expires_at=utc_now() + timedelta(days=days),
+            created_at=now,
+            expires_at=now + timedelta(days=days),
             remember=remember,
         )
     )
     return token
+
+
+def get_user_by_session_token(db: Session, token: str | None) -> User | None:
+    """쿠키의 세션 값으로 로그인한 사용자 찾기. 쿠키가 없거나, 모르는 값이거나, 만료됐으면 None"""
+    if not token:
+        return None
+    session = db.scalar(select(UserSession).where(UserSession.token_hash == hash_session_token(token)))
+    if session is None:
+        return None
+    if clock.as_utc(session.expires_at) <= clock.utc_now():
+        return None  # 만료된 세션 = 로그인 안 한 것
+    return db.get(User, session.user_id)
+
+
+def delete_session(db: Session, token: str | None) -> None:
+    """이 세션 값의 줄을 지운다 (없으면 아무 일도 안 함)"""
+    if token:
+        db.execute(delete(UserSession).where(UserSession.token_hash == hash_session_token(token)))
+
+
+def delete_expired_sessions(db: Session) -> None:
+    """만료 시각이 지난 세션 줄을 모두 지운다 (로그인할 때 정리)"""
+    db.execute(delete(UserSession).where(UserSession.expires_at <= clock.utc_now()))
+
+
+# ---------- 로그인 실패 · 잠금 ----------
+
+
+def locked_until(user: User) -> datetime | None:
+    """아직 잠겨 있으면 풀리는 시각, 아니면 None"""
+    if user.locked_until is None:
+        return None
+    until = clock.as_utc(user.locked_until)
+    return until if until > clock.utc_now() else None
+
+
+def record_failed_login(user: User) -> None:
+    """비밀번호가 틀렸을 때: 횟수 +1, 5번째면 10분 잠그고 횟수는 0으로 (결정기록 11/24 질문 2)"""
+    user.failed_login_count += 1
+    if user.failed_login_count >= MAX_FAILED_LOGINS:
+        user.locked_until = clock.utc_now() + timedelta(minutes=LOCK_MINUTES)
+        user.failed_login_count = 0  # 풀린 뒤에도 다시 5번 틀려야 잠김
+
+
+def record_successful_login(user: User) -> None:
+    """로그인 성공: 실패 횟수와 지난 잠금 기록을 지운다"""
+    user.failed_login_count = 0
+    user.locked_until = None
