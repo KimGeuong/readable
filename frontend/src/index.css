@@ -1387,3 +1387,142 @@ button.primary.auth-submit {
     padding: 24px 18px;
   }
 }
+
+/* ---------- 로그인 L1 10단계: ♡ 내 책장 버튼 · 책장 빼기 ---------- */
+
+/* 알림: 성공 안내는 녹색 (실패는 위의 .app-notice 기본색) */
+.app-notice.info {
+  background: var(--accent-soft);
+  border-bottom-color: #cfe0d4;
+  color: #2f5646;
+}
+
+/* ♡ 버튼 공통 */
+.save-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 12px;
+  border: 1px solid var(--outline-line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--outline-text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.save-button:hover:not(:disabled) {
+  background: #f0f5f1;
+}
+
+/* 담김: 진한 녹색 바탕 */
+.save-button.is-saved {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.save-button.is-saved:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.save-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.save-icon {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+/* 결과 카드: 카드 버튼과 ♡ 버튼은 형제. ♡를 카드 오른쪽 위에 겹쳐 보이게 위치만 맞춘다 */
+.card-item {
+  position: relative;
+}
+
+.card-save {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+/* ♡ 버튼과 제목이 겹치지 않게 제목 오른쪽을 비워 둔다 */
+.card-item .card-title {
+  padding-right: 150px;
+}
+
+/* 상세: 정보 줄 아래 */
+.detail-save {
+  margin: 0 0 18px;
+}
+
+/* 내 책장: 줄마다 [상세 보기] [빼기] */
+.shelf-buttons,
+.shelf-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.shelf-buttons button.secondary,
+.shelf-confirm button.secondary {
+  padding: 7px 14px;
+  font-size: 0.85rem;
+}
+
+.shelf-remove {
+  color: #8a4b3b;
+  font-size: 0.85rem;
+}
+
+/* "내 책장에서 뺄까요?" 묻는 줄 */
+.shelf-confirm {
+  padding: 10px 12px;
+  border: 1px solid #ead2c2;
+  border-radius: var(--radius-button);
+  background: #fbf4ef;
+  color: #6b3a24;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.shelf-confirm button.primary.shelf-confirm-yes {
+  margin-top: 0;
+  padding: 7px 14px;
+  background: #a2483a; /* 빼기 = 되돌리기 어려운 일이라 붉은 계열 (흰 글자 대비 4.5:1 이상) */
+  font-size: 0.85rem;
+}
+
+.shelf-confirm button.primary.shelf-confirm-yes:hover:not(:disabled) {
+  background: #8a3b2f;
+}
+
+.shelf-row .field-error {
+  margin: 8px 0 0;
+}
+
+/* 휴대폰 폭: 카드의 ♡ 버튼은 하트만 (글자는 화면 낭독기용으로 남김) */
+@media (max-width: 550px) {
+  .card-save {
+    top: 10px;
+    right: 10px;
+    padding: 6px 9px;
+  }
+
+  .card-save .save-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .card-item .card-title {
+    padding-right: 34px;
+  }
+}

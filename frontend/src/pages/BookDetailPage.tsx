@@ -7,10 +7,16 @@
 //   - 홈페이지는 https만 링크(새 탭 + noopener noreferrer), 아니면 이름 + "(홈페이지 링크 없음)" → HomepageLink
 //   - 소장 도서관이 없으면 "이 책을 가진 도서관이 없어요."
 //   - "← 결과로 돌아가기"
-import { useCallback } from 'react'
+//
+// 로그인 L1
+//   - 제목·정보 줄 아래에 ♡ 내 책장 버튼
+//   - 내 책장에서 들어왔으면(from='bookshelf') "← 내 책장으로 돌아가기", 경로는 처음 / 내 책장 / 도서 상세.
+//     추천 이유는 결과 화면에서만 넘어오므로 내 책장에서 들어오면 상자가 없다 (기존 동작)
+import { useCallback, type ReactNode } from 'react'
 import { getBook, getLibraries } from '../api/index.ts'
 import { HomepageLink } from '../components/HomepageLink.tsx'
 import { ErrorState } from '../components/status/ErrorState.tsx'
+import { SaveButton } from '../components/SaveButton.tsx'
 import { LoadingState } from '../components/status/LoadingState.tsx'
 import { useApi } from '../hooks/useApi.ts'
 import type { BookDetail } from '../types/api.ts'
@@ -20,10 +26,16 @@ interface Props {
   isbn13: string
   /** 결과 카드에서 넘겨받은 추천 이유 (상세 API에는 없음). 비었거나 공백뿐이면 상자를 보여 주지 않는다 */
   reason?: string
-  /** 결과 화면으로 */
+  /** 들어온 곳으로 (결과 화면 또는 내 책장) */
   onBack: () => void
   /** 검색 화면으로 (경로의 "처음") */
   onGoSearch: () => void
+  /** 어디서 들어왔는지 (없으면 결과 화면) */
+  from?: 'results' | 'bookshelf'
+  /** 내 책장에 담겨 있는지 · 담기/빼기 요청 중인지 · 눌렀을 때 */
+  saved: boolean
+  saving: boolean
+  onToggleSave: (isbn13: string) => void
 }
 
 interface DetailData {
@@ -42,17 +54,29 @@ async function loadDetail(isbn13: string): Promise<DetailData> {
   return { book, libNames: Object.fromEntries(libraries.map((lib) => [lib.lib_code, lib.name])) }
 }
 
-export function BookDetailPage({ isbn13, reason, onBack, onGoSearch }: Props) {
+export function BookDetailPage({
+  isbn13,
+  reason,
+  onBack,
+  onGoSearch,
+  from = 'results',
+  saved,
+  saving,
+  onToggleSave,
+}: Props) {
   // isbn13 이 바뀔 때만 새 요청 함수를 만든다 (useCallback)
   const load = useCallback(() => loadDetail(isbn13), [isbn13])
   const { state, retry } = useApi(load)
+  // 들어온 곳에 맞춘 글자 (결과 화면에서 왔을 때의 글자는 기존 그대로)
+  const backPlace = from === 'bookshelf' ? '내 책장' : '추천 결과'
+  const backLabel = from === 'bookshelf' ? '내 책장으로 돌아가기' : '결과로 돌아가기'
 
   return (
     <section>
       {/* 위쪽 줄: 돌아가기 + 지금 위치(경로) */}
       <div className="page-top">
         <button type="button" className="link-button" onClick={onBack}>
-          ← 결과로 돌아가기
+          ← {backLabel}
         </button>
         <nav className="breadcrumb" aria-label="현재 위치">
           <ol>
@@ -63,7 +87,7 @@ export function BookDetailPage({ isbn13, reason, onBack, onGoSearch }: Props) {
             </li>
             <li>
               <button type="button" className="breadcrumb-link" onClick={onBack}>
-                추천 결과
+                {backPlace}
               </button>
             </li>
             <li aria-current="page">도서 상세</li>
@@ -77,17 +101,23 @@ export function BookDetailPage({ isbn13, reason, onBack, onGoSearch }: Props) {
         <ErrorState
           message={toUserMessage(state.error, 'book')}
           onRetry={retry}
-          backLabel="결과로 돌아가기"
+          backLabel={backLabel}
           onBack={onBack}
         />
       )}
 
-      {state.status === 'success' && <BookInfo {...state.data} reason={reason} />}
+      {state.status === 'success' && (
+        <BookInfo
+          {...state.data}
+          reason={reason}
+          save={<SaveButton saved={saved} busy={saving} onClick={() => onToggleSave(isbn13)} className="detail-save" />}
+        />
+      )}
     </section>
   )
 }
 
-function BookInfo({ book, libNames, reason }: DetailData & { reason?: string }) {
+function BookInfo({ book, libNames, reason, save }: DetailData & { reason?: string; save: ReactNode }) {
   // 추천 이유가 없거나 공백뿐이면 "이 책을 추천한 이유" 상자를 숨긴다 (앞뒤 공백을 지운 뒤 판단)
   const shownReason = reason?.trim()
 
@@ -106,6 +136,9 @@ function BookInfo({ book, libNames, reason }: DetailData & { reason?: string }) 
           <p className="detail-meta">
             {book.authors} · {book.publisher} · ISBN {book.isbn13}
           </p>
+
+          {/* 로그인 L1: ♡ 내 책장 */}
+          {save}
 
           {/* 추천 이유 강조 상자: 결과 화면에서 온 reason 이 공백을 지워도 남아 있을 때만 (글자 그대로 표시) */}
           {shownReason && (

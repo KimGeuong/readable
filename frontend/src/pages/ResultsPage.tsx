@@ -21,9 +21,23 @@ interface Props {
   onBack: () => void
   /** 같은 문장으로 장르만 '전체'로 바꿔 다시 검색 */
   onSearchAllGenres: () => void
+  // ---- 로그인 L1: ♡ 내 책장 ----
+  /** 내 책장에 담긴 책 번호들 */
+  savedIsbns: ReadonlySet<string>
+  /** 담기·빼기 요청 중인 책 번호들 */
+  savingIsbns: ReadonlySet<string>
+  onToggleSave: (isbn13: string) => void
 }
 
-export function ResultsPage({ request, onSelect, onBack, onSearchAllGenres }: Props) {
+export function ResultsPage({
+  request,
+  onSelect,
+  onBack,
+  onSearchAllGenres,
+  savedIsbns,
+  savingIsbns,
+  onToggleSave,
+}: Props) {
   // request 가 바뀔 때만 새 요청 함수를 만든다 (useCallback)
   const load = useCallback(() => recommend(request), [request])
   const { state, retry } = useApi(load)
@@ -85,7 +99,15 @@ export function ResultsPage({ request, onSelect, onBack, onSearchAllGenres }: Pr
       {state.status === 'success' && state.data.books.length > 0 && (
         <ol className="card-list">
           {state.data.books.map((book, i) => (
-            <BookCard key={book.isbn13} book={book} rank={i + 1} onSelect={onSelect} />
+            <BookCard
+              key={book.isbn13}
+              book={book}
+              rank={i + 1}
+              onSelect={onSelect}
+              saved={savedIsbns.has(book.isbn13)}
+              saving={savingIsbns.has(book.isbn13)}
+              onToggleSave={onToggleSave}
+            />
           ))}
         </ol>
       )}
