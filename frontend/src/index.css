@@ -239,9 +239,12 @@ a {
 }
 
 .searchbox-icon {
-  padding-left: 10px;
+  /* 입력칸이 2줄이라, 아이콘을 상자 가운데가 아니라 입력 글자의 첫 줄 높이에 맞춘다 */
+  align-self: flex-start;
+  padding: 9px 0 0 10px;
   color: #6b877d;
   font-size: 1.4rem;
+  line-height: 1.5;
 }
 
 .searchbox textarea {

@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# 화면 자동 점검(npm run ui-check) 결과: 실행할 때마다 새로 생기는 사진·결과 파일
+ui-check-output
+
 # 환경 설정 (양식인 .env.example 만 git에 올림)
 .env
 .env.*

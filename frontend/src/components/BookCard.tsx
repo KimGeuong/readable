@@ -14,9 +14,12 @@ interface Props {
 }
 
 export function BookCard({ book, rank, onSelect }: Props) {
+  // 추천 이유가 빈 글자이거나 공백뿐이면 이유 줄을 숨긴다 (앞뒤 공백을 지운 뒤 판단)
+  const reason = book.reason.trim()
+
   return (
     <li>
-      <button type="button" className="card" onClick={() => onSelect(book.isbn13, book.reason)}>
+      <button type="button" className="card" onClick={() => onSelect(book.isbn13, reason)}>
         {/* 화면에는 숫자만, 화면 낭독기는 "추천 1위"로 읽는다 */}
         <span className="card-rank">
           <span className="visually-hidden">추천 </span>
@@ -31,8 +34,8 @@ export function BookCard({ book, rank, onSelect }: Props) {
 
         <span className="card-body">
           <span className="card-title">{book.title}</span>
-          {/* reason 은 글자 그대로 표시 (React가 HTML로 해석하지 않으므로 안전) */}
-          <span className="card-reason">{book.reason}</span>
+          {/* reason 은 글자 그대로 표시 (React가 HTML로 해석하지 않으므로 안전). 비었으면 줄 자체를 그리지 않음 */}
+          {reason && <span className="card-reason">{reason}</span>}
           <span className="card-bottom">
             <span className="card-meta">
               추천 점수 {book.score.toFixed(2)} · 소장 도서관 {book.holdings.length}곳

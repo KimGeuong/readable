@@ -47,6 +47,33 @@ npm run preview   # dist/ 결과를 http://localhost:4173 에서 미리보기
 ```
 - 배포할 때는 `.env`의 `VITE_API_BASE_URL`만 VM 주소로 바꾸고 `npm run build`
 
+## 화면 자동 점검 (`npm run ui-check`)
+화면 없는 브라우저(Edge 또는 Chrome)를 띄워 사람 대신 클릭·입력하면서, 디자인 v2의 "바뀌면 안 되는 동작" 48개를 확인합니다. (추천 이유가 빈 글자·공백뿐일 때 화면도 포함) 새 패키지는 필요 없습니다(Node 22 이상).
+
+**준비할 것**
+1. 백엔드가 켜져 있고 [샘플] 데이터가 들어 있어야 합니다. `backend` 폴더에서 `docker compose up -d` (처음이면 `docker compose exec api python -m scripts.seed_sample`)
+2. 이 폴더에서 **실제 모드**(`VITE_API_MODE=real`) 개발 서버가 켜져 있어야 합니다. 다른 창에서 `npm run dev`를 실행해 http://localhost:5173 이 열리면 됩니다.
+3. Edge 또는 Chrome이 설치되어 있어야 합니다. 자동으로 못 찾으면 `UI_CHECK_BROWSER` 환경변수에 브라우저 실행 파일 경로를 넣으세요.
+
+**실행 (한 줄)**
+```powershell
+npm run ui-check
+```
+
+**결과 보는 법**
+- 화면에 항목마다 `PASS` / `FAIL`이 나오고, 마지막 줄에 `합계: 48개 중 48개 통과, 0개 실패`처럼 나옵니다. 하나라도 실패하면 종료 코드가 1입니다.
+- `frontend/ui-check-output/` 폴더
+  - `results.json`: 항목별 결과
+  - `01_search_1280.png` ~ `13_empty_reason_results_1280.png`: 화면 사진 (넓은 화면 1280px, 휴대폰 375px)
+  - 이 폴더는 실행할 때마다 다시 만들어지며 git에 올라가지 않습니다.
+
+**알아 둘 점**
+- 백엔드와 `.env`는 건드리지 않습니다.
+  - "서버 연결 실패"는 백엔드를 끄지 않고, 브라우저만 오프라인으로 바꿔 확인합니다.
+  - "추천 이유가 빈 글자·공백뿐"인 경우는 브라우저가 받은 응답의 이유만 바꿔치기해서 확인합니다.
+  - 가짜(mock) 모드는 `.env`를 바꾸지 않고, 5175 포트에 임시 개발 서버를 띄워 확인한 뒤 끕니다. 5175가 사용 중이면 `UI_CHECK_MOCK_PORT`로 다른 포트를 지정하세요.
+- 점수(0.90 · 0.82 · 0.58), "종교 → 결과 없음" 같은 기대값은 **[샘플] 데이터 기준**입니다. 실제 데이터를 넣으면 `scripts/ui-check.mjs`의 기대값도 고쳐야 합니다.
+
 ## 폴더 구조
 ```
 frontend/
@@ -80,6 +107,7 @@ frontend/
     vite-env.d.ts   .env 값의 TypeScript 타입
     index.css       전체 스타일
   public/           그대로 복사되는 파일 (favicon 등)
+  scripts/ui-check.mjs  화면 자동 점검 (npm run ui-check)
   vite.config.ts    개발 서버 설정 (localhost:5173만)
   .env.example      설정 양식 (.env 는 git에 안 올라감)
 ```

@@ -18,7 +18,7 @@ import { toUserMessage } from '../utils/errorMessage.ts'
 
 interface Props {
   isbn13: string
-  /** 결과 카드에서 넘겨받은 추천 이유 (상세 API에는 없음). 비어 있으면 상자를 보여 주지 않는다 */
+  /** 결과 카드에서 넘겨받은 추천 이유 (상세 API에는 없음). 비었거나 공백뿐이면 상자를 보여 주지 않는다 */
   reason?: string
   /** 결과 화면으로 */
   onBack: () => void
@@ -88,6 +88,9 @@ export function BookDetailPage({ isbn13, reason, onBack, onGoSearch }: Props) {
 }
 
 function BookInfo({ book, libNames, reason }: DetailData & { reason?: string }) {
+  // 추천 이유가 없거나 공백뿐이면 "이 책을 추천한 이유" 상자를 숨긴다 (앞뒤 공백을 지운 뒤 판단)
+  const shownReason = reason?.trim()
+
   return (
     <article>
       <div className="detail-grid">
@@ -104,11 +107,11 @@ function BookInfo({ book, libNames, reason }: DetailData & { reason?: string }) 
             {book.authors} · {book.publisher} · ISBN {book.isbn13}
           </p>
 
-          {/* 추천 이유 강조 상자: 결과 화면에서 온 reason 이 있을 때만 (글자 그대로 표시) */}
-          {reason && (
+          {/* 추천 이유 강조 상자: 결과 화면에서 온 reason 이 공백을 지워도 남아 있을 때만 (글자 그대로 표시) */}
+          {shownReason && (
             <div className="detail-reason">
               <strong>이 책을 추천한 이유</strong>
-              <p>{reason}</p>
+              <p>{shownReason}</p>
             </div>
           )}
         </div>
