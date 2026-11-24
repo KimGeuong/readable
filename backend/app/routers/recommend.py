@@ -22,6 +22,11 @@ def make_reason(query: str, book: Book) -> str:
     return f"[샘플] '{query}' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
 
 
+def has_text(value: str | None) -> bool:
+    """글자가 실제로 있는지: None, "", 공백만("   ", 탭·줄바꿈·전각 공백) 이면 False (백엔드 보완 B2)"""
+    return bool(value and value.strip())
+
+
 @router.post("/recommend", response_model=RecommendResponse)
 def recommend(
     req: RecommendRequest,
@@ -44,8 +49,8 @@ def recommend(
                 isbn13=book.isbn13,
                 title=book.title,
                 score=r.score,
-                # 추천기가 이유를 줬으면 그것을, 없으면 기본 문장을 사용
-                reason=r.reason or make_reason(req.query, book),
+                # 추천기가 이유를 줬으면 그것을 글자 그대로, 없거나 공백뿐이면 기본 문장을 사용
+                reason=r.reason if has_text(r.reason) else make_reason(req.query, book),
                 holdings=holdings[r.isbn13],
             )
         )
