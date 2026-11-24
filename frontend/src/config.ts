@@ -14,7 +14,10 @@ if (rawMode !== 'mock' && rawMode !== 'real') {
 export const API_MODE: ApiMode = rawMode
 
 // ---------- 백엔드 주소 ----------
-const rawBaseUrl = import.meta.env.VITE_API_BASE_URL
+//   VITE_API_BASE_URL=/                      → 화면과 같은 주소로 부른다 (기본. 개발: Vite 프록시, 배포: Nginx)
+//   VITE_API_BASE_URL=http://127.0.0.1:8000  → 다른 주소로 직접 부른다 (검색·상세만 됨. 로그인 쿠키는 붙지 않음)
+//   값이 아예 없으면(빈 글자 포함) 설정 실수이므로 바로 에러
+const rawBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').trim()
 
 if (API_MODE === 'real' && !rawBaseUrl) {
   // .env 를 만들지 않았거나 이름을 틀렸을 때 바로 알 수 있게
@@ -23,5 +26,5 @@ if (API_MODE === 'real' && !rawBaseUrl) {
   )
 }
 
-/** 백엔드 주소 (끝의 / 는 제거해서 저장) */
-export const API_BASE_URL = (rawBaseUrl ?? '').replace(/\/+$/, '')
+/** 백엔드 주소 (끝의 / 는 제거해서 저장). '/' 이면 빈 글자 '' = 같은 주소의 /api/... 로 부름 */
+export const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '')

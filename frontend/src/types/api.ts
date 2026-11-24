@@ -63,3 +63,51 @@ export interface Library {
   address: string
   homepage: string
 }
+
+// ---------------------------------------------------------------------------
+// 로그인 L1: 회원가입 · 로그인 · 내 책장 (backend/app/schemas.py 아래쪽과 1:1)
+// ---------------------------------------------------------------------------
+
+/** schemas.UserOut: 로그인한 사람 (비밀번호·세션 값은 절대 오지 않음) */
+export interface User {
+  login_id: string
+  nickname: string
+}
+
+/** schemas.SignupRequest: POST /api/auth/signup 요청 본문 (비밀번호 확인 칸은 보내지 않음) */
+export interface SignupRequest {
+  /** 영어 소문자·숫자 4~20자 */
+  login_id: string
+  /** 8~64자, 앞뒤 공백도 그대로 */
+  password: string
+  /** 앞뒤 공백을 뺀 2~20자 */
+  nickname: string
+}
+
+/** schemas.LoginRequest: POST /api/auth/login 요청 본문 */
+export interface LoginRequest {
+  login_id: string
+  password: string
+  /** 로그인 상태 유지 (선택, 기본 false. true면 14일) */
+  remember?: boolean
+}
+
+/** schemas.MeResponse: GET /api/auth/me 응답 (로그인 안 했으면 user 가 null) */
+export interface MeResponse {
+  user: User | null
+}
+
+/** schemas.BookshelfBook: 내 책장의 책 한 권 (목록 한 줄 = 담기 성공 응답) */
+export interface BookshelfBook {
+  isbn13: string
+  title: string
+  authors: string
+  publisher: string
+  /** 담은 시각 (UTC, 예: '2026-11-24T03:00:00Z') */
+  added_at: string
+}
+
+/** schemas.BookshelfResponse: GET /api/bookshelf 응답 (최근에 담은 순) */
+export interface BookshelfResponse {
+  books: BookshelfBook[]
+}

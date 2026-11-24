@@ -6,16 +6,22 @@
 import axios, { type AxiosInstance } from 'axios'
 import type {
   BookDetail,
+  BookshelfBook,
+  BookshelfResponse,
   Library,
+  LoginRequest,
+  MeResponse,
   RecommendRequest,
   RecommendResponse,
+  SignupRequest,
+  User,
 } from '../types/api.ts'
 import { ApiError } from './errors.ts'
 
 /** 요청 시간 제한: 10초 안에 응답이 없으면 포기하고 '연결 실패'로 처리 */
 export const REQUEST_TIMEOUT_MS = 10_000
 
-/** axios 에러 → 우리 ApiError 4종류로 바꾸기 */
+/** axios 에러 → 우리 ApiError 종류로 바꾸기 */
 export function toApiError(error: unknown): ApiError {
   if (axios.isAxiosError(error)) {
     const status = error.response?.status
@@ -25,6 +31,10 @@ export function toApiError(error: unknown): ApiError {
     }
     if (status === 404) return new ApiError('not_found', status, error.message)
     if (status === 422) return new ApiError('validation', status, error.message)
+    // 로그인 L1에서 추가
+    if (status === 401) return new ApiError('unauthorized', status, error.message)
+    if (status === 409) return new ApiError('conflict', status, error.message)
+    if (status === 429) return new ApiError('too_many', status, error.message)
     return new ApiError('server', status, error.message) // 500번대, 그 밖의 상태 코드
   }
   if (error instanceof ApiError) return error
@@ -75,6 +85,55 @@ export function createHttpApi(baseURL: string, timeout: number = REQUEST_TIMEOUT
       const data = await call(() => client.get<Library[]>('/api/libraries'))
       expect(Array.isArray(data), 'libraries')
       return data
+    },
+
+    // ---------- 로그인 L1 ----------
+    // 쿠키는 브라우저가 알아서 붙인다 (같은 주소라서 따로 설정할 것이 없음).
+    // ⚠️ 비밀번호를 콘솔에 남기지 않는다: 실패해도 ApiError 에는 상태 코드와 axios 문장만 들어간다.
+
+    /** POST /api/auth/signup (성공하면 바로 로그인. 409 → conflict, 422 → validation) */
+    async signup(req: SignupRequest): Promise<User> {
+      const data = await call(() => client.post<User>('/api/auth/signup', req))
+      expect(typeof data?.login_id === 'string', 'signup')
+      return data
+    },
+
+    /** POST /api/auth/login (401 → unauthorized, 429 → too_many) */
+    async login(req: LoginRequest): Promise<User> {
+      const data = await call(() => client.post<User>('/api/auth/login', req))
+      expect(typeof data?.login_id === 'string', 'login')
+      return data
+    },
+
+    /** POST /api/auth/logout (로그인 안 했어도 성공) */
+    async logout(): Promise<void> {
+      await call(() => client.post('/api/auth/logout'))
+    },
+
+    /** GET /api/auth/me → 로그인했으면 User, 아니면 null */
+    async getMe(): Promise<User | null> {
+      const data = await call(() => client.get<MeResponse>('/api/auth/me'))
+      expect(data !== null && typeof data === 'object' && 'user' in data, 'me')
+      return data.user
+    },
+
+    /** GET /api/bookshelf (401 → unauthorized) */
+    async getBookshelf(): Promise<BookshelfResponse> {
+      const data = await call(() => client.get<BookshelfResponse>('/api/bookshelf'))
+      expect(Array.isArray(data?.books), 'bookshelf.books')
+      return data
+    },
+
+    /** POST /api/bookshelf → 담은 책 한 권 (새로 담음·이미 있음 모두 성공. 404 → not_found, 409 → conflict) */
+    async addToBookshelf(isbn13: string): Promise<BookshelfBook> {
+      const data = await call(() => client.post<BookshelfBook>('/api/bookshelf', { isbn13 }))
+      expect(typeof data?.isbn13 === 'string', 'bookshelf.add')
+      return data
+    },
+
+    /** DELETE /api/bookshelf/{isbn13} (담겨 있지 않아도 성공) */
+    async removeFromBookshelf(isbn13: string): Promise<void> {
+      await call(() => client.delete(`/api/bookshelf/${encodeURIComponent(isbn13)}`))
     },
   }
 }

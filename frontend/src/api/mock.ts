@@ -7,14 +7,27 @@
 //
 // ※ 상태 화면 확인용으로 일부러 느리게/실패하게 만들 수 있습니다 → mockOptions.ts 참고 (?mock_delay, ?mock_fail)
 //
-// R4에서 api/index.ts 가 이 파일 대신 실제 API 파일을 쓰도록 바꾸면 이 파일은 더 이상 쓰지 않는다.
+// ※ 로그인 L1: 가짜 회원가입·로그인·내 책장도 이 파일 아래쪽에 있습니다 (샘플 계정 sample01).
 import type {
   BookDetail,
+  BookshelfBook,
+  BookshelfResponse,
   Holding,
   Library,
+  LoginRequest,
   RecommendRequest,
   RecommendResponse,
+  SignupRequest,
+  User,
 } from '../types/api.ts'
+import {
+  LOGIN_ID_MAX,
+  PASSWORD_MAX,
+  charCount,
+  isValidLoginId,
+  isValidNickname,
+  isValidPassword,
+} from '../utils/authRules.ts'
 import { ApiError } from './errors.ts'
 import { currentMockOptions, failureFor, type MockOperation } from './mockOptions.ts'
 
@@ -141,4 +154,143 @@ export async function getBook(isbn13: string): Promise<BookDetail> {
 export async function getLibraries(): Promise<Library[]> {
   await simulate('getLibraries')
   return LIBRARIES
+}
+
+// ---------------------------------------------------------------------------
+// 로그인 L1: 가짜 회원가입 · 로그인 · 내 책장
+//   - 브라우저 메모리에만 저장한다 → 새로고침하면 모두 사라지고 샘플 계정만 남는다
+//   - 규칙은 백엔드와 같게 흉내 낸다: 같은 실패 문장(401), 5번 실패 10분 잠금(429), 200권(409)
+//   - 가짜라도 비밀번호를 그대로 들고 있지 않는다: SHA-256 해시만 메모리에 둔다
+//     (진짜 서버는 Argon2id. 여기는 브라우저 기본 기능 crypto.subtle 만 써서 새 패키지 없이)
+// ---------------------------------------------------------------------------
+
+interface MockAccount {
+  nickname: string
+  passwordHash: string
+  failed: number
+  lockedUntil: number // 이 시각(밀리초)까지 잠금, 0이면 잠기지 않음
+}
+
+/** [샘플] 계정: 아이디 sample01 / 비밀번호 sample1234 (frontend/README.md 에 적어 둠) */
+const SAMPLE_ACCOUNT: { loginId: string; account: MockAccount } = {
+  loginId: 'sample01',
+  account: {
+    nickname: '[샘플] 독자',
+    // sha256('sample1234')
+    passwordHash: '9ab807c9b3bbb40efa327e625d0f891876f12cc59f2e3466ed3a36318e68c7a9',
+    failed: 0,
+    lockedUntil: 0,
+  },
+}
+
+const accounts = new Map<string, MockAccount>([[SAMPLE_ACCOUNT.loginId, { ...SAMPLE_ACCOUNT.account }]])
+const bookshelves = new Map<string, { isbn13: string; added_at: string }[]>()
+let currentLoginId: string | null = null // 가짜 "세션": 지금 로그인한 아이디
+
+const MOCK_BOOKSHELF_MAX = 200
+const MOCK_MAX_FAILED = 5
+const MOCK_LOCK_MS = 10 * 60 * 1000
+
+async function sha256(text: string): Promise<string> {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function toUser(loginId: string): User {
+  return { login_id: loginId, nickname: accounts.get(loginId)?.nickname ?? '' }
+}
+
+function requireLogin(): string {
+  if (!currentLoginId) throw new ApiError('unauthorized', 401, '[mock] 로그인이 필요해요')
+  return currentLoginId
+}
+
+/** POST /api/auth/signup 흉내 */
+export async function signup(req: SignupRequest): Promise<User> {
+  await simulate('signup')
+  if (!isValidLoginId(req.login_id) || !isValidPassword(req.password) || !isValidNickname(req.nickname)) {
+    throw new ApiError('validation', 422, '[mock] 입력 규칙 위반')
+  }
+  if (accounts.has(req.login_id)) throw new ApiError('conflict', 409, '[mock] 이미 사용 중인 아이디')
+  accounts.set(req.login_id, {
+    nickname: req.nickname.trim(),
+    passwordHash: await sha256(req.password), // 앞뒤 공백도 그대로
+    failed: 0,
+    lockedUntil: 0,
+  })
+  currentLoginId = req.login_id // 가입하면 바로 로그인
+  return toUser(req.login_id)
+}
+
+/** POST /api/auth/login 흉내 (remember 는 메모리 저장이라 의미 없음) */
+export async function login(req: LoginRequest): Promise<User> {
+  await simulate('login')
+  const failed = () => new ApiError('unauthorized', 401, '[mock] 아이디 또는 비밀번호가 틀렸어요')
+  if (charCount(req.login_id) > LOGIN_ID_MAX || charCount(req.password) > PASSWORD_MAX) throw failed()
+
+  const account = accounts.get(req.login_id)
+  if (!account) throw failed()
+  if (account.lockedUntil > Date.now()) throw new ApiError('too_many', 429, '[mock] 잠김')
+
+  if ((await sha256(req.password)) !== account.passwordHash) {
+    account.failed += 1
+    if (account.failed >= MOCK_MAX_FAILED) {
+      account.lockedUntil = Date.now() + MOCK_LOCK_MS
+      account.failed = 0
+    }
+    throw failed()
+  }
+  account.failed = 0
+  account.lockedUntil = 0
+  currentLoginId = req.login_id
+  return toUser(req.login_id)
+}
+
+/** POST /api/auth/logout 흉내 */
+export async function logout(): Promise<void> {
+  await simulate('logout')
+  currentLoginId = null
+}
+
+/** GET /api/auth/me 흉내 */
+export async function getMe(): Promise<User | null> {
+  await simulate('getMe')
+  return currentLoginId ? toUser(currentLoginId) : null
+}
+
+/** GET /api/bookshelf 흉내 (최근에 담은 순) */
+export async function getBookshelf(): Promise<BookshelfResponse> {
+  await simulate('getBookshelf')
+  const loginId = requireLogin()
+  const books: BookshelfBook[] = (bookshelves.get(loginId) ?? []).flatMap((item) => {
+    const book = BOOKS.find((b) => b.isbn13 === item.isbn13)
+    return book
+      ? [{ isbn13: book.isbn13, title: book.title, authors: book.authors, publisher: book.publisher, added_at: item.added_at }]
+      : []
+  })
+  return { books }
+}
+
+/** POST /api/bookshelf 흉내 (이미 있으면 그대로 성공) */
+export async function addToBookshelf(isbn13: string): Promise<BookshelfBook> {
+  await simulate('addToBookshelf')
+  const loginId = requireLogin()
+  const book = /^[0-9]{13}$/.test(isbn13) ? BOOKS.find((b) => b.isbn13 === isbn13) : undefined
+  if (!book) throw new ApiError('not_found', 404, '책을 찾을 수 없습니다')
+
+  const shelf = bookshelves.get(loginId) ?? []
+  let item = shelf.find((i) => i.isbn13 === isbn13)
+  if (!item) {
+    if (shelf.length >= MOCK_BOOKSHELF_MAX) throw new ApiError('conflict', 409, '[mock] 책장이 가득 참')
+    item = { isbn13, added_at: new Date().toISOString() }
+    bookshelves.set(loginId, [item, ...shelf]) // 맨 앞 = 가장 최근
+  }
+  return { isbn13: book.isbn13, title: book.title, authors: book.authors, publisher: book.publisher, added_at: item.added_at }
+}
+
+/** DELETE /api/bookshelf/{isbn13} 흉내 (없어도 성공) */
+export async function removeFromBookshelf(isbn13: string): Promise<void> {
+  await simulate('removeFromBookshelf')
+  const loginId = requireLogin()
+  bookshelves.set(loginId, (bookshelves.get(loginId) ?? []).filter((i) => i.isbn13 !== isbn13))
 }

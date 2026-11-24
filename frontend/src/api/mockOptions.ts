@@ -15,14 +15,28 @@ import type { ApiErrorKind } from './errors.ts'
 export const DEFAULT_DELAY_MS = 400
 const MAX_DELAY_MS = 30_000
 
-export type MockOperation = 'recommend' | 'getBook' | 'getLibraries'
+export type MockOperation =
+  | 'recommend'
+  | 'getBook'
+  | 'getLibraries'
+  // 로그인 L1에서 추가: ?mock_fail=network·server 는 이 요청들도 실패시킨다 (규칙은 그대로)
+  | 'signup'
+  | 'login'
+  | 'logout'
+  | 'getMe'
+  | 'getBookshelf'
+  | 'addToBookshelf'
+  | 'removeFromBookshelf'
+
+/** ?mock_fail 로 고를 수 있는 실패 종류 (기존 4종 그대로. 로그인 L1의 3종은 넣지 않음) */
+export type MockFailKind = Extract<ApiErrorKind, 'network' | 'server' | 'validation' | 'not_found'>
 
 export interface MockOptions {
   delayMs: number
-  fail: ApiErrorKind | null
+  fail: MockFailKind | null
 }
 
-const FAIL_KINDS: ApiErrorKind[] = ['network', 'server', 'validation', 'not_found']
+const FAIL_KINDS: MockFailKind[] = ['network', 'server', 'validation', 'not_found']
 
 /** 주소의 ?뒤 부분(예: '?mock_fail=network')을 읽어 설정으로 바꾼다 */
 export function parseMockOptions(search: string): MockOptions {
@@ -39,7 +53,7 @@ export function parseMockOptions(search: string): MockOptions {
 }
 
 /** 이 요청(operation)을 일부러 실패시킬지. 실패시킬 종류를 돌려주고, 아니면 null */
-export function failureFor(operation: MockOperation, fail: ApiErrorKind | null): ApiErrorKind | null {
+export function failureFor(operation: MockOperation, fail: MockFailKind | null): MockFailKind | null {
   switch (fail) {
     case 'network':
     case 'server':

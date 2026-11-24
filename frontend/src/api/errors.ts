@@ -1,4 +1,4 @@
-// API 호출에서 생기는 에러를 4종류로 나눈다.
+// API 호출에서 생기는 에러를 종류(kind)로 나눈다. (기존 4종 + 로그인 L1에서 3종 추가)
 // 화면은 이 '종류'만 보고 사용자용 안내 문장을 고른다 (utils/errorMessage.ts).
 // 서버가 보낸 자세한 오류 내용은 화면에 보여주지 않는다.
 
@@ -11,6 +11,13 @@ export type ApiErrorKind =
   | 'validation'
   /** 404: 요청한 것이 없음 (예: 없는 책) */
   | 'not_found'
+  // ---- 로그인 L1에서 추가 (기존 4종의 판정·문장은 그대로) ----
+  /** 401: 로그인이 필요함, 또는 아이디·비밀번호가 틀림 */
+  | 'unauthorized'
+  /** 409: 이미 있음 (예: 사용 중인 아이디, 책장이 가득 참) */
+  | 'conflict'
+  /** 429: 시도가 너무 많음 (로그인 5번 실패 → 10분 잠금) */
+  | 'too_many'
 
 export class ApiError extends Error {
   readonly kind: ApiErrorKind

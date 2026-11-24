@@ -22,7 +22,17 @@ npm run dev
 VITE_API_MODE=real   # 실제 백엔드 (VITE_API_BASE_URL, 기본) — 백엔드가 켜져 있어야 함
 VITE_API_MODE=mock   # 가짜 데이터 — 백엔드 없이 동작, 화면 위에 노란 "가짜 데이터 모드" 띠 표시
 ```
-- 실제 모드는 백엔드 CORS 허용 주소가 `http://localhost:5173`이어야 합니다. 그래서 브라우저도 **localhost**로 여세요 (127.0.0.1:5173은 다른 주소로 취급됨).
+- 실제 모드는 백엔드 허용 주소(`CORS_ALLOW_ORIGINS`)가 `http://localhost:5173`이어야 합니다. 그래서 브라우저도 **localhost**로 여세요 (127.0.0.1:5173은 다른 주소로 취급됨).
+
+## 같은 주소로 API 부르기 (로그인 L1, Vite 프록시)
+```
+VITE_API_BASE_URL=/   # .env 기본값. 화면(5173)과 같은 주소의 /api/... 로 부름
+```
+- `npm run dev`가 `/api`로 시작하는 요청을 `http://127.0.0.1:8000`(백엔드)으로 대신 전달합니다 (`vite.config.ts`의 `proxy`). 배포에서는 Nginx가 같은 일을 합니다.
+- 같은 주소라서 로그인 쿠키가 그냥 붙고, CORS 설정을 바꿀 필요가 없습니다.
+- 예전 값 `http://127.0.0.1:8000`도 검색·상세는 되지만, 로그인·내 책장은 쿠키가 붙지 않아 안 됩니다.
+- `npm run preview`(4173)도 같은 프록시를 쓰지만, 4173은 백엔드 허용 주소에 없어서 로그인·책장 POST는 403입니다. 필요하면 `backend/.env`의 `CORS_ALLOW_ORIGINS`에 `,http://localhost:4173`을 더하세요.
+- 가짜 모드의 [샘플] 계정: 아이디 `sample01` / 비밀번호 `sample1234` (메모리에만 저장, 새로고침하면 가입한 계정·책장이 사라짐)
 - 요청 시간 제한은 10초입니다(`api/http.ts`). 넘으면 "서버에 연결할 수 없어요" 화면이 나옵니다.
 
 ## 상태 화면 확인용 (가짜 API 전용, 개발 서버에서만)
@@ -31,8 +41,8 @@ VITE_API_MODE=mock   # 가짜 데이터 — 백엔드 없이 동작, 화면 위�
 | 주소 | 확인할 화면 |
 |---|---|
 | `http://localhost:5173/?mock_delay=5000` | 로딩 (모든 응답 5초 지연) |
-| `http://localhost:5173/?mock_fail=network` | 요청 실패: 서버 연결 실패 (추천·상세) |
-| `http://localhost:5173/?mock_fail=server` | 요청 실패: 서버 오류 500 (추천·상세) |
+| `http://localhost:5173/?mock_fail=network` | 요청 실패: 서버 연결 실패 (추천·상세 + 로그인·책장 요청 모두) |
+| `http://localhost:5173/?mock_fail=server` | 요청 실패: 서버 오류 500 (추천·상세 + 로그인·책장 요청 모두) |
 | `http://localhost:5173/?mock_fail=validation` | 요청 실패: 입력 형식 오류 422 (추천만) |
 | `http://localhost:5173/?mock_fail=not_found` | 요청 실패: 책 없음 404 (상세만) |
 | 장르 "종교"로 검색 | 결과 없음 |
@@ -45,7 +55,7 @@ npm run lint      # 코드 검사 (oxlint)
 npm run build     # 타입 검사(tsc) + 배포용 파일 만들기 → dist/ 폴더
 npm run preview   # dist/ 결과를 http://localhost:4173 에서 미리보기
 ```
-- 배포할 때는 `.env`의 `VITE_API_BASE_URL`만 VM 주소로 바꾸고 `npm run build`
+- 배포할 때도 `.env`의 `VITE_API_BASE_URL=/` 그대로 `npm run build` (Nginx가 같은 주소로 묶어 줌)
 
 ## 화면 자동 점검 (`npm run ui-check`)
 화면 없는 브라우저(Edge 또는 Chrome)를 띄워 사람 대신 클릭·입력하면서, 디자인 v2의 "바뀌면 안 되는 동작" 48개를 확인합니다. (추천 이유가 빈 글자·공백뿐일 때 화면도 포함) 새 패키지는 필요 없습니다(Node 22 이상).
@@ -96,18 +106,19 @@ frontend/
     api/            데이터를 받는 창구 (화면은 api/index.ts 만 사용)
       index.ts            VITE_API_MODE 에 따라 http.ts 또는 mock.ts 연결
       http.ts             실제 API (axios, 시간 제한 10초, 에러 → ApiError)
-      mock.ts             [샘플] 가짜 데이터 + 가짜 API
+      mock.ts             [샘플] 가짜 데이터 + 가짜 API (가짜 로그인·책장 포함, 샘플 계정 sample01)
       mockOptions.ts      가짜 지연·실패 설정 (?mock_delay, ?mock_fail)
-      errors.ts           ApiError (network / server / validation / not_found)
+      errors.ts           ApiError (network / server / validation / not_found + unauthorized / conflict / too_many)
     utils/errorMessage.ts  에러 종류 → 사용자용 안내 문장
     types/api.ts    백엔드 schemas.py 와 같은 TypeScript 타입
     constants/genres.ts  장르 선택지 (백엔드 KDC 대분류와 같음)
     utils/url.ts    링크 안전 검사 (https만)
+    utils/authRules.ts  회원가입 입력 규칙 (백엔드 schemas.py 와 같음)
     config.ts       설정 모음 (API 주소)
     vite-env.d.ts   .env 값의 TypeScript 타입
     index.css       전체 스타일
   public/           그대로 복사되는 파일 (favicon 등)
   scripts/ui-check.mjs  화면 자동 점검 (npm run ui-check)
-  vite.config.ts    개발 서버 설정 (localhost:5173만)
+  vite.config.ts    개발 서버 설정 (localhost:5173만, /api 프록시 → 127.0.0.1:8000)
   .env.example      설정 양식 (.env 는 git에 안 올라감)
 ```

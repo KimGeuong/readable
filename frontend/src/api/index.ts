@@ -14,5 +14,13 @@ const api = API_MODE === 'mock' ? mockApi : createHttpApi(API_BASE_URL)
 export const recommend = api.recommend
 export const getBook = api.getBook
 export const getLibraries = api.getLibraries
+// 로그인 L1
+export const signup = api.signup
+export const login = api.login
+export const logout = api.logout
+export const getMe = api.getMe
+export const getBookshelf = api.getBookshelf
+export const addToBookshelf = api.addToBookshelf
+export const removeFromBookshelf = api.removeFromBookshelf
 
 export { ApiError, type ApiErrorKind } from './errors.ts'
