@@ -3,7 +3,9 @@
 비밀번호를 코드에 직접 쓰지 않기 위해, 모든 접속 정보는 .env 에서 가져온다.
 """
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from sqlalchemy import URL
@@ -61,3 +63,65 @@ def get_cookie_secure() -> bool:
     if raw not in ("true", "false"):
         raise ValueError("COOKIE_SECURE 는 true 또는 false 여야 합니다.")
     return raw == "true"
+
+
+# ---------------------------------------------------------------------------
+# 구글 로그인 (L2, 작업지시서 3-2)
+# ---------------------------------------------------------------------------
+
+GOOGLE_ENV_NAMES = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI")
+
+
+@dataclass(frozen=True)
+class GoogleSettings:
+    """구글 로그인 설정 3개
+
+    repr=False: 이 값을 print 하거나 오류 메시지에 실수로 넣어도 client secret 은 보이지 않게 한다.
+    (예: print(settings) → GoogleSettings(client_id='…', redirect_uri='…') 처럼 secret 칸이 빠짐)
+    """
+    client_id: str
+    client_secret: str = field(repr=False)
+    redirect_uri: str
+
+
+def _is_allowed_redirect_uri(uri: str) -> bool:
+    """돌아올 주소 규칙: https://… 이거나, 내 PC용 http://localhost… 만 허용
+
+    hostname 을 직접 비교하는 이유: "http://localhost.나쁜사이트.com" 처럼 앞글자만 같은 주소를 막으려고.
+    """
+    if any(ch.isspace() for ch in uri):
+        return False
+    parts = urlsplit(uri)
+    if parts.scheme == "https":
+        return bool(parts.hostname)
+    if parts.scheme == "http":
+        return parts.hostname == "localhost"
+    return False
+
+
+def get_google_settings() -> GoogleSettings | None:
+    """.env 의 구글 로그인 설정을 읽는다
+
+    - 셋 다 비어 있음 → None (구글 로그인 꺼짐. 버튼이 안 보이고, 아이디 로그인은 그대로)
+    - 셋 중 일부만 있음 → 오류 (넣다 만 설정을 조용히 넘기지 않음. 서버가 켜질 때 확인)
+    - 돌아올 주소가 https://… 나 http://localhost… 가 아님 → 오류
+    ⚠️ 오류 메시지에는 칸 "이름"만 넣고 값은 넣지 않는다 (client secret 이 화면·로그에 나오지 않게).
+    """
+    values = {name: (os.getenv(name) or "").strip() for name in GOOGLE_ENV_NAMES}
+    missing = [name for name, value in values.items() if not value]
+    if len(missing) == len(GOOGLE_ENV_NAMES):
+        return None
+    if missing:
+        raise ValueError(
+            "구글 로그인 설정은 GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI "
+            f"셋 다 넣거나 셋 다 비워야 합니다. 비어 있는 칸: {', '.join(missing)}"
+        )
+    if not _is_allowed_redirect_uri(values["GOOGLE_REDIRECT_URI"]):
+        raise ValueError(
+            "GOOGLE_REDIRECT_URI 는 https://… 또는 http://localhost… 주소여야 합니다."
+        )
+    return GoogleSettings(
+        client_id=values["GOOGLE_CLIENT_ID"],
+        client_secret=values["GOOGLE_CLIENT_SECRET"],
+        redirect_uri=values["GOOGLE_REDIRECT_URI"],
+    )

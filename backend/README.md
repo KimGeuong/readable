@@ -17,7 +17,7 @@ python -m venv .venv
 docker compose up -d --build                        # DB가 healthy 된 뒤 API가 켜짐
 docker compose ps                                   # 둘 다 (healthy) 면 준비 완료
 docker compose exec api python -m scripts.seed_sample   # 표 만들기 + [샘플] 데이터 (처음 한 번)
-docker compose exec api python -m scripts.create_tables # 없는 표만 만들기 (로그인용 표 3개, 데이터는 그대로)
+docker compose exec api python -m scripts.create_tables # 없는 표만 만들기 (로그인용 표 3개 + 구글 연결 표 1개, 데이터는 그대로)
 docker compose logs -f api                          # API 로그 보기 (나가기: Ctrl+C)
 docker compose down                                 # 끄기 (데이터 유지)
 ```
@@ -45,6 +45,10 @@ docker compose up -d db
   - Swagger(`http://127.0.0.1:8000/docs`)에서 로그인·책장 POST를 누르면 **403이 정상**입니다. 이 API들은 화면과 pytest로 확인하세요.
   - `npm run preview`(http://localhost:4173)에서 로그인까지 시험하려면 `.env`의 `CORS_ALLOW_ORIGINS`에 `,http://localhost:4173`을 더하고 api를 다시 시작하세요.
 - 쿠키 Secure: `.env`의 `COOKIE_SECURE` (`true`/`false`, 없으면 `false`). 내 PC(http)는 `false`, 배포(https)는 `true`. 다른 값이면 서버가 켜지지 않습니다.
+- 구글 로그인(선택): `.env`의 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REDIRECT_URI`
+  - 셋 다 비우면 구글 로그인만 꺼집니다 (버튼이 안 보이고 아이디 로그인은 그대로).
+  - 일부만 넣거나, 돌아올 주소가 `https://…`·`http://localhost…`가 아니면 서버가 켜지지 않습니다.
+  - client secret은 `.env`에만 직접 넣습니다 (`.env.example`·채팅·캡처 금지).
 
 ## 코드나 .env를 바꾼 뒤 다시 반영하기 (DB 데이터는 유지)
 ```powershell
@@ -108,6 +112,7 @@ backend/
     test_api.py    API 테스트
     test_recommender.py 추천 모듈 테스트
     test_tables.py 로그인용 표 3개와 create_tables 테스트
+    test_google_config.py 구글 로그인 설정(GOOGLE_… 셋 다/없음)과 oauth_accounts 표 테스트
     test_auth_signup.py 회원가입 API 테스트
     test_auth_login.py 로그인·로그아웃·내 정보 테스트 (잠금 10분은 시계 바꿔치기)
     test_origin_cookie.py 요청 출처 검사와 COOKIE_SECURE 테스트

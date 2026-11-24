@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import get_cookie_secure, get_cors_origins, get_recommender_name
+from app.config import get_cookie_secure, get_cors_origins, get_google_settings, get_recommender_name
 from app.origin_check import OriginCheckMiddleware
 from app.recommender import build_recommender
 from app.routers import auth, books, bookshelf, health, libraries, recommend
@@ -16,6 +16,9 @@ async def lifespan(app: FastAPI):
     app.state.recommender = build_recommender(get_recommender_name())
     # .env 의 COOKIE_SECURE 에 오타가 있으면 첫 로그인 때가 아니라 서버가 켜질 때 바로 알 수 있게 (로그인 L1)
     get_cookie_secure()
+    # 구글 로그인(L2): .env 의 GOOGLE_… 셋 중 일부만 있거나 돌아올 주소가 틀리면 서버가 켜질 때 바로 멈춘다
+    #   (셋 다 없으면 구글 로그인만 꺼지고 서버는 그대로 켜진다)
+    get_google_settings()
     yield
     # (yield 아래는 서버가 꺼질 때 실행. 지금은 정리할 것이 없음)
 

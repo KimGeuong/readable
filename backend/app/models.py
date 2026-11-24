@@ -105,3 +105,26 @@ class BookshelfItem(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     isbn13: Mapped[str] = mapped_column(ForeignKey("books.isbn13"), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 담은 시각
+
+
+# ---------------------------------------------------------------------------
+# 구글 로그인용 표 1개 (L2에서 새로 추가. 위의 표 7개는 바꾸지 않는다)
+# ---------------------------------------------------------------------------
+
+
+class OAuthAccount(Base):
+    """외부 계정(구글)과 우리 회원의 연결 (구글 계정 1개 = 1줄)
+
+    저장하는 것: 어느 회사(provider)의 몇 번 계정(subject)이 우리 몇 번 회원(user_id)인지뿐.
+    ⚠️ 구글 토큰(access·refresh·id token), 이메일, 사진 주소 칸은 일부러 만들지 않는다 (작업지시서 0장·3-3).
+    """
+    __tablename__ = "oauth_accounts"
+    # 같은 구글 계정(같은 sub)이 두 줄 생기지 않게 막는다 → 같은 사람이 두 번 들어와도 회원은 1명
+    __table_args__ = (UniqueConstraint("provider", "subject"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)  # 자동 번호
+    # 회원이 지워지면 이 연결 줄도 DB가 같이 지운다 (sessions·bookshelf 와 같은 규칙)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(20))  # 어느 회사 계정인지. 지금은 "google" 하나
+    subject: Mapped[str] = mapped_column(String(255))  # 구글 고유 번호 sub (바뀌지 않는 계정 번호)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 처음 연결된 시각

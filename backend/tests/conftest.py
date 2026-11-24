@@ -133,3 +133,32 @@ def _cookie_secure_default(monkeypatch):
     Secure 를 켠 경우는 각 테스트에서 monkeypatch.setenv 로 따로 시험한다.
     """
     monkeypatch.setenv("COOKIE_SECURE", "false")
+
+
+# ---------- 구글 로그인 L2에서 추가 (위의 기존 픽스처는 그대로) ----------
+
+
+@pytest.fixture(autouse=True)
+def _google_settings_off(monkeypatch):
+    """모든 테스트에서 구글 설정을 비운다 (= 구글 로그인 꺼짐)
+
+    내 backend/.env 에 진짜 GOOGLE_… 값을 넣어도 테스트 결과가 같게 하려고.
+    (load_dotenv 가 .env 값을 환경변수로 넣어 두므로, 테스트마다 지우고 끝나면 원래대로 돌려 놓는다)
+    구글 로그인이 켜진 경우는 아래 google_settings 픽스처로 가짜 값을 넣어 시험한다.
+    """
+    for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"):
+        monkeypatch.delenv(name, raising=False)
+
+
+# 테스트용 가짜 구글 설정 (진짜 구글 값이 아님. 테스트는 진짜 구글에 접속하지 않는다)
+FAKE_GOOGLE_CLIENT_ID = "test-client-id.apps.googleusercontent.com"
+FAKE_GOOGLE_CLIENT_SECRET = "test-client-secret-not-real"
+FAKE_GOOGLE_REDIRECT_URI = "http://localhost:5173/api/auth/google/callback"
+
+
+@pytest.fixture
+def google_settings(monkeypatch):
+    """구글 로그인이 켜진 상태 (가짜 설정 3개를 넣음)"""
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", FAKE_GOOGLE_CLIENT_ID)
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", FAKE_GOOGLE_CLIENT_SECRET)
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", FAKE_GOOGLE_REDIRECT_URI)
