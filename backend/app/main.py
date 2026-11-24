@@ -4,7 +4,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import get_cors_origins, get_recommender_name
+from app.config import get_cookie_secure, get_cors_origins, get_recommender_name
+from app.origin_check import OriginCheckMiddleware
 from app.recommender import build_recommender
 from app.routers import auth, books, health, libraries, recommend
 
@@ -13,6 +14,8 @@ from app.routers import auth, books, health, libraries, recommend
 async def lifespan(app: FastAPI):
     # 서버가 켜질 때 한 번만 실행: .env 의 RECOMMENDER 값으로 추천기를 만들어 보관
     app.state.recommender = build_recommender(get_recommender_name())
+    # .env 의 COOKIE_SECURE 에 오타가 있으면 첫 로그인 때가 아니라 서버가 켜질 때 바로 알 수 있게 (로그인 L1)
+    get_cookie_secure()
     yield
     # (yield 아래는 서버가 꺼질 때 실행. 지금은 정리할 것이 없음)
 
@@ -22,7 +25,8 @@ app = FastAPI(title="읽어볼래 API", version="0.1.0", lifespan=lifespan)
 # CORS: 다른 주소(프론트엔드 http://localhost:5173)의 화면이 브라우저에서 이 API를 부를 수 있게 허락
 #   - 허용 주소는 .env 의 CORS_ALLOW_ORIGINS (없으면 http://localhost:5173)
 #   - 이 API가 쓰는 GET, POST 만 허용
-#   - 로그인 쿠키를 쓰지 않으므로 allow_credentials=False
+#   - allow_credentials=False: 다른 주소에서는 쿠키를 붙여 부를 수 없다.
+#     로그인 쿠키는 화면과 API를 "같은 주소"로 쓸 때만 붙는다 (개발: Vite 프록시, 배포: Nginx. 결정기록 11/24)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_cors_origins(),
@@ -30,6 +34,9 @@ app.add_middleware(
     allow_headers=["Content-Type"],
     allow_credentials=False,
 )
+
+# 요청 출처 검사 (로그인 L1): 로그인·책장 API의 POST·DELETE는 허용 주소(CORS와 같은 목록)에서 온 것만
+app.add_middleware(OriginCheckMiddleware, allowed_origins=get_cors_origins())
 
 app.include_router(health.router)
 app.include_router(recommend.router)

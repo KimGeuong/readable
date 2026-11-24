@@ -41,6 +41,10 @@ docker compose up -d db
 ## 설정
 - 추천기 선택: `.env`의 `RECOMMENDER` (지금은 `mock`만 가능, 없으면 mock). 서버가 켜질 때 한 번 읽으므로 바꾸면 재시작하세요 (`docker compose up -d`).
 - CORS 허용 주소: `.env`의 `CORS_ALLOW_ORIGINS` (쉼표로 여러 개, `*` 금지, 없으면 `http://localhost:5173`). 허용 메서드는 GET·POST만.
+- 요청 출처 검사 (로그인 L1): `/api/auth/`·`/api/bookshelf`의 POST·DELETE는 `Origin`이 `CORS_ALLOW_ORIGINS` 목록에 있거나 없을 때만 통과, 아니면 403
+  - Swagger(`http://127.0.0.1:8000/docs`)에서 로그인·책장 POST를 누르면 **403이 정상**입니다. 이 API들은 화면과 pytest로 확인하세요.
+  - `npm run preview`(http://localhost:4173)에서 로그인까지 시험하려면 `.env`의 `CORS_ALLOW_ORIGINS`에 `,http://localhost:4173`을 더하고 api를 다시 시작하세요.
+- 쿠키 Secure: `.env`의 `COOKIE_SECURE` (`true`/`false`, 없으면 `false`). 내 PC(http)는 `false`, 배포(https)는 `true`. 다른 값이면 서버가 켜지지 않습니다.
 
 ## 코드나 .env를 바꾼 뒤 다시 반영하기 (DB 데이터는 유지)
 ```powershell
@@ -91,6 +95,7 @@ backend/
     clock.py       시간 도우미 (지금 UTC 시각, DB에서 꺼낸 시각을 UTC로 맞추기)
     security.py    비밀번호 해시(Argon2id), 세션 값 만들기·해시(SHA-256)
     auth_crud.py   로그인용 DB 함수 (사용자, 세션, 실패 횟수·잠금)
+    origin_check.py 요청 출처 검사 (로그인·책장 API의 POST·DELETE)
     crud.py        DB 조회 함수 (책, 소장, 도서관)
     recommender.py 추천 모듈 (isbn13 + score 반환, 나중에 AI로 교체)
     mock_data.py   [샘플] 가짜 데이터 (seed 스크립트와 테스트만 사용)
@@ -105,6 +110,7 @@ backend/
     test_tables.py 로그인용 표 3개와 create_tables 테스트
     test_auth_signup.py 회원가입 API 테스트
     test_auth_login.py 로그인·로그아웃·내 정보 테스트 (잠금 10분은 시계 바꿔치기)
+    test_origin_cookie.py 요청 출처 검사와 COOKIE_SECURE 테스트
   Dockerfile          FastAPI 이미지 만드는 방법
   .dockerignore       이미지에서 뺄 파일 (.env, .venv, tests 등)
   docker-compose.yml  DB + API 함께 실행 설정

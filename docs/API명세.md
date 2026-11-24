@@ -372,4 +372,12 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
 | `SameSite` | `Lax` | 다른 사이트가 몰래 보내는 POST에는 쿠키가 붙지 않음 |
 | `Path` | `/` | |
 | 만료 | 로그인 상태 유지 체크: `Max-Age` 14일, 서버 쪽 14일. 체크 안 함·회원가입: 쿠키 만료 없음(브라우저를 닫으면 사라짐), 서버 쪽 1일 | 서버 쪽 시간이 지나면 쿠키가 남아 있어도 로그인 안 한 것으로 봄 |
-| `Secure` | 지금은 끔 | HTTPS에서만 보내는 설정. `.env`로 켜고 끄게 바꿀 예정 (6단계) |
+| `Secure` | `backend/.env`의 `COOKIE_SECURE` (없으면 끔) | 켜면 HTTPS 연결에서만 쿠키를 보냄. 내 PC(http)는 `false`, 배포(https)는 `true` |
+
+### 요청 출처 검사 (403)
+
+- `/api/auth/...`와 `/api/bookshelf...`에 오는 **POST·DELETE**(그리고 PUT·PATCH)는, 요청의 `Origin` 헤더가 `CORS_ALLOW_ORIGINS` 목록에 없으면 **403** `{"detail": "허용되지 않은 요청이에요"}`
+- `Origin`이 없는 요청(pytest, curl, 서버끼리 호출)과 GET은 통과합니다. 기존 API(1~4장)는 검사하지 않습니다.
+- 그래서 **Swagger(`http://127.0.0.1:8000/docs`)에서 로그인·책장 POST를 누르면 403이 나는 것이 정상**입니다. Swagger 화면의 주소(`http://127.0.0.1:8000`)가 허용 목록에 없기 때문입니다. 이 API들은 화면과 pytest로 확인합니다.
+- 왜: 다른 사이트가 로그인한 사용자의 브라우저를 이용해 몰래 로그아웃시키거나 책장을 바꾸는 것(CSRF)을 막으려고. 쿠키의 `SameSite=Lax`가 1차, 이 검사가 2차 안전장치입니다.
+- CORS 설정(`allow_credentials=False`, GET·POST만)은 바꾸지 않았습니다. 로그인 쿠키는 화면과 API를 **같은 주소**로 쓸 때만 붙습니다(개발: Vite 프록시, 배포: Nginx).

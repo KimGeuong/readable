@@ -123,3 +123,13 @@ def auth_db_factory():
 def auth_client(auth_db_factory):
     """auth_db_factory 와 같은 DB에 연결된 API (요청 후 DB 내용을 확인할 수 있음)"""
     yield from _client_with(auth_db_factory)
+
+
+@pytest.fixture(autouse=True)
+def _cookie_secure_default(monkeypatch):
+    """모든 테스트에서 COOKIE_SECURE=false (내 .env 에 true 가 있어도 테스트 결과가 같게)
+
+    autouse=True: 테스트가 이 이름을 적지 않아도 자동으로 적용된다.
+    Secure 를 켠 경우는 각 테스트에서 monkeypatch.setenv 로 따로 시험한다.
+    """
+    monkeypatch.setenv("COOKIE_SECURE", "false")

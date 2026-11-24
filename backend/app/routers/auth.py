@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import auth_crud, security
+from app.config import get_cookie_secure
 from app.db import get_db
 from app.models import User
 from app.schemas import (
@@ -71,6 +72,7 @@ def set_session_cookie(response: Response, token: str, remember: bool) -> None:
 
     - HttpOnly: 화면의 JavaScript(document.cookie)가 쿠키를 읽지 못함 → 화면 코드가 뚫려도 세션 값을 훔치기 어려움
     - SameSite=Lax: 다른 사이트에서 몰래 보내는 POST 요청에는 쿠키가 붙지 않음
+    - Secure: 켜면 HTTPS 연결에서만 쿠키를 보냄 (.env 의 COOKIE_SECURE)
     - remember=False: 만료를 정하지 않음 → 브라우저를 닫으면 사라지는 쿠키
     """
     response.set_cookie(
@@ -78,7 +80,7 @@ def set_session_cookie(response: Response, token: str, remember: bool) -> None:
         value=token,
         max_age=auth_crud.SESSION_DAYS_REMEMBER * 24 * 60 * 60 if remember else None,  # 초 단위
         path="/",
-        secure=False,  # 6단계에서 .env 의 COOKIE_SECURE 로 바꿈 (배포 HTTPS에서는 true)
+        secure=get_cookie_secure(),  # .env 의 COOKIE_SECURE (내 PC http: false, 배포 https: true)
         httponly=True,
         samesite="lax",
     )
@@ -121,7 +123,7 @@ def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,
         path="/",
-        secure=False,  # 6단계에서 COOKIE_SECURE 로
+        secure=get_cookie_secure(),
         httponly=True,
         samesite="lax",
     )

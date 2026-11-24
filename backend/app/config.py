@@ -47,3 +47,17 @@ def get_database_url() -> URL:
         port=int(os.getenv("DB_PORT", "5432")),
         database=os.environ["POSTGRES_DB"],
     )
+
+
+def get_cookie_secure() -> bool:
+    """세션 쿠키에 Secure(HTTPS에서만 보내기)를 붙일지 (로그인 L1)
+
+    .env 의 COOKIE_SECURE 를 읽는다. 없으면 false.
+      - 내 PC (http://localhost): false  ← true 로 하면 http 에서는 브라우저가 쿠키를 보내지 않아 로그인이 안 됨
+      - 배포 (https://<도메인>):   true
+    true / false 말고 다른 값(오타)이면 조용히 넘어가지 않고 오류를 낸다 (서버가 켜질 때 확인).
+    """
+    raw = (os.getenv("COOKIE_SECURE") or "false").strip().lower()
+    if raw not in ("true", "false"):
+        raise ValueError("COOKIE_SECURE 는 true 또는 false 여야 합니다.")
+    return raw == "true"
