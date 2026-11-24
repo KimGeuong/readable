@@ -132,7 +132,8 @@ class SignupRequest(BaseModel):
 
 class UserOut(BaseModel):
     """회원가입·로그인 성공 응답, /api/auth/me 의 user (비밀번호·세션 정보는 절대 넣지 않음)"""
-    login_id: str
+    # 구글 회원(L2)은 아이디가 없어서 null. 아이디 회원의 응답은 전과 같다 (작업지시서 3-5)
+    login_id: str | None
     nickname: str
 
 

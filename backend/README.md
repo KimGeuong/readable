@@ -100,7 +100,7 @@ backend/
     security.py    비밀번호 해시(Argon2id), 세션 값 만들기·해시(SHA-256)
     auth_crud.py   로그인용 DB 함수 (사용자, 세션, 실패 횟수·잠금, 내 책장)
     origin_check.py 요청 출처 검사 (로그인·책장 API의 POST·DELETE)
-    google_oauth.py 구글 로그인 계산 (state·PKCE·nonce, 구글 주소, 임시 쿠키 값)
+    google_oauth.py 구글 로그인 계산 (state·PKCE·nonce, 구글 주소, 임시 쿠키, 토큰 교환, id_token 검사, 닉네임 정리)
     crud.py        DB 조회 함수 (책, 소장, 도서관)
     recommender.py 추천 모듈 (isbn13 + score 반환, 나중에 AI로 교체)
     mock_data.py   [샘플] 가짜 데이터 (seed 스크립트와 테스트만 사용)
@@ -115,6 +115,7 @@ backend/
     test_tables.py 로그인용 표 3개와 create_tables 테스트
     test_google_config.py 구글 로그인 설정(GOOGLE_… 셋 다/없음)과 oauth_accounts 표 테스트
     test_google_start.py 구글 로그인 enabled·start API 테스트 (구글에 접속하지 않음)
+    test_google_callback.py 구글 로그인 callback 테스트 (토큰 교환을 가짜로 바꿔치기)
     test_auth_signup.py 회원가입 API 테스트
     test_auth_login.py 로그인·로그아웃·내 정보 테스트 (잠금 10분은 시계 바꿔치기)
     test_origin_cookie.py 요청 출처 검사와 COOKIE_SECURE 테스트

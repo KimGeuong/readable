@@ -7,19 +7,23 @@
                        → 중간에서 code를 가로채도 원래 값을 모르면 토큰으로 바꿀 수 없음
        nonce         → 구글이 돌려주는 id_token 안에 그대로 들어옴. "이번 로그인에서 받은 토큰"인지 확인
      세 값은 임시 쿠키(readable_oauth)에 넣어 두고, 사용자를 구글 로그인 화면으로 보낸다.
-  2) 돌아오기: (4단계) state 비교 → code를 토큰으로 교환 → id_token 검사
+  2) 돌아오기: state 비교 → code를 토큰으로 교환(exchange_code) → id_token 풀기(parse_id_token) → 7가지 검사
 
 ⚠️ 여기서 만드는 값(state·verifier·nonce)과 구글이 주는 code·토큰은 print / 로그에 남기지 않는다.
 새 패키지 없이 파이썬 기본 모듈(secrets, hashlib, base64, urllib)만 쓴다.
 """
 import base64
 import hashlib
+import json
 import re
 import secrets
+import unicodedata
+import urllib.request
 from dataclasses import dataclass, field
 from urllib.parse import urlencode
 
 from app.config import GoogleSettings
+from app.schemas import NICKNAME_FORBIDDEN_CATEGORIES, NICKNAME_MAX, NICKNAME_MIN
 
 # ---------- 구글 주소 (구글 공식 문서의 값) ----------
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"  # 사용자가 계정을 고르는 화면
@@ -117,3 +121,154 @@ def build_authorization_url(settings: GoogleSettings, start: OAuthStart) -> str:
     }
     # urlencode: 공백·특수문자를 주소에 넣을 수 있는 모양으로 바꿈 (예: "openid profile" → "openid+profile")
     return f"{GOOGLE_AUTH_URL}?{urlencode(params)}"
+
+
+# ===========================================================================
+# 4단계: 돌아오기 (callback) 에서 쓰는 함수들
+#   - exchange_code · parse_id_token 은 함수 하나씩으로 나눠, 테스트에서 바꿔치기한다 (진짜 구글에 접속하지 않음)
+# ===========================================================================
+
+TOKEN_TIMEOUT_SECONDS = 10  # 구글 토큰 주소가 10초 안에 답하지 않으면 실패
+_TOKEN_RESPONSE_MAX_BYTES = 1_000_000  # 구글 응답을 이 크기까지만 읽음 (비정상적으로 큰 응답 방지)
+CODE_MAX_LENGTH = 2048  # 주소로 받은 code 가 이보다 길면 구글에 보내지 않고 실패
+
+# id_token 검사 기준 (작업지시서 3-4의 3)
+GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}  # 발급자: 구글
+IAT_FUTURE_LEEWAY_SECONDS = 5 * 60  # 발급 시각이 "지금"보다 5분 넘게 미래면 이상한 토큰 (서버 시계 차이 여유)
+SUBJECT_MAX_LENGTH = 255  # oauth_accounts.subject 칸 길이
+
+# 구글 닉네임 정리 (작업지시서 3-4의 4)
+GOOGLE_NICKNAME_FALLBACK = "구글 독자"
+
+
+class GoogleOAuthError(Exception):
+    """구글 로그인 실패 (이유와 상관없이 화면에는 /?google=failed 하나로 보냄)
+
+    ⚠️ 메시지에 구글 응답·code·토큰을 넣지 않는다. 이유를 나타내는 짧은 말만.
+    """
+
+
+def exchange_code(settings: GoogleSettings, code: str, code_verifier: str) -> str:
+    """구글에 code 를 보내 id_token 을 받는다 (서버 → 구글, HTTPS 로 직접)
+
+    client_secret 은 여기서만, 브라우저를 거치지 않고 구글에 직접 보낸다.
+    받은 access_token 등 다른 토큰은 쓰지 않고 버린다 (저장하지 않음).
+    실패하면 GoogleOAuthError (구글이 보낸 오류 내용은 담지 않음).
+    """
+    body = urlencode(
+        {
+            "code": code,
+            "client_id": settings.client_id,
+            "client_secret": settings.client_secret,
+            "redirect_uri": settings.redirect_uri,
+            "grant_type": "authorization_code",
+            "code_verifier": code_verifier,  # PKCE: 시작할 때 해시만 보냈던 원래 값
+        }
+    ).encode("ascii")
+    request = urllib.request.Request(
+        GOOGLE_TOKEN_URL,
+        data=body,  # data 가 있으면 POST
+        headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=TOKEN_TIMEOUT_SECONDS) as response:
+            raw = response.read(_TOKEN_RESPONSE_MAX_BYTES + 1)
+    except (OSError, ValueError):
+        # OSError: 연결 실패·시간 초과·HTTP 오류(400 등, urllib.error.HTTPError 포함)
+        # from None: 원래 오류(구글 응답이 들어 있을 수 있음)를 이어 붙이지 않는다
+        raise GoogleOAuthError("토큰 교환 실패") from None
+    if len(raw) > _TOKEN_RESPONSE_MAX_BYTES:
+        raise GoogleOAuthError("토큰 응답이 너무 큼")
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise GoogleOAuthError("토큰 응답 형식 오류") from None
+    id_token = data.get("id_token") if isinstance(data, dict) else None
+    if not isinstance(id_token, str) or not id_token:
+        raise GoogleOAuthError("id_token 없음")
+    return id_token
+
+
+def parse_id_token(id_token: str) -> dict:
+    """id_token(JWT) 의 가운데 부분(내용)을 풀어 사전(dict)으로
+
+    JWT = "머리.내용.서명" 세 부분을 '.' 으로 이은 글자. 각 부분은 BASE64URL 로 바꾼 JSON.
+    서명은 검사하지 않는다: 이 id_token 은 우리 서버가 구글 토큰 주소와 HTTPS 로 "직접" 받은 것이라,
+    OpenID Connect 규격(Core 3.1.3.7의 6)에 따라 TLS(HTTPS 인증서)로 발급자를 확인한 것으로 본다 (결정기록 11/25).
+    대신 내용 7가지를 verify_id_token_claims 로 모두 검사한다.
+    """
+    parts = id_token.split(".")
+    if len(parts) != 3 or not parts[1]:
+        raise GoogleOAuthError("id_token 모양 오류")
+    payload = parts[1]
+    try:
+        # BASE64URL 은 끝의 '=' 를 빼고 보내므로, 길이를 4의 배수로 맞춰 다시 붙인다
+        decoded = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+        claims = json.loads(decoded)
+    except ValueError:  # binascii.Error, UnicodeDecodeError, JSONDecodeError 모두 ValueError 의 한 종류
+        raise GoogleOAuthError("id_token 내용 오류") from None
+    if not isinstance(claims, dict):
+        raise GoogleOAuthError("id_token 내용 오류")
+    return claims
+
+
+@dataclass(frozen=True)
+class GoogleIdentity:
+    """id_token 검사를 통과한 뒤 우리가 쓰는 값 2개뿐 (고유 번호, 이름). 이메일 등 나머지는 버린다"""
+    subject: str
+    name: str | None
+
+
+def _is_number(value) -> bool:
+    """정수·소수인지 (True/False 는 파이썬에서 숫자로 취급되므로 따로 뺀다)"""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def verify_id_token_claims(claims: dict, client_id: str, expected_nonce: str, now: float) -> GoogleIdentity:
+    """id_token 내용 7가지를 모두 검사 (하나라도 틀리면 GoogleOAuthError)
+
+    now: 지금 시각 (1970-01-01 UTC부터 지난 초). 테스트에서 시간을 바꿔 넣을 수 있게 밖에서 받는다.
+    """
+    # 1) 발급자(iss)가 구글
+    if claims.get("iss") not in GOOGLE_ISSUERS:
+        raise GoogleOAuthError("iss")
+    # 2) 받는 사람(aud)이 우리 앱 (다른 앱용으로 발급된 토큰을 막음). 구글은 글자 하나로 보낸다
+    if not isinstance(claims.get("aud"), str) or claims["aud"] != client_id:
+        raise GoogleOAuthError("aud")
+    # 3) 만료(exp)가 지나지 않음
+    exp = claims.get("exp")
+    if not _is_number(exp) or exp <= now:
+        raise GoogleOAuthError("exp")
+    # 4) 발급 시각(iat)이 너무 미래가 아님 (5분 여유)
+    iat = claims.get("iat")
+    if not _is_number(iat) or iat > now + IAT_FUTURE_LEEWAY_SECONDS:
+        raise GoogleOAuthError("iat")
+    # 5) nonce 가 시작할 때 만든 값과 같음 (이번 로그인에서 받은 토큰). compare_digest: 걸리는 시간으로 값을 추측할 수 없게
+    nonce = claims.get("nonce")
+    if not isinstance(nonce, str) or not secrets.compare_digest(nonce.encode("utf-8"), expected_nonce.encode("utf-8")):
+        raise GoogleOAuthError("nonce")
+    # 6) 고유 번호(sub)가 비어 있지 않음, 7) 255자 이하 (DB 칸 길이)
+    sub = claims.get("sub")
+    if not isinstance(sub, str) or not sub.strip():
+        raise GoogleOAuthError("sub")
+    if len(sub) > SUBJECT_MAX_LENGTH:
+        raise GoogleOAuthError("sub 길이")
+
+    name = claims.get("name")
+    return GoogleIdentity(subject=sub, name=name if isinstance(name, str) else None)
+
+
+def clean_google_nickname(name: str | None) -> str:
+    """구글 이름 → 우리 닉네임 (L1 닉네임 규칙과 같은 금지 문자, 2~20자)
+
+    1) 제어 문자·보이지 않는 문자(L1과 같은 목록)를 뺌  2) 앞뒤 공백 제거  3) 20자로 자름
+    4) 자른 끝에 공백이 남으면 다시 제거  5) 2자 미만이거나 이름이 없으면 "구글 독자"
+    """
+    if not isinstance(name, str):
+        return GOOGLE_NICKNAME_FALLBACK
+    kept = "".join(ch for ch in name if unicodedata.category(ch) not in NICKNAME_FORBIDDEN_CATEGORIES)
+    nickname = kept.strip()[:NICKNAME_MAX].strip()
+    if len(nickname) < NICKNAME_MIN:
+        return GOOGLE_NICKNAME_FALLBACK
+    return nickname

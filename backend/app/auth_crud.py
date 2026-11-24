@@ -12,7 +12,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app import clock
-from app.models import Book, BookshelfItem, User, UserSession
+from app.models import Book, BookshelfItem, OAuthAccount, User, UserSession
 from app.security import hash_session_token, new_session_token
 
 # 서버 쪽 세션 유효 기간 (작업지시서 3-3)
@@ -146,3 +146,33 @@ def add_bookshelf_item(db: Session, user_id: int, isbn13: str) -> BookshelfItem:
 def remove_bookshelf_item(db: Session, user_id: int, isbn13: str) -> None:
     """책장에서 한 줄 빼기 (없으면 아무 일도 안 함)"""
     db.execute(delete(BookshelfItem).where(BookshelfItem.user_id == user_id, BookshelfItem.isbn13 == isbn13))
+
+
+# ---------- 구글 로그인 (L2에서 추가. 위의 기존 함수는 그대로) ----------
+
+GOOGLE_PROVIDER = "google"
+
+
+def get_user_by_oauth(db: Session, provider: str, subject: str) -> User | None:
+    """외부 계정(구글 고유 번호 sub)으로 연결된 회원 찾기 (없으면 None)"""
+    stmt = (
+        select(User)
+        .join(OAuthAccount, OAuthAccount.user_id == User.id)
+        .where(OAuthAccount.provider == provider, OAuthAccount.subject == subject)
+    )
+    return db.scalar(stmt)
+
+
+def create_oauth_user(db: Session, provider: str, subject: str, nickname: str) -> User:
+    """처음 구글로 들어온 사람: 아이디·비밀번호 없는 새 회원 + 구글 연결 한 줄 (확정은 부른 쪽에서)
+
+    같은 구글 계정이 거의 동시에 두 번 들어와 연결이 이미 생겼으면 flush 때 IntegrityError
+    (부른 쪽이 되돌리고 이미 만들어진 회원을 쓴다).
+    아이디 계정과 자동으로 연결하지 않는다 (작업지시서 0장).
+    """
+    user = User(login_id=None, password_hash=None, nickname=nickname)
+    db.add(user)
+    db.flush()  # 회원 번호(id)를 받아야 연결 줄을 만들 수 있음
+    db.add(OAuthAccount(user_id=user.id, provider=provider, subject=subject))
+    db.flush()  # (provider, subject) 중복이면 여기서 바로 오류
+    return user
