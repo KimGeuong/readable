@@ -1,12 +1,13 @@
 """백엔드 보완(L0) 테스트 — docs/백엔드보완_작업지시.md
 - B1 검색 문장 검증: 앞뒤 공백을 빼고 비면 422, 500자를 넘으면 422
 - B2 추천 이유: 공백만 있는 이유도 기본 문장, 정상 문장은 글자 그대로
-- B3 ISBN 형식: 13자리 숫자가 아니면 DB를 찾지 않고 404 (4단계에서 추가)
+- B3 ISBN 형식: 13자리 숫자가 아니면 DB를 찾지 않고 404 (같은 문장)
 
 기존 테스트(test_api.py 등)는 고치지 않고, 새 규칙의 테스트만 이 파일에 모은다.
 """
 import pytest
 
+from app import crud
 from app.main import app
 from app.recommender import Recommendation, get_recommender
 from app.schemas import QUERY_MAX_LENGTH
@@ -100,3 +101,54 @@ def test_B2_정상_이유는_글자_그대로(client):
     })
     assert got[B1] == "AI가 준 이유"
     assert got[B2] == "  앞뒤에 공백이 있는 이유  "
+
+
+# ---------- B3. ISBN 형식 ----------
+
+NOT_FOUND = {"detail": "책을 찾을 수 없습니다"}  # 지금 404 문장과 같아야 한다
+
+# 숫자처럼 보이지만 0~9 가 아닌 글자 13개 (파일에 보이지 않는 글자가 섞이지 않게 chr 로 만든다)
+ARABIC_DIGITS_13 = "".join(chr(0x0660 + int(d)) for d in "9790000000001")   # 아랍 숫자 ٩٧٩...
+FULLWIDTH_DIGITS_13 = "".join(chr(0xFF10 + int(d)) for d in "9790000000001")  # 전각 숫자 ９７９...
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "abc",
+        "979000000000",      # 12자리
+        "97900000000011",    # 14자리
+        "979000000000a",     # 13자리지만 영문 섞임
+        "979-000000001",     # 13자리지만 하이픈 섞임
+        ARABIC_DIGITS_13,    # 13자리 아랍 숫자 (파이썬 isdigit() 은 True)
+        FULLWIDTH_DIGITS_13,  # 13자리 전각 숫자 (파이썬 isdigit() 은 True)
+    ],
+    ids=["영문", "12자리", "14자리", "영문섞인13자리", "하이픈섞인13자리", "아랍숫자13자리", "전각숫자13자리"],
+)
+def test_B3_형식이_틀린_ISBN은_404_같은_문장(client, bad):
+    r = client.get(f"/api/books/{bad}")
+    assert r.status_code == 404
+    assert r.json() == NOT_FOUND
+
+
+def test_B3_형식이_틀리면_DB를_찾지_않음(client, monkeypatch):
+    # DB 조회 함수를 "불리면 실패"로 바꿔치기 → 형식 검사에서 먼저 404가 나면 통과
+    def must_not_be_called(*args, **kwargs):
+        raise AssertionError("형식이 틀린 ISBN인데 DB를 찾았음")
+
+    monkeypatch.setattr(crud, "get_book", must_not_be_called)
+    r = client.get("/api/books/abc")
+    assert r.status_code == 404
+    assert r.json() == NOT_FOUND
+
+
+def test_B3_정상_ISBN은_그대로_200(client):
+    r = client.get(f"/api/books/{B1}")
+    assert r.status_code == 200
+    assert set(r.json()) == {"isbn13", "title", "authors", "publisher", "description", "holdings"}
+
+
+def test_B3_형식은_맞지만_없는_책은_지금처럼_404(client):
+    r = client.get("/api/books/9790000000099")  # 13자리 숫자지만 books 표에 없음
+    assert r.status_code == 404
+    assert r.json() == NOT_FOUND
