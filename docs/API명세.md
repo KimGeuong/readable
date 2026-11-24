@@ -19,6 +19,8 @@
 | `/api/auth/me` | GET | 지금 로그인한 사람 (8장) |
 | `/api/bookshelf` | GET · POST | 내 책장 목록 · 책 담기 (8장, 로그인 필요) |
 | `/api/bookshelf/{isbn13}` | DELETE | 내 책장에서 책 빼기 (8장, 로그인 필요) |
+| `/api/auth/google/enabled` | GET | 구글 로그인을 쓸 수 있는지 (구글 로그인 L2, 9장) |
+| `/api/auth/google/start` | GET | 구글 로그인 시작 → 구글 화면으로 이동 (9장) |
 
 용어 풀이
 - **GET**: 정보를 "가져오기"만 하는 요청. 주소만 보냅니다.
@@ -425,3 +427,60 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
 - 그래서 **Swagger(`http://127.0.0.1:8000/docs`)에서 로그인·책장 POST를 누르면 403이 나는 것이 정상**입니다. Swagger 화면의 주소(`http://127.0.0.1:8000`)가 허용 목록에 없기 때문입니다. 이 API들은 화면과 pytest로 확인합니다.
 - 왜: 다른 사이트가 로그인한 사용자의 브라우저를 이용해 몰래 로그아웃시키거나 책장을 바꾸는 것(CSRF)을 막으려고. 쿠키의 `SameSite=Lax`가 1차, 이 검사가 2차 안전장치입니다.
 - CORS 설정(`allow_credentials=False`, GET·POST만)은 바꾸지 않았습니다. 로그인 쿠키는 화면과 API를 **같은 주소**로 쓸 때만 붙습니다(개발: Vite 프록시, 배포: Nginx).
+
+---
+
+## 9. 구글 로그인 API (구글 로그인 L2, `login-google` 브랜치에서 만드는 중)
+
+> 설계: `docs/구글로그인_작업지시.md`. 3단계까지 `enabled`·`start` 완료, `callback`은 4단계에서 추가합니다.
+
+### 흐름
+
+```
+[로그인 화면] 구글로 계속하기
+   → 브라우저가 GET /api/auth/google/start?remember=0|1 로 이동
+   → 서버: state · code_verifier · nonce 를 만들어 임시 쿠키(readable_oauth)에 담고, 구글 로그인 화면으로 302
+[구글] 계정 선택 · 동의
+   → 구글이 GET /api/auth/google/callback?code=…&state=… 로 돌려보냄  (4단계)
+   → 서버: 확인 후 우리 세션 쿠키(readable_session) → /?google=ok 또는 /?google=failed 로 302
+```
+
+### 9-1. GET `/api/auth/google/enabled` — 구글 로그인을 쓸 수 있는지
+
+- 로그인 없이 부를 수 있습니다. 화면은 이 값이 `true`일 때만 구글 버튼을 보여 줍니다.
+- 응답 (200): `{"enabled": true}` 또는 `{"enabled": false}`
+  - `backend/.env`에 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REDIRECT_URI`가 **셋 다** 있으면 `true`, 셋 다 없으면 `false`
+  - 설정 값(client_id 등)은 응답에 넣지 않습니다.
+
+### 9-2. GET `/api/auth/google/start?remember=0|1` — 구글 로그인 시작
+
+- `fetch`/`axios`로 부르는 API가 아니라, 브라우저가 **주소창으로 이동**하는 주소입니다 (`window.location`).
+- `remember`: "로그인 상태 유지" 체크 값. `1`이면 14일, `0`이거나 없으면 유지 안 함(L1 로그인과 같음)
+
+| 경우 | 응답 |
+|---|---|
+| 정상 | **302** → `https://accounts.google.com/o/oauth2/v2/auth?…` + 임시 쿠키 |
+| `remember`가 `0`·`1`이 아님 | **302** → `/?google=failed` (임시 쿠키 없음) |
+| 구글 설정 없음 | **404** `{"detail": "Not Found"}` |
+
+- 구글 주소에 붙는 값 (9개): `client_id`, `redirect_uri`, `response_type=code`, `scope=openid profile`, `state`, `code_challenge`, `code_challenge_method=S256`, `nonce`, `prompt=select_account`
+  - **client secret은 주소에 넣지 않습니다.** 4단계 토큰 교환 때 서버가 구글에 직접 보냅니다.
+  - **이메일은 요청하지 않습니다** (`scope`에 `email` 없음).
+- 응답에 `Cache-Control: no-store` (브라우저가 이 이동 응답을 저장해 두지 않게)
+
+**임시 쿠키 `readable_oauth`**
+
+| 항목 | 값 | 뜻 |
+|---|---|---|
+| 값 | `state.code_verifier.nonce.0또는1` | 돌아왔을 때 비교할 값. 화면은 읽을 수 없음 |
+| `HttpOnly` | 켬 | 화면 JavaScript로 읽을 수 없음 |
+| `SameSite` | `Lax` | 구글에서 돌아오는 이동(GET)에는 붙음 |
+| `Path` | `/api/auth/google` | start·callback 요청에만 붙음 |
+| `Max-Age` | 600 (10분) | 지나면 브라우저가 지움. callback은 성공·실패 모두 이 쿠키를 지움 (4단계) |
+| `Secure` | `COOKIE_SECURE` (세션 쿠키와 같음) | |
+
+- 세 API 모두 GET이라 요청 출처 검사(403) 대상이 아닙니다. 대신 **state**가 로그인 위조(남의 구글 계정으로 로그인시키기)를 막습니다.
+
+### 저장하지 않는 것
+- 구글 토큰(access · refresh · id token), 이메일, 사진 주소는 DB·로그·응답 어디에도 저장하지 않습니다.
+- DB에는 `oauth_accounts`에 구글 고유 번호(`sub`)만 저장합니다 (`docs/DB구조.md` 8장).

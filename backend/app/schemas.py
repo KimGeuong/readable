@@ -175,3 +175,13 @@ class BookshelfBook(BaseModel):
 class BookshelfResponse(BaseModel):
     """GET /api/bookshelf 응답: 최근에 담은 순"""
     books: list[BookshelfBook]
+
+
+# ---------------------------------------------------------------------------
+# 구글 로그인 L2
+# ---------------------------------------------------------------------------
+
+
+class GoogleEnabledResponse(BaseModel):
+    """GET /api/auth/google/enabled 응답: 구글 로그인을 쓸 수 있는지만 (설정 값은 알려 주지 않음)"""
+    enabled: bool = Field(..., description=".env 에 GOOGLE_… 설정 3개가 모두 있으면 true")
