@@ -94,12 +94,12 @@ backend/
     models.py      DB 표 정의 (SQLAlchemy). 책·도서관 4개 + 로그인용 3개(users, sessions, bookshelf)
     clock.py       시간 도우미 (지금 UTC 시각, DB에서 꺼낸 시각을 UTC로 맞추기)
     security.py    비밀번호 해시(Argon2id), 세션 값 만들기·해시(SHA-256)
-    auth_crud.py   로그인용 DB 함수 (사용자, 세션, 실패 횟수·잠금)
+    auth_crud.py   로그인용 DB 함수 (사용자, 세션, 실패 횟수·잠금, 내 책장)
     origin_check.py 요청 출처 검사 (로그인·책장 API의 POST·DELETE)
     crud.py        DB 조회 함수 (책, 소장, 도서관)
     recommender.py 추천 모듈 (isbn13 + score 반환, 나중에 AI로 교체)
     mock_data.py   [샘플] 가짜 데이터 (seed 스크립트와 테스트만 사용)
-    routers/       주소별 기능 (health, recommend, books, libraries, auth)
+    routers/       주소별 기능 (health, recommend, books, libraries, auth, bookshelf)
   scripts/
     seed_sample.py [샘플] 데이터를 DB에 넣는 스크립트
     create_tables.py 없는 표만 만드는 스크립트 (데이터는 넣지 않음)
@@ -111,6 +111,7 @@ backend/
     test_auth_signup.py 회원가입 API 테스트
     test_auth_login.py 로그인·로그아웃·내 정보 테스트 (잠금 10분은 시계 바꿔치기)
     test_origin_cookie.py 요청 출처 검사와 COOKIE_SECURE 테스트
+    test_bookshelf.py 내 책장 API 테스트
   Dockerfile          FastAPI 이미지 만드는 방법
   .dockerignore       이미지에서 뺄 파일 (.env, .venv, tests 등)
   docker-compose.yml  DB + API 함께 실행 설정

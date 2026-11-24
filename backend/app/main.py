@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_cookie_secure, get_cors_origins, get_recommender_name
 from app.origin_check import OriginCheckMiddleware
 from app.recommender import build_recommender
-from app.routers import auth, books, health, libraries, recommend
+from app.routers import auth, books, bookshelf, health, libraries, recommend
 
 
 @asynccontextmanager
@@ -43,3 +43,4 @@ app.include_router(recommend.router)
 app.include_router(books.router)
 app.include_router(libraries.router)
 app.include_router(auth.router)  # 로그인 L1: /api/auth/...
+app.include_router(bookshelf.router)  # 로그인 L1: /api/bookshelf

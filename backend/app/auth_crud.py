@@ -8,11 +8,11 @@ SQL은 SQLAlchemy가 파라미터 방식으로 만든다 (문자열을 이어 �
 """
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app import clock
-from app.models import User, UserSession
+from app.models import Book, BookshelfItem, User, UserSession
 from app.security import hash_session_token, new_session_token
 
 # 서버 쪽 세션 유효 기간 (작업지시서 3-3)
@@ -22,6 +22,9 @@ SESSION_DAYS_DEFAULT = 1  # 체크 안 함 (브라우저를 오래 켜 둬도 �
 # 로그인 잠금 (작업지시서 3-4)
 MAX_FAILED_LOGINS = 5  # 연속 5번 틀리면
 LOCK_MINUTES = 10  # 10분 잠금
+
+# 내 책장 최대 권수 (작업지시서 3-5)
+BOOKSHELF_MAX = 200
 
 
 def get_user_by_login_id(db: Session, login_id: str) -> User | None:
@@ -106,3 +109,40 @@ def record_successful_login(user: User) -> None:
     """로그인 성공: 실패 횟수와 지난 잠금 기록을 지운다"""
     user.failed_login_count = 0
     user.locked_until = None
+
+
+# ---------- 내 책장 ----------
+
+
+def list_bookshelf(db: Session, user_id: int) -> list[tuple[BookshelfItem, Book]]:
+    """이 사용자의 책장: (담은 줄, 책) 목록, 최근에 담은 순 (같은 시각이면 ISBN 순)"""
+    stmt = (
+        select(BookshelfItem, Book)
+        .join(Book, Book.isbn13 == BookshelfItem.isbn13)
+        .where(BookshelfItem.user_id == user_id)
+        .order_by(BookshelfItem.created_at.desc(), BookshelfItem.isbn13)
+    )
+    return [(item, book) for item, book in db.execute(stmt)]
+
+
+def get_bookshelf_item(db: Session, user_id: int, isbn13: str) -> BookshelfItem | None:
+    """이미 담은 책이면 그 줄, 아니면 None"""
+    return db.get(BookshelfItem, (user_id, isbn13))
+
+
+def count_bookshelf(db: Session, user_id: int) -> int:
+    """이 사용자가 담은 책 수"""
+    return db.scalar(select(func.count()).select_from(BookshelfItem).where(BookshelfItem.user_id == user_id))
+
+
+def add_bookshelf_item(db: Session, user_id: int, isbn13: str) -> BookshelfItem:
+    """책장에 한 줄 추가 (확정은 부른 쪽에서). 같은 책이 이미 있으면 flush 때 IntegrityError"""
+    item = BookshelfItem(user_id=user_id, isbn13=isbn13, created_at=clock.utc_now())
+    db.add(item)
+    db.flush()
+    return item
+
+
+def remove_bookshelf_item(db: Session, user_id: int, isbn13: str) -> None:
+    """책장에서 한 줄 빼기 (없으면 아무 일도 안 함)"""
+    db.execute(delete(BookshelfItem).where(BookshelfItem.user_id == user_id, BookshelfItem.isbn13 == isbn13))

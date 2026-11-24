@@ -8,6 +8,7 @@ Pydantic 모델을 쓰면 FastAPI가 자동으로
 """
 import re
 import unicodedata
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -150,3 +151,27 @@ class LoginRequest(BaseModel):
 class MeResponse(BaseModel):
     """GET /api/auth/me 응답: 로그인했으면 user, 아니면 null (로그인 안 한 것은 오류가 아님)"""
     user: UserOut | None
+
+
+# ---------------------------------------------------------------------------
+# 로그인 L1: 내 책장
+# ---------------------------------------------------------------------------
+
+
+class BookshelfAddRequest(BaseModel):
+    """POST /api/bookshelf 요청 본문"""
+    isbn13: str = Field(..., description="담을 책의 ISBN (0~9 숫자 13자리, 형식이 틀리면 404)")
+
+
+class BookshelfBook(BaseModel):
+    """내 책장의 책 한 권 (GET 목록의 한 줄, POST 담기 성공 응답)"""
+    isbn13: str
+    title: str
+    authors: str
+    publisher: str
+    added_at: datetime = Field(..., description="담은 시각 (UTC, 예: 2026-11-24T03:00:00Z)")
+
+
+class BookshelfResponse(BaseModel):
+    """GET /api/bookshelf 응답: 최근에 담은 순"""
+    books: list[BookshelfBook]
