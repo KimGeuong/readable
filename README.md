@@ -6,22 +6,29 @@
 - **인기 대출 목록에는 없는** 책
 
 결과 화면에서는 책 상세 정보와 소장 도서관 홈페이지 링크까지 보여줍니다.
+로그인하면 마음에 드는 책을 **내 책장**에 담아 둘 수 있습니다 (아이디·비밀번호 또는 구글 계정). 검색·추천은 로그인 없이도 됩니다.
 지금은 AI 모델 대신 **임시 추천기(Mock)**와 **[샘플] 가짜 데이터**로 동작합니다. AI 모델과 실제 도서관 데이터는 AI팀과 연동할 예정입니다.
 
 ## 전체 구조
 
 ```
- [브라우저]  http://localhost:5173
+ [브라우저]  http://localhost:5173   (화면과 API를 같은 주소로 부름)
      │  화면: React + TypeScript (Vite 개발 서버)          ← frontend/
-     │  axios로 요청 (시간 제한 10초)
+     │  axios로 /api/... 요청 (시간 제한 10초). 로그인 쿠키는 같은 주소라서 그냥 붙음
+     ▼
+ [Vite 프록시]  /api 로 시작하는 요청을 127.0.0.1:8000 으로 대신 전달 (배포에서는 Nginx가 같은 일)
      ▼
  [FastAPI]   http://127.0.0.1:8000   ── Docker 컨테이너 readable-api   ← backend/
-     │  CORS: http://localhost:5173 만 허용
      │  추천 규칙: 소장 중 + 인기 제외 + 장르
+     │  로그인: 아이디·비밀번호(Argon2id 해시) + 구글(OAuth, 설정이 있을 때만) → 세션 쿠키
+     │  로그인·책장 API의 POST·DELETE는 요청 출처 검사 (http://localhost:5173 만)
      ▼
  [PostgreSQL 16]  127.0.0.1:5432      ── Docker 컨테이너 readable-db
-        표 4개: libraries / books / holdings / popularity_snapshots
+        표 8개: 책·도서관 4개 (libraries / books / holdings / popularity_snapshots)
+              + 로그인 4개 (users / sessions / bookshelf / oauth_accounts)
         데이터는 Docker 볼륨(pgdata)에 저장 → 컨테이너를 꺼도 남음
+
+ 구글 로그인: [브라우저] → /api/auth/google/start → [구글 로그인 화면] → /api/auth/google/callback → 화면
 
  └──── FastAPI + PostgreSQL 은 Docker Compose(backend/docker-compose.yml)로 함께 켜고 끔 ────┘
 ```
@@ -39,7 +46,7 @@ readable/
               Dockerfile, docker-compose.yml, .env.example
               → 자세한 내용: backend/README.md
   frontend/   화면
-              React + TypeScript + Vite. 화면 3개(검색 / 결과 / 상세), API 연결(src/api/)
+              React + TypeScript + Vite. 화면 6개(검색 / 결과 / 상세 / 로그인 / 회원가입 / 내 책장), API 연결(src/api/)
               → 자세한 내용: frontend/README.md
   docs/       문서
               API·DB·AI 연동 공유 문서, 배포 메모, 작업 기록
@@ -82,7 +89,8 @@ notepad .env
 ```powershell
 docker compose up -d --build                             # 처음에는 이미지를 만드느라 몇 분 걸림
 docker compose ps                                        # readable-db, readable-api 둘 다 (healthy) 가 될 때까지 기다림
-docker compose exec api python -m scripts.seed_sample    # 표 4개 만들기 + [샘플] 데이터 (처음 한 번)
+docker compose exec api python -m scripts.seed_sample    # 표 만들기 + [샘플] 데이터 (처음 한 번)
+docker compose exec api python -m scripts.create_tables  # 로그인용 표 중 없는 것만 만들기 (기존 DB에 새 표가 생겼을 때. 여러 번 해도 안전)
 ```
 확인: 브라우저에서 http://127.0.0.1:8000/health 를 열면 `{"status":"ok"}`가 보여야 합니다. API 문서는 http://127.0.0.1:8000/docs 에 있습니다.
 
@@ -92,16 +100,33 @@ docker compose exec api python -m scripts.seed_sample    # 표 4개 만들기 + 
 **새 PowerShell 창**을 열고 실행합니다. 이 창은 개발 서버가 계속 차지합니다.
 ```powershell
 cd C:\dev\readable\frontend
-Copy-Item .env.example .env      # 기본값 그대로 사용 (API 주소 http://127.0.0.1:8000, 실제 모드)
+Copy-Item .env.example .env      # 기본값 그대로 사용 (VITE_API_BASE_URL=/ → 같은 주소로 API 부르기, 실제 모드)
 npm install                      # 처음 한 번 (node_modules 폴더 생성)
 npm run dev
 ```
 - ⚠️ 프론트 `.env`의 값은 브라우저에서 누구나 볼 수 있습니다. **비밀값은 절대 넣지 마세요.**
 
+- `VITE_API_BASE_URL`은 **`/`로 둡니다.** 개발 서버가 `/api` 요청을 백엔드로 넘겨 줘서(Vite 프록시) 로그인 쿠키가 붙습니다. `http://127.0.0.1:8000`으로 바꾸면 검색은 되지만 로그인·내 책장·구글 로그인은 안 됩니다.
+
 ### 5) 화면 열기
-브라우저에서 **http://localhost:5173** 을 엽니다.
+브라우저에서 **http://localhost:5173** 을 엽니다. (`127.0.0.1:5173`이 아니라 **localhost**)
 - 예를 들어 "모험"으로 검색하면 [샘플] 책 카드 3장이 나옵니다.
 - 카드를 누르면 상세 화면과 소장 도서관 링크가 나옵니다.
+- 오른쪽 위 **회원가입**으로 계정을 만들고, 카드의 ♡를 누르면 **내 책장**에 담깁니다.
+
+### 6) (선택) 구글 로그인 켜기
+구글 로그인은 설정이 있을 때만 켜집니다. 설정이 없으면 로그인 화면에 구글 버튼이 보이지 않고, 아이디 로그인은 그대로 됩니다.
+1. Google Cloud 콘솔에서 OAuth 클라이언트를 만듭니다 (자세한 순서: `docs/구글로그인_작업지시.md` 5장). 승인된 리디렉션 URI는 정확히 `http://localhost:5173/api/auth/google/callback`
+2. `backend\.env`에 세 줄을 **메모장으로 직접** 넣습니다 (보안 비밀은 채팅·문서·캡처에 붙여 넣지 않기)
+   ```
+   GOOGLE_CLIENT_ID=…
+   GOOGLE_CLIENT_SECRET=…
+   GOOGLE_REDIRECT_URI=http://localhost:5173/api/auth/google/callback
+   ```
+3. `docker compose up -d --force-recreate api` → 로그인 화면에 **"구글로 계속하기"**가 보이면 성공
+- 셋 중 일부만 넣으면 서버가 켜지지 않습니다 (`docker compose logs api`에 비어 있는 칸 이름이 나옴).
+- Google 콘솔이 "테스트" 상태이면 **테스트 사용자로 등록한 계정만** 로그인할 수 있습니다.
+- 우리 서비스는 구글 고유 번호와 이름만 받습니다. 이메일·구글 토큰은 저장하지 않습니다.
 
 ## 끄기
 
@@ -134,12 +159,15 @@ docker compose up -d --force-recreate api # backend/.env 만 바꿨을 때
 
 | 증상 | 원인 | 해결 |
 |---|---|---|
-| 화면에 **"서버에 연결할 수 없어요"** | ① 주소를 `127.0.0.1:5173`으로 열었음 ② API가 꺼져 있음 ③ 10초 넘게 응답이 없음 | ① **`http://localhost:5173`** 으로 열기. CORS는 localhost만 허용합니다. ② `backend`에서 `docker compose ps`로 상태를 확인하고, `docker compose up -d`로 켠 뒤 화면의 "다시 시도"를 누르기 ③ `docker compose logs -f api`로 로그 확인 |
+| 화면에 **"서버에 연결할 수 없어요"** | ① API가 꺼져 있음 ② 10초 넘게 응답이 없음 | ① `backend`에서 `docker compose ps`로 상태를 확인하고, `docker compose up -d`로 켠 뒤 화면의 "다시 시도"를 누르기 ② `docker compose logs -f api`로 로그 확인 |
+| 로그인·회원가입·♡가 **"허용되지 않은 요청이에요"(403)** | 주소를 `http://127.0.0.1:5173`으로 열었음 (요청 출처 검사는 `http://localhost:5173`만 허용) | **`http://localhost:5173`** 으로 열기 |
+| 구글 로그인 후 "구글 로그인에 실패했어요" | ① 주소를 `127.0.0.1:5173`으로 열었음(구글은 localhost로 돌려보내서 임시 쿠키가 안 맞음) ② 구글에서 "취소" ③ 10분 넘게 머무름 ④ 테스트 사용자가 아닌 계정 | `http://localhost:5173`에서 다시 시도. ④는 Google 콘솔의 테스트 사용자에 추가 |
+| 구글 화면에 `redirect_uri_mismatch` | Google 콘솔의 리디렉션 URI와 `.env`의 `GOOGLE_REDIRECT_URI`가 다름 | 두 곳을 `http://localhost:5173/api/auth/google/callback`으로 똑같이 맞추고 `docker compose up -d --force-recreate api` |
 | 검색하면 "일시적인 오류가 생겼어요" | 표와 샘플 데이터를 아직 넣지 않았음 (표가 없어 서버 오류) | 3)의 `docker compose exec api python -m scripts.seed_sample` 실행 |
 | `docker` 명령이 오류 (`cannot connect` / `pipe` / `daemon`) | **Docker Desktop이 꺼져 있음** | Docker Desktop을 실행하고 고래 아이콘이 "running"이 된 뒤 다시 실행 |
 | `port is already allocated` (8000 또는 5432) | 다른 프로그램(PC에 직접 설치한 PostgreSQL, 직접 켠 uvicorn 등)이 그 포트를 사용 중 | `Get-NetTCPConnection -LocalPort 8000` (또는 `5432`)로 사용 중인 프로그램 번호(OwningProcess)를 찾아 그 프로그램을 끄기 |
 | `npm run dev`가 `Port 5173 is already in use` | 다른 창에서 개발 서버가 이미 켜져 있음 | 그 창에서 Ctrl+C. 다른 포트로 바꾸지 마세요. CORS 허용 주소가 5173이라서 다른 포트에서는 연결이 실패합니다 |
-| API가 계속 (unhealthy) / 재시작 반복 | `.env` 값 오류 (DB 비밀번호 불일치, `RECOMMENDER` 오타, `CORS_ALLOW_ORIGINS`에 `*`) | `docker compose logs api`에서 오류 문장 확인. 모르는 설정값이 있으면 서버가 일부러 켜지지 않습니다 |
+| API가 계속 (unhealthy) / 재시작 반복 | `.env` 값 오류 (DB 비밀번호 불일치, `RECOMMENDER` 오타, `CORS_ALLOW_ORIGINS`에 `*`, `COOKIE_SECURE` 오타, `GOOGLE_…` 세 줄 중 일부만 있음) | `docker compose logs api`에서 오류 문장 확인. 모르는 설정값이 있으면 서버가 일부러 켜지지 않습니다 |
 | `.env`를 바꿨는데 그대로 | 다시 시작하지 않았음 | 백엔드: `docker compose up -d --force-recreate api` / 프론트: 개발 서버를 Ctrl+C로 껐다 `npm run dev` |
 
 ## 시연 안전장치: 가짜 데이터 모드
@@ -164,13 +192,15 @@ cd C:\dev\readable\backend
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 
-.venv\Scripts\python -m pytest -q     # 전부 passed 면 성공. 메모리 SQLite를 써서 Docker가 꺼져 있어도 되고, 실제 DB를 건드리지 않음
+.venv\Scripts\python -m pytest -q     # 420개 passed 면 성공. 메모리 SQLite를 써서 Docker가 꺼져 있어도 되고, 실제 DB·진짜 구글에 접속하지 않음
 
 # 프론트엔드
 cd C:\dev\readable\frontend
 npm run lint      # 코드 검사 (oxlint)
 npm run build     # 타입 검사 + 배포용 파일 만들기 (dist/)
+npm run ui-check  # 화면 자동 점검 (개발 서버와 백엔드가 켜져 있어야 함)
 ```
+- `ui-check`는 구글 설정이 없으면 **89개**, 있으면 **86개**를 확인합니다. 설정이 없을 때만 "구글 버튼이 보이는 모양"을 응답 바꿔치기로 확인하는 3개가 더 돕니다 (설정이 있으면 진짜 버튼을 확인).
 
 ## 문서
 
@@ -178,10 +208,12 @@ npm run build     # 타입 검사 + 배포용 파일 만들기 (dist/)
 |---|---|
 | [backend/README.md](backend/README.md) | 백엔드 실행 방법 2가지, 설정, DB 직접 보기, 폴더 구조 |
 | [frontend/README.md](frontend/README.md) | 화면 실행, mock/real 전환, 상태 화면 확인 주소, 폴더 구조 |
-| [docs/API명세.md](docs/API명세.md) | API 4개의 요청·응답 예시, 칸 뜻, 오류 코드 |
-| [docs/DB구조.md](docs/DB구조.md) | 표 4개, 표 연결, AI팀 CSV 칸과 주의사항 |
+| [docs/API명세.md](docs/API명세.md) | API 14개(기존 4 + 로그인 4 + 내 책장 3 + 구글 3)의 요청·응답 예시, 쿠키, 오류 코드 |
+| [docs/DB구조.md](docs/DB구조.md) | 표 8개(책·도서관 4 + 로그인 4), 표 연결, AI팀 CSV 칸과 주의사항 |
 | [docs/AI연동규약.md](docs/AI연동규약.md) | AI 추천 모델 입출력, 전달 방식 비교, 회의에서 정할 것 |
 | [docs/VM배포메모.md](docs/VM배포메모.md) | Azure VM(Ubuntu) 배포: Docker, Nginx, HTTPS, 방화벽, 프론트 올리기 |
 | [docs/작업일지.md](docs/작업일지.md) | 단계별로 한 일, 문제와 해결 |
 | [docs/기술스택.md](docs/기술스택.md) | 쓰는 기술: 무엇 / 왜 / 어디에 |
 | [docs/결정기록.md](docs/결정기록.md) | 중요한 선택: 무엇을 / 왜 / 다른 선택지 |
+| [docs/요구사항추적표.md](docs/요구사항추적표.md) | 기획 요구사항별 진행 상태 |
+| [docs/발표예상질문.md](docs/발표예상질문.md) | 발표에서 나올 질문과 답 |

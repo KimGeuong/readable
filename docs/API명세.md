@@ -508,4 +508,5 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
 
 ### 저장하지 않는 것
 - 구글 토큰(access · refresh · id token), 이메일, 사진 주소는 DB·로그·응답 어디에도 저장하지 않습니다.
+- 서버 접속 로그에는 `/api/auth/google/...` 주소의 `?` 뒤(code·state)를 `?(가림)`으로 바꿔 남깁니다 (`backend/app/log_filter.py`). 배포 때 Nginx 로그도 따로 막아야 합니다 (`docs/VM배포메모.md` 11장).
 - DB에는 `oauth_accounts`에 구글 고유 번호(`sub`)만 저장합니다 (`docs/DB구조.md` 8장).

@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_cookie_secure, get_cors_origins, get_google_settings, get_recommender_name
+from app.log_filter import install_access_log_filter
 from app.origin_check import OriginCheckMiddleware
 from app.recommender import build_recommender
 from app.routers import auth, books, bookshelf, google_auth, health, libraries, recommend
@@ -24,6 +25,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="읽어볼래 API", version="0.1.0", lifespan=lifespan)
+
+# 구글 로그인(L2): uvicorn 접속 로그에서 /api/auth/google/... 주소의 ? 뒤(code·state)를 가린다 (app/log_filter.py)
+install_access_log_filter()
 
 # CORS: 다른 주소(프론트엔드 http://localhost:5173)의 화면이 브라우저에서 이 API를 부를 수 있게 허락
 #   - 허용 주소는 .env 의 CORS_ALLOW_ORIGINS (없으면 http://localhost:5173)

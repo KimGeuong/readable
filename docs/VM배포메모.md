@@ -189,7 +189,7 @@ $ sudo apt-get install -y nodejs
 
 $ cd ~/readable/frontend
 $ cp .env.example .env
-$ nano .env      # VITE_API_BASE_URL=https://<도메인>   VITE_API_MODE=real
+$ nano .env      # VITE_API_BASE_URL=/   VITE_API_MODE=real   (/ = 화면과 같은 주소. 로그인 쿠키·구글 로그인에 필요)
 $ npm ci         # package-lock.json 그대로 설치
 $ npm run build  # → dist/
 $ sudo mkdir -p /var/www/readable
@@ -218,6 +218,48 @@ $ sudo nginx -t && sudo systemctl reload nginx
 ```
 - 프론트 `.env`를 바꿨으면 **다시 `npm run build`**를 해야 적용됩니다. 값이 빌드 파일 안에 들어가기 때문입니다.
 - `.env`의 값은 누구나 볼 수 있으니 비밀값은 넣지 않습니다.
+
+## 11. 구글 로그인 (VM에 HTTPS가 생긴 뒤, 구글 로그인 L2)
+
+구글 로그인은 **HTTPS 주소가 생긴 뒤에** 켭니다. 구글은 http(localhost 제외)로 돌아오는 주소를 받지 않고, 우리 서버도 `GOOGLE_REDIRECT_URI`가 `https://…`가 아니면 켜지지 않습니다.
+
+1. **Google Cloud 콘솔** → 사용자 인증 정보 → OAuth 클라이언트 → **승인된 리디렉션 URI**에 추가
+   ```
+   https://<도메인>/api/auth/google/callback
+   ```
+   - 내 PC용 `http://localhost:5173/api/auth/google/callback`은 그대로 둬도 됩니다.
+   - 여러 사람이 쓰려면 OAuth 동의 화면의 게시 상태를 "테스트 → 프로덕션"으로 바꾸는 검토가 필요합니다 (테스트 상태는 등록한 테스트 사용자만 로그인 가능).
+2. **VM의 `backend/.env`**에 추가 (값은 `nano`로 직접 붙여넣기, 채팅·문서에 적지 않기)
+   ```
+   GOOGLE_CLIENT_ID=…
+   GOOGLE_CLIENT_SECRET=…
+   GOOGLE_REDIRECT_URI=https://<도메인>/api/auth/google/callback
+   COOKIE_SECURE=true
+   ```
+   ```bash
+   $ chmod 600 .env
+   $ docker compose up -d --force-recreate api
+   $ docker compose exec api python -m scripts.create_tables   # oauth_accounts 표 (없는 표만)
+   ```
+3. **Nginx 접속 로그에서 구글 code 빼기** ⚠️
+   - Nginx 기본 접속 로그는 주소의 `?` 뒤까지 남겨서, 구글이 돌려보내는 `code=…&state=…`가 `/var/log/nginx/access.log`에 기록됩니다. (FastAPI 쪽 로그는 `app/log_filter.py`가 이미 가림)
+   - 10번 설정의 `location /api/` **옆에** 아래 블록을 추가합니다 (Nginx는 더 긴 주소가 맞는 블록을 씀).
+   ```nginx
+    # 구글 로그인 주소: 접속 로그를 남기지 않음 (주소에 code·state가 들어 있음)
+    location /api/auth/google/ {
+        access_log off;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+   ```
+   ```bash
+   $ sudo nginx -t && sudo systemctl reload nginx
+   ```
+4. 확인: `https://<도메인>/api/auth/google/enabled` → `{"enabled":true}`, 로그인 화면에 "구글로 계속하기"
+   - 구글로 로그인한 뒤 `sudo grep -c 'code=' /var/log/nginx/access.log` 가 늘지 않으면 성공
 
 ## ⚠️ DB 데이터가 지워지는 명령 (함부로 실행 금지)
 
