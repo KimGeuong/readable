@@ -6,9 +6,11 @@ Pydantic 모델을 쓰면 FastAPI가 자동으로
 - /docs 문서 자동 생성
 을 해준다.
 """
+import re
+import unicodedata
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 # 검색 문장 최대 길이: 프론트 입력칸(maxLength=500)과 같다
 QUERY_MAX_LENGTH = 500
@@ -74,3 +76,60 @@ class Library(BaseModel):
     name: str
     address: str
     homepage: str
+
+
+# ---------------------------------------------------------------------------
+# 로그인 L1: 회원가입 · 로그인 (작업지시서 3-1 입력 규칙)
+#   화면도 같은 규칙으로 미리 안내하지만, API를 직접 부르는 경우를 위해 서버가 반드시 검사한다.
+# ---------------------------------------------------------------------------
+
+LOGIN_ID_MIN, LOGIN_ID_MAX = 4, 20
+PASSWORD_MIN, PASSWORD_MAX = 8, 64
+NICKNAME_MIN, NICKNAME_MAX = 2, 20
+
+# 아이디: 영어 소문자 a-z 와 숫자 0-9 만 (\d·isdigit 은 전각·아랍 숫자도 받아서 쓰지 않음)
+LOGIN_ID_PATTERN = re.compile(r"[a-z0-9]{4,20}")
+
+# 닉네임에 쓸 수 없는 문자 종류 (유니코드 분류, 결정기록 11/24 질문 4)
+#   Cc = 제어 문자 (줄바꿈 \n, 탭 \t 등)
+#   Cf = 보이지 않는 서식 문자 (폭 없는 공백 U+200B, 글자 방향을 뒤집는 U+202E 등)
+#   Zl, Zp = 줄 나눔 · 문단 나눔 문자 (U+2028, U+2029)
+NICKNAME_FORBIDDEN_CATEGORIES = {"Cc", "Cf", "Zl", "Zp"}
+
+
+def is_valid_login_id(value: str) -> bool:
+    """아이디 규칙: 영어 소문자·숫자만 4~20자 (처음부터 끝까지 전체 일치)"""
+    return LOGIN_ID_PATTERN.fullmatch(value) is not None
+
+
+class SignupRequest(BaseModel):
+    """POST /api/auth/signup 요청 본문 (비밀번호 확인 칸은 화면에서만 비교하고 보내지 않음)"""
+    login_id: str = Field(..., description="아이디: 영어 소문자·숫자 4~20자")
+    # 비밀번호는 앞뒤 공백을 지우지 않는다 (입력한 그대로 해시)
+    password: str = Field(
+        ..., min_length=PASSWORD_MIN, max_length=PASSWORD_MAX, description="비밀번호 8~64자"
+    )
+    # 닉네임은 앞뒤 공백을 지운 뒤 2~20자
+    nickname: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=NICKNAME_MIN, max_length=NICKNAME_MAX)
+    ] = Field(..., description="닉네임: 앞뒤 공백을 뺀 2~20자")
+
+    @field_validator("login_id")
+    @classmethod
+    def _check_login_id(cls, value: str) -> str:
+        if not is_valid_login_id(value):
+            raise ValueError("아이디 규칙에 맞지 않음")
+        return value
+
+    @field_validator("nickname")
+    @classmethod
+    def _check_nickname(cls, value: str) -> str:
+        if any(unicodedata.category(ch) in NICKNAME_FORBIDDEN_CATEGORIES for ch in value):
+            raise ValueError("닉네임에 쓸 수 없는 문자")
+        return value
+
+
+class UserOut(BaseModel):
+    """회원가입·로그인 성공 응답, /api/auth/me 의 user (비밀번호·세션 정보는 절대 넣지 않음)"""
+    login_id: str
+    nickname: str

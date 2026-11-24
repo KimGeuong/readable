@@ -111,3 +111,15 @@ def fk_db():
     TestSession = _make_fk_session_factory()
     with TestSession() as session:
         yield session
+
+
+@pytest.fixture
+def auth_db_factory():
+    """로그인 테스트용 DB (외래키 검사 켬 + [샘플] 데이터). 테스트에서 DB를 직접 들여다볼 때 사용"""
+    return _make_fk_session_factory()
+
+
+@pytest.fixture
+def auth_client(auth_db_factory):
+    """auth_db_factory 와 같은 DB에 연결된 API (요청 후 DB 내용을 확인할 수 있음)"""
+    yield from _client_with(auth_db_factory)
