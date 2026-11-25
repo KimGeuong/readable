@@ -1,13 +1,14 @@
 # 읽어볼래 (readable)
 
 **읽어볼래**는 도서관에 있지만 잘 알려지지 않은 **"숨은 책"**을 추천하는 웹 서비스입니다.
-사용자가 "바다가 나오는 모험 이야기"처럼 읽고 싶은 책을 문장으로 쓰고 장르를 고르면, 다음 조건을 만족하는 책을 골라 줍니다.
+사용자가 "바다가 나오는 모험 이야기"처럼 읽고 싶은 책을 문장으로 쓰거나(문장이 애매하면 추가 질문 최대 2번), **취향 설문**에서 언어권·형식·분위기 등을 고르면, 다음 조건을 만족하는 책을 최대 5권 골라 줍니다.
 - 도서관에 **소장 중**이라 실제로 빌릴 수 있는 책 (대출 가능 여부는 도서관 홈페이지에서 확인)
 - **인기 대출 목록에는 없는** 책
 
 결과 화면에서는 책 상세 정보와 소장 도서관 홈페이지 링크까지 보여줍니다.
 로그인하면 마음에 드는 책을 **내 책장**에 담아 둘 수 있습니다 (아이디·비밀번호 또는 구글 계정). 검색·추천은 로그인 없이도 됩니다.
-지금은 AI 모델 대신 **임시 추천기(Mock)**와 **[샘플] 가짜 데이터**로 동작합니다. AI 모델과 실제 도서관 데이터는 AI팀과 연동할 예정입니다.
+지금은 AI 모델 대신 **임시 추천기·임시 추가 질문 판단기(Mock)**와 **[샘플] 가짜 데이터**로 동작합니다. AI 모델과 실제 도서관 데이터는 AI팀과 연동할 예정입니다.
+검색 문장·추가 질문 답·설문 선택은 **어디에도 저장하지 않습니다** (DB·로그 모두).
 
 ## 전체 구조
 
@@ -19,7 +20,8 @@
  [Vite 프록시]  /api 로 시작하는 요청을 127.0.0.1:8000 으로 대신 전달 (배포에서는 Nginx가 같은 일)
      ▼
  [FastAPI]   http://127.0.0.1:8000   ── Docker 컨테이너 readable-api   ← backend/
-     │  추천 규칙: 소장 중 + 인기 제외 + 장르
+     │  추가 질문 판단: 문장에 분위기·이야기 단어가 없으면 질문 (최대 2번, Mock)
+     │  추천 규칙: 소장 중 + 인기 제외 (+ 설문의 언어권·형식, [샘플]용 KDC 임시 규칙)
      │  로그인: 아이디·비밀번호(Argon2id 해시) + 구글(OAuth, 설정이 있을 때만) → 세션 쿠키
      │  로그인·책장 API의 POST·DELETE는 요청 출처 검사 (http://localhost:5173 만)
      ▼
@@ -46,7 +48,7 @@ readable/
               Dockerfile, docker-compose.yml, .env.example
               → 자세한 내용: backend/README.md
   frontend/   화면
-              React + TypeScript + Vite. 화면 6개(검색 / 결과 / 상세 / 로그인 / 회원가입 / 내 책장), API 연결(src/api/)
+              React + TypeScript + Vite. 화면 9개(검색 / 추가 질문 / 취향 설문 / 결과 / 상세 / 로그인 / 회원가입 / 내 책장 / 내 정보), API 연결(src/api/)
               → 자세한 내용: frontend/README.md
   docs/       문서
               API·DB·AI 연동 공유 문서, 배포 메모, 작업 기록
@@ -110,9 +112,10 @@ npm run dev
 
 ### 5) 화면 열기
 브라우저에서 **http://localhost:5173** 을 엽니다. (`127.0.0.1:5173`이 아니라 **localhost**)
-- 예를 들어 "모험"으로 검색하면 [샘플] 책 카드 3장이 나옵니다.
+- 예를 들어 "재미있는 책 추천해 줘"로 검색하면 **추가 질문**(분위기 → 이야기)이 나오고, 답하면 [샘플] 책 카드와 "추가로 고른 취향"이 나옵니다. "마음이 편안해지는 성장 소설"은 질문 없이 바로 결과가 나옵니다.
+- 검색창 아래 **"검색어 대신 취향을 골라서 찾기 →"**(또는 위쪽 "취향으로 찾기")에서 한국문학 + 소설을 고르면 [샘플] 책 1권이 나옵니다.
 - 카드를 누르면 상세 화면과 소장 도서관 링크가 나옵니다.
-- 오른쪽 위 **회원가입**으로 계정을 만들고, 카드의 ♡를 누르면 **내 책장**에 담깁니다.
+- 오른쪽 위 **회원가입**으로 계정을 만들고, 카드의 ♡를 누르면 **내 책장**에 담깁니다. 위쪽 **"○○님"**을 누르면 내 정보(닉네임·로그인 방식)가 나옵니다.
 
 ### 6) (선택) 구글 로그인 켜기
 구글 로그인은 설정이 있을 때만 켜집니다. 설정이 없으면 로그인 화면에 구글 버튼이 보이지 않고, 아이디 로그인은 그대로 됩니다.
@@ -159,7 +162,10 @@ docker compose up -d --force-recreate api # backend/.env 만 바꿨을 때
 
 | 증상 | 원인 | 해결 |
 |---|---|---|
-| 화면에 **"서버에 연결할 수 없어요"** | ① API가 꺼져 있음 ② 10초 넘게 응답이 없음 | ① `backend`에서 `docker compose ps`로 상태를 확인하고, `docker compose up -d`로 켠 뒤 화면의 "다시 시도"를 누르기 ② `docker compose logs -f api`로 로그 확인 |
+| 화면에 **"서버에 연결할 수 없어요"** | API가 꺼져 있음 (또는 인터넷 끊김) | `backend`에서 `docker compose ps`로 상태를 확인하고, `docker compose up -d`로 켠 뒤 화면의 "다시 시도"를 누르기 |
+| 화면에 **"시간이 너무 오래 걸렸어요"** | 추천·상세 요청이 10초 넘게 응답하지 않음 (5초가 지나면 "조금 더 시간이 걸리고 있어요" 안내가 먼저 나옴) | "다시 시도"를 누르기 (문장·답·설문은 그대로). 계속되면 `docker compose logs -f api`로 로그 확인 |
+| 검색 뒤 **"질문을 불러오지 못했어요"** | 추가 질문 판단 요청 실패 (API 꺼짐 등) | "다시 시도", 또는 "질문 없이 추천받기"로 바로 결과 보기. API 상태는 위와 같이 확인 |
+| 백엔드 코드를 바꿨는데 추가 질문이 안 나오고 바로 결과 | API 컨테이너가 예전 이미지 그대로 (`/api/preferences/clarify` 없음 → 판단 실패) | `backend`에서 `docker compose up -d --build` |
 | 로그인·회원가입·♡가 **"허용되지 않은 요청이에요"(403)** | 주소를 `http://127.0.0.1:5173`으로 열었음 (요청 출처 검사는 `http://localhost:5173`만 허용) | **`http://localhost:5173`** 으로 열기 |
 | 구글 로그인 후 "구글 로그인에 실패했어요" | ① 주소를 `127.0.0.1:5173`으로 열었음(구글은 localhost로 돌려보내서 임시 쿠키가 안 맞음) ② 구글에서 "취소" ③ 10분 넘게 머무름 ④ 테스트 사용자가 아닌 계정 | `http://localhost:5173`에서 다시 시도. ④는 Google 콘솔의 테스트 사용자에 추가 |
 | 구글 화면에 `redirect_uri_mismatch` | Google 콘솔의 리디렉션 URI와 `.env`의 `GOOGLE_REDIRECT_URI`가 다름 | 두 곳을 `http://localhost:5173/api/auth/google/callback`으로 똑같이 맞추고 `docker compose up -d --force-recreate api` |
@@ -167,7 +173,7 @@ docker compose up -d --force-recreate api # backend/.env 만 바꿨을 때
 | `docker` 명령이 오류 (`cannot connect` / `pipe` / `daemon`) | **Docker Desktop이 꺼져 있음** | Docker Desktop을 실행하고 고래 아이콘이 "running"이 된 뒤 다시 실행 |
 | `port is already allocated` (8000 또는 5432) | 다른 프로그램(PC에 직접 설치한 PostgreSQL, 직접 켠 uvicorn 등)이 그 포트를 사용 중 | `Get-NetTCPConnection -LocalPort 8000` (또는 `5432`)로 사용 중인 프로그램 번호(OwningProcess)를 찾아 그 프로그램을 끄기 |
 | `npm run dev`가 `Port 5173 is already in use` | 다른 창에서 개발 서버가 이미 켜져 있음 | 그 창에서 Ctrl+C. 다른 포트로 바꾸지 마세요. CORS 허용 주소가 5173이라서 다른 포트에서는 연결이 실패합니다 |
-| API가 계속 (unhealthy) / 재시작 반복 | `.env` 값 오류 (DB 비밀번호 불일치, `RECOMMENDER` 오타, `CORS_ALLOW_ORIGINS`에 `*`, `COOKIE_SECURE` 오타, `GOOGLE_…` 세 줄 중 일부만 있음) | `docker compose logs api`에서 오류 문장 확인. 모르는 설정값이 있으면 서버가 일부러 켜지지 않습니다 |
+| API가 계속 (unhealthy) / 재시작 반복 | `.env` 값 오류 (DB 비밀번호 불일치, `RECOMMENDER`·`CLARIFIER` 오타, `CORS_ALLOW_ORIGINS`에 `*`, `COOKIE_SECURE` 오타, `GOOGLE_…` 세 줄 중 일부만 있음) | `docker compose logs api`에서 오류 문장 확인. 모르는 설정값이 있으면 서버가 일부러 켜지지 않습니다 |
 | `.env`를 바꿨는데 그대로 | 다시 시작하지 않았음 | 백엔드: `docker compose up -d --force-recreate api` / 프론트: 개발 서버를 Ctrl+C로 껐다 `npm run dev` |
 
 ## 시연 안전장치: 가짜 데이터 모드
@@ -192,7 +198,7 @@ cd C:\dev\readable\backend
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 
-.venv\Scripts\python -m pytest -q     # 420개 passed 면 성공. 메모리 SQLite를 써서 Docker가 꺼져 있어도 되고, 실제 DB·진짜 구글에 접속하지 않음
+.venv\Scripts\python -m pytest -q     # 549개 passed 면 성공. 메모리 SQLite를 써서 Docker가 꺼져 있어도 되고, 실제 DB·진짜 구글에 접속하지 않음
 
 # 프론트엔드
 cd C:\dev\readable\frontend
@@ -200,7 +206,9 @@ npm run lint      # 코드 검사 (oxlint)
 npm run build     # 타입 검사 + 배포용 파일 만들기 (dist/)
 npm run ui-check  # 화면 자동 점검 (개발 서버와 백엔드가 켜져 있어야 함)
 ```
-- `ui-check`는 구글 설정이 없으면 **89개**, 있으면 **86개**를 확인합니다. 설정이 없을 때만 "구글 버튼이 보이는 모양"을 응답 바꿔치기로 확인하는 3개가 더 돕니다 (설정이 있으면 진짜 버튼을 확인).
+- `ui-check`는 구글 설정이 없으면 **142개**, 있으면 **139개**를 확인합니다. 설정이 없을 때만 "구글 버튼이 보이는 모양"을 응답 바꿔치기로 확인하는 3개가 더 돕니다 (설정이 있으면 진짜 버튼을 확인).
+  - 5초 지연 안내 등을 기다리느라 한 번 도는 데 몇 분 걸립니다. 백엔드 코드를 바꿨다면 먼저 `docker compose up -d --build`
+  - 점검 목록: 디자인 v2 48개 + 로그인 L1 30개 + 구글 L2 11개 + 추가 질문·로딩 L3 53개 (자세한 내용: frontend/README.md)
 
 ## 문서
 
@@ -208,9 +216,9 @@ npm run ui-check  # 화면 자동 점검 (개발 서버와 백엔드가 켜져 �
 |---|---|
 | [backend/README.md](backend/README.md) | 백엔드 실행 방법 2가지, 설정, DB 직접 보기, 폴더 구조 |
 | [frontend/README.md](frontend/README.md) | 화면 실행, mock/real 전환, 상태 화면 확인 주소, 폴더 구조 |
-| [docs/API명세.md](docs/API명세.md) | API 14개(기존 4 + 로그인 4 + 내 책장 3 + 구글 3)의 요청·응답 예시, 쿠키, 오류 코드 |
+| [docs/API명세.md](docs/API명세.md) | API 15개(기존 4 + 로그인 4 + 내 책장 3 + 구글 3 + 추가 질문 1)의 요청·응답 예시, 쿠키, 오류 코드, `/api/recommend`의 선택 칸 `answers`·`preferences` |
 | [docs/DB구조.md](docs/DB구조.md) | 표 8개(책·도서관 4 + 로그인 4), 표 연결, AI팀 CSV 칸과 주의사항 |
-| [docs/AI연동규약.md](docs/AI연동규약.md) | AI 추천 모델 입출력, 전달 방식 비교, 회의에서 정할 것 |
+| [docs/AI연동규약.md](docs/AI연동규약.md) | AI 추천 모델 입출력, 전달 방식 비교, 회의에서 정할 것, 추가 질문 판단기(Clarifier) 약속·취향 항목·ML팀 답변(11/25) |
 | [docs/VM배포메모.md](docs/VM배포메모.md) | Azure VM(Ubuntu) 배포: Docker, Nginx, HTTPS, 방화벽, 프론트 올리기 |
 | [docs/작업일지.md](docs/작업일지.md) | 단계별로 한 일, 문제와 해결 |
 | [docs/기술스택.md](docs/기술스택.md) | 쓰는 기술: 무엇 / 왜 / 어디에 |
