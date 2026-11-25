@@ -21,7 +21,7 @@ from scripts.create_tables import create_missing_tables
 from scripts.seed_sample import seed
 
 OLD_TABLES = ["books", "holdings", "libraries", "popularity_snapshots"]
-NEW_TABLES = ["bookshelf", "oauth_accounts", "sessions", "users"]  # L2: oauth_accounts 추가 (사용자 허락 11/25)
+NEW_TABLES = ["bookshelf", "demand_scores", "oauth_accounts", "sessions", "users"]  # L2: oauth_accounts 추가 (사용자 허락 11/25) / L4 1단계 허락(11/26): demand_scores 추가
 SAMPLE_ISBN = "9790000000001"  # [샘플] 바다로 간 고양이
 
 

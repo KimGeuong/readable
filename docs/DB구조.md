@@ -20,7 +20,7 @@
   - **시각(UTC)**: 날짜 + 시간 + 시간대. `2026-11-24 03:00:00+00`. 로그인용 표는 모두 UTC(세계 표준시, 한국 시간 −9시간)로 저장합니다
   - **참/거짓**: `true` 또는 `false`
 
-## 표 8개 한눈에 보기 (책·도서관 4개 + 로그인 3개 + 구글 로그인 1개)
+## 표 9개 한눈에 보기 (책·도서관 4개 + 로그인 3개 + 구글 로그인 1개 + 수요 점수 1개)
 
 | 표 | 무엇을 저장 | 줄 하나 = | 기본키 |
 |---|---|---|---|
@@ -32,6 +32,7 @@
 | `sessions` | 로그인 상태 (로그인 L1) | 로그인 1번 | `id` (자동 번호) |
 | `bookshelf` | 내 책장 (로그인 L1) | (회원, 책) 한 쌍 | `user_id` + `isbn13` (둘을 합쳐서) |
 | `oauth_accounts` | 구글 계정 ↔ 우리 회원 연결 (구글 로그인 L2) | 구글 계정 1개 | `id` (자동 번호) |
+| `demand_scores` | 책마다의 수요 예측 점수 (ML 규격 Mock L4) | 책 1권 | `isbn13` |
 
 ---
 
@@ -155,6 +156,37 @@
 - DB에 **없는 표만** 만들고, 기존 표 4개와 데이터는 건드리지 않습니다. 여러 번 실행해도 안전합니다.
 - `scripts.seed_sample`도 표를 만들 때 같은 방식(`create_all`)을 써서 새 표 3개를 빈 표로 함께 만듭니다. 샘플 회원은 넣지 않습니다.
 
+## 9. `demand_scores` — 수요 예측 점수 (ML 규격 Mock L4)
+
+ML팀이 줄 **수요 예측 CSV와 같은 칸**입니다. 추천기 `ml_mock`이 최종 점수(취향 × 0.8 + 수요 × 0.2)를 만들 때 씁니다. 이 표에 줄이 없는 책은 `ml_mock` 추천에서 빠집니다 (ML팀 규칙).
+
+| 칸 | 형식 | 비어도 됨? | 뜻 | 예 |
+|---|---|---|---|---|
+| `isbn13` 🔑🔗 | 글자(13) | — | 책 번호 → `books.isbn13` (책을 지우면 이 줄도 같이 삭제) | `9790000000001` |
+| `predicted_demand` | 소수 | 아니오 | 앞으로의 대출 수 예측 (0 이상) | `12.5` |
+| `demand_score` | 소수 | 아니오 | 0~1로 바꾼 수요 점수 | `0.8` |
+| `model_version` | 글자(50) | 아니오 | 예측을 만든 모델 이름·버전 | `demand-v1` |
+| `generated_at` | 시각(UTC) | 아니오 | 예측을 만든 시각 | |
+| `prediction_start` | 날짜 | 아니오 | 예측 기간 시작일 | `2026-12-01` |
+| `prediction_end` | 날짜 | 아니오 | 예측 기간 끝일 (시작일 이후) | `2026-12-31` |
+| `loaded_at` | 시각(UTC) | 아니오 | 우리 DB에 불러온 시각 (서버가 넣음) | |
+
+- 표 만들기: `docker compose exec api python -m scripts.create_tables` → "새로 만든 표: demand_scores"만 나오고 기존 표 8개와 데이터는 그대로입니다.
+- 채우기: `scripts.load_demand_csv` (아래 "ML팀 수요 예측 CSV")
+- `books`에서 책을 지우면 그 책의 수요 줄도 DB가 같이 지웁니다(ON DELETE CASCADE).
+
+### ML팀 수요 예측 CSV 불러오기
+- 명령
+  - 검사만: `docker compose exec api python -m scripts.load_demand_csv <파일> --dry-run`
+  - 불러오기: `docker compose exec api python -m scripts.load_demand_csv <파일>`
+- 머리줄은 정확히 7칸: `isbn13, predicted_demand, demand_score, model_version, generated_at, prediction_start, prediction_end` (순서는 상관없음. 빠지거나 모르는 칸이 있으면 오류)
+- UTF-8 (엑셀 "CSV UTF-8"의 BOM 허용). 날짜는 `2026-12-01`, 시각은 `2026-11-25T09:00:00+09:00` (시간대가 없으면 UTC로 봄)
+- 줄마다 검사: isbn13 13자리 숫자 글자(`9.79E+12`면 "엑셀로 저장하면서 바뀐 것 같아요"), 점수 0~1, 수요 0 이상, 날짜 형식, 시작일 ≤ 끝일, 한 파일에 같은 isbn 두 번 금지
+- **한 줄이라도 오류면 아무것도 쓰지 않습니다.** 줄 번호와 이유만 보여 주고 값은 보여 주지 않습니다
+- 우리 DB에 없는 책은 건너뛰고 개수만 알려 줍니다
+- 통과하면 **표 전체를 새 파일 내용으로 교체**합니다 (한 번에, 중간에 실패하면 예전 표 그대로)
+- 단, **쓸 줄(우리 DB에 있는 책)이 0개면 아무것도 쓰지 않고 멈춥니다** (전체 교체라서 실수로 표가 비는 것을 막음)
+
 ---
 
 ## 표끼리 연결
@@ -169,6 +201,9 @@ libraries (도서관)                books (책)
 
 popularity_snapshots (인기 목록)
   isbn13 ·········▶ books.isbn13   (점선 = 외래키 없이 번호만 같음)
+
+demand_scores (수요 점수, L4)
+  isbn13 ─────────▶ books.isbn13   (같이 삭제)
 
 users (회원) ◀──── sessions.user_id        (로그인 상태, 같이 삭제)
      ▲ ◀──────── oauth_accounts.user_id  (구글 계정 연결, 같이 삭제)
@@ -186,6 +221,7 @@ users (회원) ◀──── sessions.user_id        (로그인 상태, 같이
 | `bookshelf.user_id` → `users.id` | 외래키 (같이 삭제) | 회원 1명은 여러 책을 담을 수 있다 |
 | `oauth_accounts.user_id` → `users.id` | 외래키 (같이 삭제) | 구글 계정 1개는 회원 1명에게만 연결된다 |
 | `bookshelf.isbn13` → `books.isbn13` | 외래키 | 책 1권은 여러 회원의 책장에 있을 수 있다 |
+| `demand_scores.isbn13` → `books.isbn13` | 외래키 (같이 삭제) | 책 1권에 수요 점수는 한 줄뿐 (L4) |
 
 `holdings`가 도서관과 책을 이어주는 "다리" 역할을 합니다. 이런 관계를 다대다(N:M)라고 부릅니다.
 

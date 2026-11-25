@@ -231,3 +231,26 @@ class Clarifier(Protocol):
 | 추천 입력 | `backend/app/recommender.py`, `routers/recommend.py` | L4에서 Recommender 약속을 9-1 규격(언어권·형식·분위기·답을 칸으로)으로 바꾸고, 합친 문장 대신 칸으로 넘김 |
 | 언어권·형식 | `backend/app/literature_rules.py` | kdc 규칙 → books의 `literature_region`·`genre` 칸 |
 | 후보 수 | `literature_rules.CANDIDATE_LIMIT` | 지금 50 (ML 계획과 같음) |
+
+---
+
+## 10. 추천 구조 · ML 규격 Mock (L4, `docs/추천구조_ML규격_작업지시.md`)
+
+> L4는 단계별로 채웁니다. 지금은 2단계(수요 점수)까지. 취향 모델 약속·`ml_mock` 추천기는 3·4단계에서 추가합니다.
+
+### 10-1. 수요 예측 CSV 불러오기 (L4 2단계)
+- 받을 파일: ML팀 수요 예측 CSV (9-1). 우리 DB 표 `demand_scores`에 그대로 담음 (`docs/DB구조.md` 9장)
+- 명령: `python -m scripts.load_demand_csv <파일> [--dry-run]` (Docker: `docker compose exec api …`)
+- **CSV 규칙 (ML팀께 부탁)**
+  - UTF-8 (BOM 괜찮음), 첫 줄은 정확히 이 7칸: `isbn13, predicted_demand, demand_score, model_version, generated_at, prediction_start, prediction_end` (순서는 상관없음)
+  - `isbn13`은 13자리 숫자 **글자** (엑셀이 `9.79E+12`로 바꾸면 오류로 알려 줌)
+  - `demand_score` 0~1, `predicted_demand` 0 이상, `model_version` 1~50자
+  - `generated_at`은 ISO 시각(`2026-11-25T09:00:00+09:00`, 시간대가 없으면 UTC로 봄), `prediction_start`·`prediction_end`는 `YYYY-MM-DD`이고 시작 ≤ 끝
+  - 한 파일에 같은 책은 한 줄만
+- **불러오는 규칙 (결정기록 11/26 L4 1단계)**
+  - 한 줄이라도 오류면 **아무것도 쓰지 않음**. 줄 번호와 이유만 출력(값은 출력하지 않음)
+  - 우리 DB에 없는 책은 건너뛰고 개수만 출력
+  - 통과하면 **표 전체를 새 파일로 교체** (같은 isbn만 바꾸지 않음 → 서로 다른 `model_version`이 섞이지 않음). 한 거래 안에서 하므로 중간에 실패하면 예전 표 그대로
+  - **쓸 줄(우리 DB에 있는 책)이 0개면 아무것도 쓰지 않고 멈춤** (전체 교체로 표가 실수로 비는 것 방지)
+  - ⚠️ 그래서 ML팀 파일을 한 번 불러오면, 시연용 가짜 수요 점수(L4 5단계 문학 샘플의 `sample-fake-0.1`)도 함께 사라짐
+- 참고: 작업지시서 3-3에는 "같은 isbn은 교체"라고 적혀 있지만, 1단계 질문에서 **표 전체 교체**로 정했습니다 (작업지시서 원문은 그대로 둠)

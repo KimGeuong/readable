@@ -17,7 +17,7 @@ python -m venv .venv
 docker compose up -d --build                        # DB가 healthy 된 뒤 API가 켜짐
 docker compose ps                                   # 둘 다 (healthy) 면 준비 완료
 docker compose exec api python -m scripts.seed_sample   # 표 만들기 + [샘플] 데이터 (처음 한 번)
-docker compose exec api python -m scripts.create_tables # 없는 표만 만들기 (로그인용 표 3개 + 구글 연결 표 1개, 데이터는 그대로)
+docker compose exec api python -m scripts.create_tables # 없는 표만 만들기 (로그인용 표 3개 + 구글 연결 표 1개 + 수요 점수 표 1개, 데이터는 그대로)
 docker compose logs -f api                          # API 로그 보기 (나가기: Ctrl+C)
 docker compose down                                 # 끄기 (데이터 유지)
 ```
@@ -76,6 +76,16 @@ docker compose exec api python -m scripts.create_tables
 #         원래 있던 표 (그대로 둠): books, holdings, libraries, popularity_snapshots
 ```
 
+### ML팀 수요 예측 CSV 불러오기 (L4)
+표 `demand_scores`가 없으면 먼저 `create_tables`를 실행하세요 (출력: "새로 만든 표: demand_scores"). 파일은 컨테이너 안에서 보이는 곳(예: `backend/` 폴더 안)에 둡니다.
+```powershell
+docker compose exec api python -m scripts.load_demand_csv demand.csv --dry-run  # 검사만 (쓰지 않음)
+docker compose exec api python -m scripts.load_demand_csv demand.csv            # 표 전체를 새 파일로 교체
+```
+- 한 줄이라도 오류면 아무것도 쓰지 않고 줄 번호·이유만 보여 줍니다 (값은 보여 주지 않음)
+- 우리 DB에 없는 책은 건너뛰고 개수만 알려 줍니다. 쓸 줄이 0개면 아무것도 쓰지 않고 멈춥니다
+- CSV 규칙: [docs/DB구조.md](../docs/DB구조.md) 9장, [docs/AI연동규약.md](../docs/AI연동규약.md) 10-1
+
 ### 표 구조가 바뀌었을 때 (예: 인덱스 추가)
 `create_all`은 이미 있는 표를 고치지 않습니다. 둘 중 하나를 실행하세요.
 ```powershell
@@ -99,7 +109,7 @@ backend/
     schemas.py     요청/응답 데이터 모양 (Pydantic)
     config.py      .env 에서 설정 읽기
     db.py          DB 연결 준비
-    models.py      DB 표 정의 (SQLAlchemy). 책·도서관 4개 + 로그인용 3개(users, sessions, bookshelf)
+    models.py      DB 표 정의 (SQLAlchemy). 책·도서관 4개 + 로그인용 3개(users, sessions, bookshelf) + 구글 연결 1개 + 수요 점수 1개(demand_scores, L4)
     clock.py       시간 도우미 (지금 UTC 시각, DB에서 꺼낸 시각을 UTC로 맞추기)
     security.py    비밀번호 해시(Argon2id), 세션 값 만들기·해시(SHA-256)
     auth_crud.py   로그인용 DB 함수 (사용자, 세션, 실패 횟수·잠금, 내 책장)
@@ -116,11 +126,13 @@ backend/
   scripts/
     seed_sample.py [샘플] 데이터를 DB에 넣는 스크립트
     create_tables.py 없는 표만 만드는 스크립트 (데이터는 넣지 않음)
+    load_demand_csv.py ML팀 수요 예측 CSV 검사 + demand_scores 표 전체 교체 (L4)
   tests/
     conftest.py    테스트 준비 (메모리 SQLite + 샘플 데이터)
     test_api.py    API 테스트
     test_recommender.py 추천 모듈 테스트
     test_tables.py 로그인용 표 3개와 create_tables 테스트
+    test_demand_csv.py 수요 점수 표와 CSV 불러오기 테스트 (L4)
     test_google_config.py 구글 로그인 설정(GOOGLE_… 셋 다/없음)과 oauth_accounts 표 테스트
     test_google_start.py 구글 로그인 enabled·start API 테스트 (구글에 접속하지 않음)
     test_google_callback.py 구글 로그인 callback 테스트 (토큰 교환을 가짜로 바꿔치기)

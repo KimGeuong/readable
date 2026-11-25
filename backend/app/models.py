@@ -128,3 +128,27 @@ class OAuthAccount(Base):
     provider: Mapped[str] = mapped_column(String(20))  # 어느 회사 계정인지. 지금은 "google" 하나
     subject: Mapped[str] = mapped_column(String(255))  # 구글 고유 번호 sub (바뀌지 않는 계정 번호)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 처음 연결된 시각
+
+
+# ---------------------------------------------------------------------------
+# 추천 구조·ML 규격 Mock 표 1개 (L4에서 새로 추가. 위의 표 8개는 바꾸지 않는다)
+# ---------------------------------------------------------------------------
+
+
+class DemandScore(Base):
+    """책마다의 수요 예측 점수 (ML팀 수요 예측 CSV와 같은 칸, 책 1권 = 1줄)
+
+    채우는 곳: scripts/load_demand_csv.py (CSV 전체 교체), scripts/seed_literature_sample.py (가짜 점수)
+    쓰는 곳: 추천기 ml_mock 의 최종 점수 = 취향 × TASTE_WEIGHT + 수요 × DEMAND_WEIGHT (L4 4단계)
+    """
+    __tablename__ = "demand_scores"
+
+    # 책이 지워지면 그 책의 수요 점수 줄도 DB가 같이 지운다 (작업지시서 3-2)
+    isbn13: Mapped[str] = mapped_column(ForeignKey("books.isbn13", ondelete="CASCADE"), primary_key=True)
+    predicted_demand: Mapped[float]  # 앞으로의 대출 수 예측 (0 이상)
+    demand_score: Mapped[float]  # 0~1 로 바꾼 수요 점수 (최종 점수 계산에 쓰는 값)
+    model_version: Mapped[str] = mapped_column(String(50))  # 예측을 만든 모델 이름·버전
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # 예측을 만든 시각 (UTC)
+    prediction_start: Mapped[date]  # 예측 기간 시작일
+    prediction_end: Mapped[date]  # 예측 기간 끝일 (start ≤ end)
+    loaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 불러온 시각 (서버가 넣음)
