@@ -22,12 +22,14 @@
  [FastAPI]   http://127.0.0.1:8000   ── Docker 컨테이너 readable-api   ← backend/
      │  추가 질문 판단: 문장에 분위기·이야기 단어가 없으면 질문 (최대 2번, Mock)
      │  추천 규칙: 소장 중 + 인기 제외 (+ 설문의 언어권·형식, [샘플]용 KDC 임시 규칙)
+     │  추천기: RECOMMENDER=mock(기본, 가짜 점수) / ml_mock(ML 규격 Mock: 취향 × 0.8 + 수요 × 0.2)
      │  로그인: 아이디·비밀번호(Argon2id 해시) + 구글(OAuth, 설정이 있을 때만) → 세션 쿠키
      │  로그인·책장 API의 POST·DELETE는 요청 출처 검사 (http://localhost:5173 만)
      ▼
  [PostgreSQL 16]  127.0.0.1:5432      ── Docker 컨테이너 readable-db
-        표 8개: 책·도서관 4개 (libraries / books / holdings / popularity_snapshots)
+        표 9개: 책·도서관 4개 (libraries / books / holdings / popularity_snapshots)
               + 로그인 4개 (users / sessions / bookshelf / oauth_accounts)
+              + 수요 점수 1개 (demand_scores, ML팀 수요 예측 CSV)
         데이터는 Docker 볼륨(pgdata)에 저장 → 컨테이너를 꺼도 남음
 
  구글 로그인: [브라우저] → /api/auth/google/start → [구글 로그인 화면] → /api/auth/google/callback → 화면
@@ -92,7 +94,7 @@ notepad .env
 docker compose up -d --build                             # 처음에는 이미지를 만드느라 몇 분 걸림
 docker compose ps                                        # readable-db, readable-api 둘 다 (healthy) 가 될 때까지 기다림
 docker compose exec api python -m scripts.seed_sample    # 표 만들기 + [샘플] 데이터 (처음 한 번)
-docker compose exec api python -m scripts.create_tables  # 로그인용 표 중 없는 것만 만들기 (기존 DB에 새 표가 생겼을 때. 여러 번 해도 안전)
+docker compose exec api python -m scripts.create_tables  # 없는 표만 만들기 (로그인용 표 · 수요 점수 표 demand_scores 등 기존 DB에 새 표가 생겼을 때. 여러 번 해도 안전)
 ```
 확인: 브라우저에서 http://127.0.0.1:8000/health 를 열면 `{"status":"ok"}`가 보여야 합니다. API 문서는 http://127.0.0.1:8000/docs 에 있습니다.
 
@@ -130,6 +132,32 @@ npm run dev
 - 셋 중 일부만 넣으면 서버가 켜지지 않습니다 (`docker compose logs api`에 비어 있는 칸 이름이 나옴).
 - Google 콘솔이 "테스트" 상태이면 **테스트 사용자로 등록한 계정만** 로그인할 수 있습니다.
 - 우리 서비스는 구글 고유 번호와 이름만 받습니다. 이메일·구글 토큰은 저장하지 않습니다.
+
+### 7) (선택) ML 규격 Mock 추천기 시연 — 문학 샘플 넣기 / 지우기
+진짜 ML이 오기 전에, ML팀 규격과 같은 모양의 **가짜 추천기(`ml_mock`)**를 켜 볼 수 있습니다.
+
+**추천기 설정 3개** (`backend\.env`, 모두 선택. 틀리면 서버가 켜지지 않음)
+| 이름 | 기본 | 뜻 |
+|---|---|---|
+| `RECOMMENDER` | `mock` | `mock`(지금까지와 같은 결과) · `ml_mock`(취향 × 가중치 + 수요 × 가중치) |
+| `TASTE_WEIGHT` | `0.8` | 취향 점수 비율 (0~1) |
+| `DEMAND_WEIGHT` | `0.2` | 수요 점수 비율 (0~1, 두 값의 합 = 1) |
+
+```powershell
+cd C:\dev\readable\backend
+docker compose exec api python -m scripts.create_tables            # 수요 점수 표가 없으면 만들기 ("새로 만든 표: demand_scores")
+docker compose exec api python -m scripts.seed_literature_sample   # [샘플] 문학책 15권 + 가짜 수요 점수 넣기
+notepad .env                                                       # RECOMMENDER=ml_mock 으로 바꾸고 저장
+docker compose up -d --force-recreate api
+```
+- 화면에서 "가족 이야기가 있는 따뜻한 성장 소설" → 여러 권, 이유가 `[샘플] 취향 키워드 '…'이 책 소개와 겹쳐요`
+- ⚠️ 문학 샘플이 들어 있으면 **기본 추천기(mock)의 결과도 바뀝니다.** 시연이 끝나면 꼭 되돌리세요 (ui-check는 문학 샘플이 없는 상태 기준)
+```powershell
+notepad .env                                                       # RECOMMENDER 줄을 지우거나 mock 으로
+docker compose up -d --force-recreate api
+docker compose exec api python -m scripts.seed_literature_sample --remove   # 넣은 것만 지움 (내 책장에 담긴 책은 남기고 소장만 지움)
+```
+- 진짜 모델 붙이기: [docs/AI팀_연동가이드.md](docs/AI팀_연동가이드.md)
 
 ## 끄기
 
@@ -170,10 +198,12 @@ docker compose up -d --force-recreate api # backend/.env 만 바꿨을 때
 | 구글 로그인 후 "구글 로그인에 실패했어요" | ① 주소를 `127.0.0.1:5173`으로 열었음(구글은 localhost로 돌려보내서 임시 쿠키가 안 맞음) ② 구글에서 "취소" ③ 10분 넘게 머무름 ④ 테스트 사용자가 아닌 계정 | `http://localhost:5173`에서 다시 시도. ④는 Google 콘솔의 테스트 사용자에 추가 |
 | 구글 화면에 `redirect_uri_mismatch` | Google 콘솔의 리디렉션 URI와 `.env`의 `GOOGLE_REDIRECT_URI`가 다름 | 두 곳을 `http://localhost:5173/api/auth/google/callback`으로 똑같이 맞추고 `docker compose up -d --force-recreate api` |
 | 검색하면 "일시적인 오류가 생겼어요" | 표와 샘플 데이터를 아직 넣지 않았음 (표가 없어 서버 오류) | 3)의 `docker compose exec api python -m scripts.seed_sample` 실행 |
+| `RECOMMENDER=ml_mock`인데 결과가 하나도 없음 | 수요 점수(`demand_scores`)가 없음 (수요 점수가 없는 책은 추천하지 않음) | 7)의 `seed_literature_sample` 실행 (표가 없다는 오류면 먼저 `create_tables`) |
+| ui-check의 추천 점수 점검이 실패 | 문학 샘플이 남아 있거나 `RECOMMENDER=ml_mock` | `RECOMMENDER`를 `mock`으로 되돌리고 `seed_literature_sample --remove` |
 | `docker` 명령이 오류 (`cannot connect` / `pipe` / `daemon`) | **Docker Desktop이 꺼져 있음** | Docker Desktop을 실행하고 고래 아이콘이 "running"이 된 뒤 다시 실행 |
 | `port is already allocated` (8000 또는 5432) | 다른 프로그램(PC에 직접 설치한 PostgreSQL, 직접 켠 uvicorn 등)이 그 포트를 사용 중 | `Get-NetTCPConnection -LocalPort 8000` (또는 `5432`)로 사용 중인 프로그램 번호(OwningProcess)를 찾아 그 프로그램을 끄기 |
 | `npm run dev`가 `Port 5173 is already in use` | 다른 창에서 개발 서버가 이미 켜져 있음 | 그 창에서 Ctrl+C. 다른 포트로 바꾸지 마세요. CORS 허용 주소가 5173이라서 다른 포트에서는 연결이 실패합니다 |
-| API가 계속 (unhealthy) / 재시작 반복 | `.env` 값 오류 (DB 비밀번호 불일치, `RECOMMENDER`·`CLARIFIER` 오타, `CORS_ALLOW_ORIGINS`에 `*`, `COOKIE_SECURE` 오타, `GOOGLE_…` 세 줄 중 일부만 있음) | `docker compose logs api`에서 오류 문장 확인. 모르는 설정값이 있으면 서버가 일부러 켜지지 않습니다 |
+| API가 계속 (unhealthy) / 재시작 반복 | `.env` 값 오류 (DB 비밀번호 불일치, `RECOMMENDER`·`CLARIFIER` 오타, `TASTE_WEIGHT`·`DEMAND_WEIGHT` 합이 1이 아님, `CORS_ALLOW_ORIGINS`에 `*`, `COOKIE_SECURE` 오타, `GOOGLE_…` 세 줄 중 일부만 있음) | `docker compose logs api`에서 오류 문장 확인. 모르는 설정값이 있으면 서버가 일부러 켜지지 않습니다 |
 | `.env`를 바꿨는데 그대로 | 다시 시작하지 않았음 | 백엔드: `docker compose up -d --force-recreate api` / 프론트: 개발 서버를 Ctrl+C로 껐다 `npm run dev` |
 
 ## 시연 안전장치: 가짜 데이터 모드
@@ -198,7 +228,7 @@ cd C:\dev\readable\backend
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 
-.venv\Scripts\python -m pytest -q     # 549개 passed 면 성공. 메모리 SQLite를 써서 Docker가 꺼져 있어도 되고, 실제 DB·진짜 구글에 접속하지 않음
+.venv\Scripts\python -m pytest -q     # 721개 passed 면 성공. 메모리 SQLite를 써서 Docker가 꺼져 있어도 되고, 실제 DB·진짜 구글에 접속하지 않음
 
 # 프론트엔드
 cd C:\dev\readable\frontend
@@ -208,6 +238,8 @@ npm run ui-check  # 화면 자동 점검 (개발 서버와 백엔드가 켜져 �
 ```
 - `ui-check`는 구글 설정이 없으면 **142개**, 있으면 **139개**를 확인합니다. 설정이 없을 때만 "구글 버튼이 보이는 모양"을 응답 바꿔치기로 확인하는 3개가 더 돕니다 (설정이 있으면 진짜 버튼을 확인).
   - 5초 지연 안내 등을 기다리느라 한 번 도는 데 몇 분 걸립니다. 백엔드 코드를 바꿨다면 먼저 `docker compose up -d --build`
+  - **`RECOMMENDER=mock` + 문학 샘플 없음** 상태에서 돌립니다 (7) 참고)
+  - 백엔드 테스트 721개: L3까지 549 + L4 172(수요 CSV 61 · 취향 모델 46 · ml_mock 49 · 문학 샘플 16)
   - 점검 목록: 디자인 v2 48개 + 로그인 L1 30개 + 구글 L2 11개 + 추가 질문·로딩 L3 53개 (자세한 내용: frontend/README.md)
 
 ## 문서
@@ -217,8 +249,9 @@ npm run ui-check  # 화면 자동 점검 (개발 서버와 백엔드가 켜져 �
 | [backend/README.md](backend/README.md) | 백엔드 실행 방법 2가지, 설정, DB 직접 보기, 폴더 구조 |
 | [frontend/README.md](frontend/README.md) | 화면 실행, mock/real 전환, 상태 화면 확인 주소, 폴더 구조 |
 | [docs/API명세.md](docs/API명세.md) | API 15개(기존 4 + 로그인 4 + 내 책장 3 + 구글 3 + 추가 질문 1)의 요청·응답 예시, 쿠키, 오류 코드, `/api/recommend`의 선택 칸 `answers`·`preferences` |
-| [docs/DB구조.md](docs/DB구조.md) | 표 8개(책·도서관 4 + 로그인 4), 표 연결, AI팀 CSV 칸과 주의사항 |
-| [docs/AI연동규약.md](docs/AI연동규약.md) | AI 추천 모델 입출력, 전달 방식 비교, 회의에서 정할 것, 추가 질문 판단기(Clarifier) 약속·취향 항목·ML팀 답변(11/25) |
+| [docs/DB구조.md](docs/DB구조.md) | 표 9개(책·도서관 4 + 로그인 4 + 수요 점수 1), 표 연결, AI팀 CSV 칸과 주의사항, 수요 예측 CSV 불러오기 |
+| [docs/AI연동규약.md](docs/AI연동규약.md) | AI 추천 모델 입출력, 전달 방식 비교, 회의에서 정할 것, 추가 질문 판단기(Clarifier) 약속·취향 항목·ML팀 답변(11/25), L4 취향 모델 약속·출력 검사·`ml_mock` |
+| [docs/AI팀_연동가이드.md](docs/AI팀_연동가이드.md) | **AI팀용 한 장 정리**: 바꿀 파일·클래스·`RECOMMENDER` 이름, 요청·응답 JSON, 백엔드 거르기 규칙, 수요 CSV·오류 메시지, 점수 식·설정·10초 제한, 확인 체크리스트 |
 | [docs/VM배포메모.md](docs/VM배포메모.md) | Azure VM(Ubuntu) 배포: Docker, Nginx, HTTPS, 방화벽, 프론트 올리기 |
 | [docs/작업일지.md](docs/작업일지.md) | 단계별로 한 일, 문제와 해결 |
 | [docs/기술스택.md](docs/기술스택.md) | 쓰는 기술: 무엇 / 왜 / 어디에 |

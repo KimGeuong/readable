@@ -236,7 +236,7 @@ class Clarifier(Protocol):
 
 ## 10. 추천 구조 · ML 규격 Mock (L4, `docs/추천구조_ML규격_작업지시.md`)
 
-> L4는 단계별로 채웁니다. 지금은 4단계(`ml_mock` 추천기)까지. 문학 샘플 책은 5단계.
+> L4 완료(11/26, 5단계까지). **AI팀이 진짜 모델을 붙일 때는 [`docs/AI팀_연동가이드.md`](AI팀_연동가이드.md) 한 파일만 보면 됩니다.** 이 장은 결정 배경과 자세한 규칙입니다.
 
 ### 10-1. 수요 예측 CSV 불러오기 (L4 2단계)
 - 받을 파일: ML팀 수요 예측 CSV (9-1). 우리 DB 표 `demand_scores`에 그대로 담음 (`docs/DB구조.md` 9장)
@@ -319,3 +319,11 @@ router (/api/recommend)
 | 진짜 취향 모델 | 새 파일 (예: `app/azure_taste_model.py`) | `TasteModel` 약속(`candidates(db, request) -> TasteResponse`)을 지키는 클래스. Endpoint 주소 · 키는 `backend/.env`에만, 10초 제한 안에서 |
 | 추천기 이름 | `app/recommender.py`의 `build_recommender` | 예: `"azure_ml"` → `MlMockRecommender(AzureTasteModel(...), 가중치)` 한 줄. 검사 · 거르기 · 수요 합치기 · 이유는 그대로 재사용 |
 | 수요 점수 | `scripts/load_demand_csv.py` | ML팀 CSV를 불러오기 (10-1) |
+
+### 10-4. 시연용 문학 샘플 (L4 5단계, `backend/scripts/seed_literature_sample.py`)
+- **따로 실행할 때만** 들어갑니다 (`seed_sample`에는 없음): `python -m scripts.seed_literature_sample` / `--remove`
+- [샘플] 문학책 15권 `9790000000201`~`215` (한국 소설 4 · 시 2 · 수필 2 · 동화 1 · 일본 소설 2 · 영미 소설 2 · 기타 외국 소설 2), 소개 글에 키워드 사전 25개가 모두 들어 있음, SAMPLE001 · 002에 나눠 소장, 인기 목록 아님
+- 가짜 수요: 이 15권 + 기존 샘플 5권 = 20줄 (`model_version="sample-fake-0.1"`, SHA-256 고정값). 이미 있는 줄(예: ML팀 CSV)은 덮어쓰지 않음
+- `--remove`: `sample-fake-0.1` 수요 줄 + 201~215번의 소장 · 책만. 내 책장에 담긴 책은 책을 남기고 소장만 지움 → 기본 추천 결과는 원래대로 (테스트로 확인)
+- ⚠️ 들어 있으면 기본 추천기(`mock`) 결과도 바뀝니다 → **시연 전 넣기 / ui-check 전 `--remove`**
+- 시연 예: "가족 이야기가 있는 따뜻한 성장 소설" → 5권, 이유 `[샘플] 취향 키워드 '…'` / 설문 한국문학 + 소설 → 여러 권 / 일본문학 → 일본 소설 2권

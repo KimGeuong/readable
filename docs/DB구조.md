@@ -174,6 +174,7 @@ ML팀이 줄 **수요 예측 CSV와 같은 칸**입니다. 추천기 `ml_mock`�
 - 표 만들기: `docker compose exec api python -m scripts.create_tables` → "새로 만든 표: demand_scores"만 나오고 기존 표 8개와 데이터는 그대로입니다.
 - 채우기: `scripts.load_demand_csv` (아래 "ML팀 수요 예측 CSV")
 - `books`에서 책을 지우면 그 책의 수요 줄도 DB가 같이 지웁니다(ON DELETE CASCADE).
+- 시연용 가짜 수요: `scripts.seed_literature_sample`이 [샘플] 문학책 15권(`9790000000201`~`215`)과 함께 20줄(`model_version="sample-fake-0.1"`)을 넣고, `--remove`로 넣은 것만 지웁니다. ⚠️ 문학 샘플이 들어 있으면 기본 추천 결과도 바뀌므로 ui-check 전에는 `--remove`
 
 ### ML팀 수요 예측 CSV 불러오기
 - 명령

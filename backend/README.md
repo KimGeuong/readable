@@ -89,6 +89,16 @@ docker compose exec api python -m scripts.load_demand_csv demand.csv            
 - 우리 DB에 없는 책은 건너뛰고 개수만 알려 줍니다. 쓸 줄이 0개면 아무것도 쓰지 않고 멈춥니다
 - CSV 규칙: [docs/DB구조.md](../docs/DB구조.md) 9장, [docs/AI연동규약.md](../docs/AI연동규약.md) 10-1
 
+### [샘플] 문학 샘플 넣기 / 지우기 (L4, `ml_mock` 시연용)
+```powershell
+docker compose exec api python -m scripts.seed_literature_sample           # 넣기: 문학책 15권(9790000000201~215) + 가짜 수요 20줄
+docker compose exec api python -m scripts.seed_literature_sample --remove  # 지우기: 넣은 것만 (sample-fake-0.1 수요 · 201~215 소장 · 책)
+```
+- **시연 전에 넣고, ui-check 전에는 `--remove`** — 들어 있으면 기본 추천기(mock) 결과도 바뀝니다
+- 여러 번 넣어도 안전 (이미 있는 줄은 건너뜀). `seed_sample`을 먼저 해야 함 ([샘플] 도서관이 필요)
+- 누군가의 내 책장에 담긴 책은 지우지 않고 소장만 지운 뒤 개수만 알려 줍니다
+- ML팀 수요 CSV를 불러오면(전체 교체) 가짜 수요 줄도 함께 사라집니다
+
 ### 표 구조가 바뀌었을 때 (예: 인덱스 추가)
 `create_all`은 이미 있는 표를 고치지 않습니다. 둘 중 하나를 실행하세요.
 ```powershell
@@ -132,6 +142,7 @@ backend/
     seed_sample.py [샘플] 데이터를 DB에 넣는 스크립트
     create_tables.py 없는 표만 만드는 스크립트 (데이터는 넣지 않음)
     load_demand_csv.py ML팀 수요 예측 CSV 검사 + demand_scores 표 전체 교체 (L4)
+    seed_literature_sample.py [샘플] 문학책 15권 + 가짜 수요 넣기 / --remove (시연용, 따로 실행할 때만, L4)
   tests/
     conftest.py    테스트 준비 (메모리 SQLite + 샘플 데이터)
     test_api.py    API 테스트
@@ -140,6 +151,7 @@ backend/
     test_demand_csv.py 수요 점수 표와 CSV 불러오기 테스트 (L4)
     test_taste_model.py 취향 모델 약속 · 가짜 취향 모델 · 출력 검사 테스트 (L4)
     test_ml_mock_recommender.py ml_mock 추천기 · context · 가중치 설정 · mock 결과 그대로 테스트 (L4)
+    test_literature_sample.py 문학 샘플 넣기 · --remove · 지운 뒤 mock 결과 원래대로 테스트 (L4)
     test_google_config.py 구글 로그인 설정(GOOGLE_… 셋 다/없음)과 oauth_accounts 표 테스트
     test_google_start.py 구글 로그인 enabled·start API 테스트 (구글에 접속하지 않음)
     test_google_callback.py 구글 로그인 callback 테스트 (토큰 교환을 가짜로 바꿔치기)
