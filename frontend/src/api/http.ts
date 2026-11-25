@@ -8,6 +8,8 @@ import type {
   BookDetail,
   BookshelfBook,
   BookshelfResponse,
+  ClarifyRequest,
+  ClarifyResponse,
   GoogleEnabledResponse,
   Library,
   LoginRequest,
@@ -19,15 +21,20 @@ import type {
 } from '../types/api.ts'
 import { ApiError } from './errors.ts'
 
-/** 요청 시간 제한: 10초 안에 응답이 없으면 포기하고 '연결 실패'로 처리 */
+/** 요청 시간 제한: 10초 안에 응답이 없으면 포기하고 '시간 초과'(timeout)로 처리 (L2까지는 '연결 실패') */
 export const REQUEST_TIMEOUT_MS = 10_000
+
+/** axios 가 시간 초과 때 붙이는 코드 (ECONNABORTED: 기본, ETIMEDOUT: transitional.clarifyTimeoutError 설정 때) */
+const TIMEOUT_CODES = new Set(['ECONNABORTED', 'ETIMEDOUT'])
 
 /** axios 에러 → 우리 ApiError 종류로 바꾸기 */
 export function toApiError(error: unknown): ApiError {
   if (axios.isAxiosError(error)) {
     const status = error.response?.status
     if (status === undefined) {
-      // 응답 자체를 못 받음: 서버 꺼짐, 시간 초과, 인터넷 끊김, CORS 거절 등
+      // L3: 시간 초과만 따로 (화면에 "시간이 너무 오래 걸렸어요")
+      if (error.code && TIMEOUT_CODES.has(error.code)) return new ApiError('timeout', null, error.message)
+      // 응답 자체를 못 받음: 서버 꺼짐, 인터넷 끊김, CORS 거절 등
       return new ApiError('network', null, error.message)
     }
     if (status === 404) return new ApiError('not_found', status, error.message)
@@ -155,6 +162,20 @@ export function createHttpApi(baseURL: string, timeout: number = REQUEST_TIMEOUT
     /** 구글 로그인 시작 주소 (axios 로 부르지 않고, 브라우저가 이 주소로 "이동"한다) */
     googleStartUrl(remember: boolean): string {
       return `${baseURL}/api/auth/google/start?remember=${remember ? '1' : '0'}`
+    },
+
+    // ---------- 추가 질문 L3 ----------
+
+    /** POST /api/preferences/clarify → 추가 질문을 할지 (로그인·쿠키 필요 없음) */
+    async clarify(req: ClarifyRequest): Promise<ClarifyResponse> {
+      const data = await call(() => client.post<ClarifyResponse>('/api/preferences/clarify', req))
+      expect(
+        typeof data?.needs_clarification === 'boolean' &&
+          typeof data.asked === 'number' &&
+          (data.question === null || (typeof data.question?.id === 'string' && Array.isArray(data.question.options))),
+        'clarify',
+      )
+      return data
     },
   }
 }

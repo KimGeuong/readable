@@ -18,8 +18,18 @@ export function toUserMessage(error: unknown, context: ErrorContext): UserMessag
   // ApiError가 아니면(예: 코드 실수) 서버 오류와 똑같이 안내
   const kind: ApiErrorKind = error instanceof ApiError ? error.kind : 'server'
 
+  // L3: 시간 초과는 "책을 찾는" 화면(추천·상세)에서만 새 문장. 내 책장은 지금처럼 연결 실패 문장
+  if (kind === 'timeout' && context !== 'bookshelf') {
+    return {
+      title: '시간이 너무 오래 걸렸어요',
+      description: '책을 찾는 데 시간이 너무 오래 걸렸어요. 다시 시도해 주세요.',
+      canRetry: true,
+    }
+  }
+
   switch (kind) {
     case 'network':
+    case 'timeout': // 내 책장 (위에서 걸러지지 않은 경우) — L2까지와 같은 문장
       return {
         title: '서버에 연결할 수 없어요',
         description: '인터넷 연결을 확인하거나, 잠시 후 다시 시도해 주세요.',

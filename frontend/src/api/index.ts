@@ -25,5 +25,7 @@ export const removeFromBookshelf = api.removeFromBookshelf
 // 구글 로그인 L2
 export const getGoogleEnabled = api.getGoogleEnabled
 export const googleStartUrl = api.googleStartUrl
+// 추가 질문 L3
+export const clarify = api.clarify
 
 export { ApiError, type ApiErrorKind } from './errors.ts'

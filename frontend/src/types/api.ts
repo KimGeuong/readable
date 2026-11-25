@@ -25,6 +25,11 @@ export interface RecommendRequest {
   lib_codes?: string[] | null
   /** 추천 받을 책 수 (선택, 기본 5, 1~50) */
   top_k?: number
+  // ---- L3에서 추가한 선택 칸 (안 보내면 지금과 완전히 같다) ----
+  /** 추가 질문의 답 (선택, 0~2개) */
+  answers?: ClarifyAnswer[]
+  /** 취향 설문에서 고른 값 (선택) */
+  preferences?: Preferences | null
 }
 
 /** schemas.RecommendedBook: 추천 결과 한 권 */
@@ -121,4 +126,53 @@ export interface BookshelfResponse {
 export interface GoogleEnabledResponse {
   /** backend/.env 에 구글 설정 3개가 모두 있으면 true */
   enabled: boolean
+}
+
+// ---------------------------------------------------------------------------
+// 추가 질문 · 취향 설문 L3 (backend/app/schemas.py 의 L3 구역과 1:1)
+// ---------------------------------------------------------------------------
+
+/** 추가 질문 id (schemas.ClarifyAnswer.question_id) */
+export type ClarifyQuestionId = 'mood' | 'theme'
+
+/** schemas.ClarifyAnswer: 추가 질문에 대한 답 하나 */
+export interface ClarifyAnswer {
+  question_id: ClarifyQuestionId
+  /** 고른 선택지 (그 질문의 선택지 안의 값만, 중복 금지) */
+  choices: string[]
+  /** 직접 입력 (앞뒤 공백을 뺀 1~100자, 없으면 null) */
+  text: string | null
+  /** "잘 모르겠어요 / 상관없어요" → true (choices 비고 text null) */
+  skipped: boolean
+}
+
+/** 설문 묶음 이름 (schemas.Preferences 의 칸 이름) */
+export type PreferenceKey = 'regions' | 'forms' | 'story_types' | 'moods' | 'topics'
+
+/** schemas.Preferences: 취향 설문에서 고른 값 (보낼 거면 전체에서 1개 이상) */
+export type Preferences = Record<PreferenceKey, string[]>
+
+/** schemas.ClarifyRequest: POST /api/preferences/clarify 요청 본문 */
+export interface ClarifyRequest {
+  query: string
+  answers: ClarifyAnswer[]
+}
+
+/** schemas.ClarifyQuestion: 다음에 물을 질문 */
+export interface ClarifyQuestion {
+  id: ClarifyQuestionId
+  text: string
+  options: string[]
+  multiple: boolean
+}
+
+/** schemas.ClarifyResponse: POST /api/preferences/clarify 응답 */
+export interface ClarifyResponse {
+  needs_clarification: boolean
+  /** 지금까지 받은 답 수 */
+  asked: number
+  /** 최대 질문 수 (2) */
+  max_questions: number
+  /** 다음 질문 (needs_clarification=false 면 null) */
+  question: ClarifyQuestion | null
 }

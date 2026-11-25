@@ -1,9 +1,9 @@
-// API 호출에서 생기는 에러를 종류(kind)로 나눈다. (기존 4종 + 로그인 L1에서 3종 추가)
+// API 호출에서 생기는 에러를 종류(kind)로 나눈다. (기존 4종 + 로그인 L1에서 3종 + L3에서 timeout 추가)
 // 화면은 이 '종류'만 보고 사용자용 안내 문장을 고른다 (utils/errorMessage.ts).
 // 서버가 보낸 자세한 오류 내용은 화면에 보여주지 않는다.
 
 export type ApiErrorKind =
-  /** 서버에 닿지 못함 (서버가 꺼짐, 인터넷 끊김, 시간 초과) */
+  /** 서버에 닿지 못함 (서버가 꺼짐, 인터넷 끊김). 시간 초과는 L3부터 아래 timeout 으로 따로 */
   | 'network'
   /** 서버 내부 오류 (500번대) 또는 예상하지 못한 응답 */
   | 'server'
@@ -18,6 +18,9 @@ export type ApiErrorKind =
   | 'conflict'
   /** 429: 시도가 너무 많음 (로그인 5번 실패 → 10분 잠금) */
   | 'too_many'
+  // ---- L3에서 추가 ----
+  /** 시간 초과: 10초 안에 응답이 없음 (axios ECONNABORTED / ETIMEDOUT) */
+  | 'timeout'
 
 export class ApiError extends Error {
   readonly kind: ApiErrorKind

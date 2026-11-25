@@ -21,6 +21,7 @@ export function loginErrorMessage(error: unknown): string {
     case 'validation':
       return '아이디와 비밀번호를 확인해 주세요'
     case 'network':
+    case 'timeout': // L3: 시간 초과가 따로 나뉘어도 로그인 문장은 L2까지와 같게
       return NETWORK
     default:
       return SERVER
@@ -40,6 +41,7 @@ export function signupErrorMessage(error: unknown): SignupFailure {
     case 'validation':
       return { field: null, text: '입력한 내용을 확인해 주세요' }
     case 'network':
+    case 'timeout': // L3: 회원가입 문장도 L2까지와 같게
       return { field: null, text: NETWORK }
     default:
       return { field: null, text: SERVER }

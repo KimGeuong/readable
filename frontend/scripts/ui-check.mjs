@@ -3,6 +3,7 @@
 // 하는 일: 화면 없는(headless) 브라우저를 띄워, 사람 대신 클릭·입력하며
 //          "바뀌면 안 되는 동작"(docs/디자인v2_작업지시.md 2장·5장) 48개를 확인하고 화면 사진을 남긴다.
 //          + 로그인 L1(11단계)에서 로그인·회원가입·♡·내 책장 점검을 새로 추가 (기존 48개는 그대로)
+//          + 구글 로그인 L2, 추가 질문·로딩 L3 점검을 새로 추가 (L3 기존 점검 변경은 "L3 1단계 허락(11/25)" 주석이 붙은 줄만)
 // 새 패키지 없이 Node 기본 기능(fetch, WebSocket, child_process)만 쓴다. (Node 22 이상)
 // 브라우저 조종: CDP(Chrome DevTools Protocol, 크롬 개발자 도구가 브라우저와 대화하는 방법)
 //
@@ -339,6 +340,25 @@ try {
   const serverErr = await waitFor(`document.querySelector('.status-error .status-title')?.textContent === '일시적인 오류가 생겼어요'`)
   ok('?mock_fail=server → "일시적인 오류가 생겼어요" + 다시 시도', serverErr && (await ev(hasRetry)))
   ok('오류 화면에 서버 내부 내용 없음 (Error, Traceback, 500, stack)', await ev(`!/Error|Traceback|500|stack/i.test(document.querySelector('.status-error').textContent)`))
+
+  // ----- L3 3단계에서 새로 추가 (위의 기존 점검은 그대로): 시간 초과 (?mock_fail=timeout, 추천 요청만) -----
+  const TIMEOUT_TITLE = '시간이 너무 오래 걸렸어요'
+  const isTimeoutShown = `document.querySelector('.status-error .status-title')?.textContent === ${JSON.stringify(TIMEOUT_TITLE)}`
+  await go(MOCK + '?mock_fail=timeout')
+  await search('모험')
+  ok(
+    '[L3] ?mock_fail=timeout → "시간이 너무 오래 걸렸어요" + 설명 + 다시 시도 (role=alert)',
+    (await waitFor(isTimeoutShown)) &&
+      (await ev(`document.querySelector('.status-error .status-desc')?.textContent === '책을 찾는 데 시간이 너무 오래 걸렸어요. 다시 시도해 주세요.' && document.querySelector('.status-error').getAttribute('role') === 'alert' && ${hasRetry}`)),
+  )
+  ok('[L3] 시간 초과 화면에 내부 내용 없음 (Error, timeout, ECONNABORTED, 10000)', await ev(`!/Error|timeout|ECONNABORTED|10000/i.test(document.querySelector('.status-error').textContent)`))
+  await clickText('.status-error button', '다시 시도')
+  const retriedLoading = await waitFor(`!!document.querySelector('.status-loading')`, 3000)
+  ok(
+    '[L3] 시간 초과에서 다시 시도 → 다시 요청(로딩) 후 같은 안내, 검색 문장 "모험" 그대로',
+    retriedLoading && (await waitFor(isTimeoutShown)) && (await texts('.results-query strong'))[0] === '모험',
+  )
+  await shot('14_error_timeout_1280')
 
   // ===== 추천 이유가 빈 글자 / 공백뿐일 때 (real, 응답만 바꿔치기 — 백엔드는 그대로) =====
   // 브라우저가 받은 /api/recommend 응답에서 1번 책 reason 을 "", 2번 책을 "   " 로 바꿔 화면에 넘긴다

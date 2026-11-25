@@ -101,7 +101,8 @@ function saveErrorText(error: unknown, adding: boolean): string {
   const kind = error instanceof ApiError ? error.kind : 'server'
   if (kind === 'conflict') return '내 책장은 최대 200권까지 담을 수 있어요. 다른 책을 빼고 다시 담아 주세요.'
   if (kind === 'not_found') return '책 정보를 찾을 수 없어서 담지 못했어요.'
-  if (kind === 'network') return '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'
+  // L3: 시간 초과(timeout)가 따로 나뉘어도 담기·빼기 문장은 L2까지와 같게
+  if (kind === 'network' || kind === 'timeout') return '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'
   return adding ? '내 책장에 담지 못했어요. 잠시 후 다시 시도해 주세요.' : '내 책장에서 빼지 못했어요. 잠시 후 다시 시도해 주세요.'
 }
 

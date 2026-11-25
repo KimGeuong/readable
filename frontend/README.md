@@ -39,7 +39,7 @@ VITE_API_BASE_URL=/   # .env 기본값. 화면(5173)과 같은 주소의 /api/..
 - 가짜(mock) 모드와 `VITE_API_BASE_URL`이 `/`가 아닐 때는 보이지 않습니다. 구글에서 돌아오는 주소가 `localhost:5173`이라, 화면과 API가 같은 주소여야 하기 때문입니다.
 - 구글에서 돌아오면 주소가 `/?google=ok` 또는 `/?google=failed`가 되고, 화면이 읽은 뒤 바로 지웁니다.
 - 로그인 전에 ♡를 누른 뒤 구글로 로그인하면, 그 책을 담고 내 책장으로 갑니다 (sessionStorage에 화면 이름·책 번호·시각만 10분 동안).
-- 요청 시간 제한은 10초입니다(`api/http.ts`). 넘으면 "서버에 연결할 수 없어요" 화면이 나옵니다.
+- 요청 시간 제한은 10초입니다(`api/http.ts`). L3부터 넘으면 추천·상세 화면에 "시간이 너무 오래 걸렸어요"(다시 시도 있음)가 나옵니다. 로그인·회원가입·내 책장 문장은 지금처럼 "서버에 연결할 수 없어요"입니다.
 
 ## 상태 화면 확인용 (가짜 API 전용, 개발 서버에서만)
 `VITE_API_MODE=mock`일 때만 동작합니다. 주소 뒤에 붙이면 켜지고, 지우면 꺼집니다. 배포용 빌드에서는 동작하지 않습니다.
@@ -51,9 +51,12 @@ VITE_API_BASE_URL=/   # .env 기본값. 화면(5173)과 같은 주소의 /api/..
 | `http://localhost:5173/?mock_fail=server` | 요청 실패: 서버 오류 500 (추천·상세 + 로그인·책장 요청 모두) |
 | `http://localhost:5173/?mock_fail=validation` | 요청 실패: 입력 형식 오류 422 (추천만) |
 | `http://localhost:5173/?mock_fail=not_found` | 요청 실패: 책 없음 404 (상세만) |
+| `http://localhost:5173/?mock_fail=timeout` | 요청 실패: 시간 초과 (추천만, 10초를 기다리지 않고 바로. L3) |
 | 장르 "종교"로 검색 | 결과 없음 |
 
 같이 쓰기: `?mock_delay=3000&mock_fail=network`
+- L3 추가 질문 판단(clarify) 요청: `mock_delay`는 적용, `mock_fail`은 `network`·`server`일 때만 실패 (`validation`·`timeout`은 추천에만)
+- 가짜 모드의 추가 질문 판단·언어권/형식 거르기는 백엔드와 같은 규칙입니다 (`utils/preferenceRules.ts`)
 
 ## 검사와 빌드
 ```powershell
@@ -64,7 +67,7 @@ npm run preview   # dist/ 결과를 http://localhost:4173 에서 미리보기
 - 배포할 때도 `.env`의 `VITE_API_BASE_URL=/` 그대로 `npm run build` (Nginx가 같은 주소로 묶어 줌)
 
 ## 화면 자동 점검 (`npm run ui-check`)
-화면 없는 브라우저(Edge 또는 Chrome)를 띄워 사람 대신 클릭·입력하면서, 디자인 v2의 "바뀌면 안 되는 동작" 48개와 로그인 L1 흐름 30개(로그인·회원가입·잠금 안내·♡ 이어서 담기·내 책장 빼기·375px), 구글 로그인 L2 11개(버튼은 사용 여부와 같은지, 돌아온 뒤 성공·실패 처리, 저장하는 값)를 확인합니다. 구글 점검은 진짜 구글로 가지 않습니다. (추천 이유가 빈 글자·공백뿐일 때 화면도 포함) 로그인 점검은 가짜(mock) 서버에서 하므로 실제 DB에 계정이 쌓이지 않습니다. 새 패키지는 필요 없습니다(Node 22 이상).
+화면 없는 브라우저(Edge 또는 Chrome)를 띄워 사람 대신 클릭·입력하면서, 디자인 v2의 "바뀌면 안 되는 동작" 48개와 로그인 L1 흐름 30개(로그인·회원가입·잠금 안내·♡ 이어서 담기·내 책장 빼기·375px), 구글 로그인 L2 11개(버튼은 사용 여부와 같은지, 돌아온 뒤 성공·실패 처리, 저장하는 값), 추가 질문·로딩 L3 점검(3단계: 시간 초과 3개, 이후 단계마다 추가)을 확인합니다. 구글 점검은 진짜 구글로 가지 않습니다. (추천 이유가 빈 글자·공백뿐일 때 화면도 포함) 로그인 점검은 가짜(mock) 서버에서 하므로 실제 DB에 계정이 쌓이지 않습니다. 새 패키지는 필요 없습니다(Node 22 이상).
 
 **준비할 것**
 1. 백엔드가 켜져 있고 [샘플] 데이터가 들어 있어야 합니다. `backend` 폴더에서 `docker compose up -d` (처음이면 `docker compose exec api python -m scripts.seed_sample`)
@@ -77,7 +80,7 @@ npm run ui-check
 ```
 
 **결과 보는 법**
-- 화면에 항목마다 `PASS` / `FAIL`이 나오고, 마지막 줄에 `합계: 89개 중 89개 통과, 0개 실패`처럼 나옵니다. 하나라도 실패하면 종료 코드가 1입니다.
+- 화면에 항목마다 `PASS` / `FAIL`이 나오고, 마지막 줄에 `합계: 92개 중 92개 통과, 0개 실패`처럼 나옵니다(L3 3단계 기준. 백엔드에 구글 설정이 있으면 바꿔치기 점검 3개를 건너뛰어 89개). 하나라도 실패하면 종료 코드가 1입니다.
 - `frontend/ui-check-output/` 폴더
   - `results.json`: 항목별 결과
   - `01_search_1280.png` ~ `13_empty_reason_results_1280.png`: 화면 사진 (넓은 화면 1280px, 휴대폰 375px)
@@ -115,8 +118,10 @@ frontend/
       http.ts             실제 API (axios, 시간 제한 10초, 에러 → ApiError)
       mock.ts             [샘플] 가짜 데이터 + 가짜 API (가짜 로그인·책장 포함, 샘플 계정 sample01)
       mockOptions.ts      가짜 지연·실패 설정 (?mock_delay, ?mock_fail)
-      errors.ts           ApiError (network / server / validation / not_found + unauthorized / conflict / too_many)
+      errors.ts           ApiError (network / server / validation / not_found + unauthorized / conflict / too_many + timeout)
     utils/errorMessage.ts  에러 종류 → 사용자용 안내 문장
+    constants/preferences.ts  취향 항목 5묶음 + 추가 질문 2개 (백엔드 preferences.py 와 같음, L3)
+    utils/preferenceRules.ts  답·설문 검사, 추가 질문 판단(Mock), 합친 문장, 언어권·형식 kdc (백엔드와 같은 규칙, L3)
     types/api.ts    백엔드 schemas.py 와 같은 TypeScript 타입
     constants/genres.ts  장르 선택지 (백엔드 KDC 대분류와 같음)
     utils/url.ts    링크 안전 검사 (https만)

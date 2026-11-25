@@ -32,7 +32,8 @@ export function isValidPassword(password: string): boolean {
 // 닉네임에 쓸 수 없는 문자 (백엔드 NICKNAME_FORBIDDEN_CATEGORIES 와 같음)
 //   \p{Cc} 제어 문자(줄바꿈·탭) / \p{Cf} 보이지 않는 서식 문자(폭 없는 공백, 글자 방향 뒤집기)
 //   \p{Zl} \p{Zp} 줄 나눔·문단 나눔 문자
-const NICKNAME_FORBIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
+//   L3: 추가 질문의 직접 입력도 같은 규칙을 쓴다 (utils/preferenceRules.ts) → 내보내기만 추가
+export const NICKNAME_FORBIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
 
 /** 닉네임: 앞뒤 공백을 지운 뒤 2~20자, 쓸 수 없는 문자 없음 */
 export function isValidNickname(nickname: string): boolean {

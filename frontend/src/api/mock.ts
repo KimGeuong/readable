@@ -8,10 +8,15 @@
 // ※ 상태 화면 확인용으로 일부러 느리게/실패하게 만들 수 있습니다 → mockOptions.ts 참고 (?mock_delay, ?mock_fail)
 //
 // ※ 로그인 L1: 가짜 회원가입·로그인·내 책장도 이 파일 아래쪽에 있습니다 (샘플 계정 sample01).
+//
+// ※ L3: 추가 질문 판단(clarify)과 추천의 answers·preferences 도 백엔드와 같은 규칙으로 흉내 냅니다
+//   (규칙은 utils/preferenceRules.ts 한 곳: 422 검사, Mock 판단, 합친 문장, 언어권·형식 kdc)
 import type {
   BookDetail,
   BookshelfBook,
   BookshelfResponse,
+  ClarifyRequest,
+  ClarifyResponse,
   Holding,
   Library,
   LoginRequest,
@@ -28,6 +33,15 @@ import {
   isValidNickname,
   isValidPassword,
 } from '../utils/authRules.ts'
+import {
+  buildRecommenderQuery,
+  CANDIDATE_LIMIT,
+  isValidAnswers,
+  isValidPreferences,
+  matchesLiterature,
+  nextQuestion,
+} from '../utils/preferenceRules.ts'
+import { MAX_QUESTIONS } from '../constants/preferences.ts'
 import { ApiError } from './errors.ts'
 import { currentMockOptions, failureFor, type MockOperation } from './mockOptions.ts'
 
@@ -37,7 +51,7 @@ async function simulate(operation: MockOperation): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, delayMs))
   const kind = failureFor(operation, fail)
   if (kind) {
-    const status = { network: null, server: 500, validation: 422, not_found: 404 }[kind]
+    const status = { network: null, server: 500, validation: 422, not_found: 404, timeout: null }[kind]
     throw new ApiError(kind, status, `[mock] ${operation} 일부러 실패: ${kind}`)
   }
 }
@@ -117,7 +131,18 @@ export async function recommend(req: RecommendRequest): Promise<RecommendRespons
   await simulate('recommend')
   // 백엔드와 같은 입력 검사: 문장이 비어 있으면 422
   if (!req.query.trim()) throw new ApiError('validation', 422, '[mock] query 가 비어 있음')
+  // L3: 선택 칸 검사 (백엔드와 같은 422 규칙). 안 보내면 [] · null 과 같음
+  const answers = req.answers ?? []
+  if (!isValidAnswers(answers)) throw new ApiError('validation', 422, '[mock] answers 규칙 위반')
+  if (req.preferences != null && !isValidPreferences(req.preferences)) {
+    throw new ApiError('validation', 422, '[mock] preferences 규칙 위반')
+  }
   const topK = req.top_k ?? 5
+  const regions = req.preferences?.regions ?? []
+  const forms = req.preferences?.forms ?? []
+  const filterLiterature = regions.length > 0 || forms.length > 0
+  // 추천기에 넘기는 문장 = 원문 + 답 (답이 없으면 원문 그대로 → 점수가 전과 같음)
+  const scoreQuery = buildRecommenderQuery(req.query, answers)
 
   const books = BOOKS.filter((b) => holdingsOf(b.isbn13, req.lib_codes).length > 0) // 소장 중
     .filter((b) => !POPULAR_ISBNS.has(b.isbn13)) // 인기 목록 제외
@@ -125,14 +150,38 @@ export async function recommend(req: RecommendRequest): Promise<RecommendRespons
     .map((b) => ({
       isbn13: b.isbn13,
       title: b.title,
-      score: fakeScore(req.query, b.isbn13),
+      score: fakeScore(scoreQuery, b.isbn13),
+      // 기본 이유는 원문으로 (백엔드와 같음)
       reason: `[샘플] '${req.query}' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)`,
       holdings: holdingsOf(b.isbn13, req.lib_codes),
+      kdc: b.kdc,
     }))
     .sort((a, b) => b.score - a.score || a.isbn13.localeCompare(b.isbn13))
+    // L3: 언어권·형식을 골랐으면 후보 50권 → kdc 임시 규칙으로 거르기 → top_k (백엔드 router 와 같은 순서)
+    .slice(0, filterLiterature ? CANDIDATE_LIMIT : topK)
+    .filter((b) => !filterLiterature || matchesLiterature(b.kdc, regions, forms))
     .slice(0, topK)
+    .map(({ kdc: _kdc, ...book }) => book) // 응답에는 kdc 를 넣지 않음
 
   return { books }
+}
+
+/** POST /api/preferences/clarify 흉내 (backend clarifier.py 와 같은 규칙, utils/preferenceRules.ts) */
+export async function clarify(req: ClarifyRequest): Promise<ClarifyResponse> {
+  await simulate('clarify')
+  if (!req.query.trim() || [...req.query.trim()].length > 500) {
+    throw new ApiError('validation', 422, '[mock] query 규칙 위반')
+  }
+  if (!isValidAnswers(req.answers)) throw new ApiError('validation', 422, '[mock] answers 규칙 위반')
+  const question = nextQuestion(req.query.trim(), req.answers)
+  return {
+    needs_clarification: question !== null,
+    asked: req.answers.length,
+    max_questions: MAX_QUESTIONS,
+    question: question
+      ? { id: question.id, text: question.text, options: [...question.options], multiple: true }
+      : null,
+  }
 }
 
 /** GET /api/books/{isbn13} 흉내. 없으면 ApiError('not_found') (백엔드 404) */

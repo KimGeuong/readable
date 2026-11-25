@@ -6,7 +6,10 @@
 //   http://localhost:5173/?mock_fail=server       → 서버 오류(500) 흉내 (추천·상세 모두)
 //   http://localhost:5173/?mock_fail=validation   → 입력 형식 오류(422) 흉내 (추천만)
 //   http://localhost:5173/?mock_fail=not_found    → 책 없음(404) 흉내 (상세만)
+//   http://localhost:5173/?mock_fail=timeout      → 시간 초과 흉내 (추천만, 10초를 기다리지 않고 바로. L3)
 //   같이 쓰기: ?mock_delay=3000&mock_fail=network
+//   L3: 추가 질문 판단(clarify)은 network·server 에서만 실패하고, validation·timeout 은 추천에만 (결정기록 11/25 L3 Q1)
+//       mock_delay 는 clarify 를 포함한 모든 요청에 (Q2)
 //
 // ⚠️ 개발 서버(npm run dev)에서만 동작한다. 빌드한 배포 파일(npm run build)에서는 항상 꺼져 있다.
 
@@ -27,16 +30,18 @@ export type MockOperation =
   | 'getBookshelf'
   | 'addToBookshelf'
   | 'removeFromBookshelf'
+  // L3에서 추가: 추가 질문 판단
+  | 'clarify'
 
-/** ?mock_fail 로 고를 수 있는 실패 종류 (기존 4종 그대로. 로그인 L1의 3종은 넣지 않음) */
-export type MockFailKind = Extract<ApiErrorKind, 'network' | 'server' | 'validation' | 'not_found'>
+/** ?mock_fail 로 고를 수 있는 실패 종류 (기존 4종 + L3 timeout. 로그인 L1의 3종은 넣지 않음) */
+export type MockFailKind = Extract<ApiErrorKind, 'network' | 'server' | 'validation' | 'not_found' | 'timeout'>
 
 export interface MockOptions {
   delayMs: number
   fail: MockFailKind | null
 }
 
-const FAIL_KINDS: MockFailKind[] = ['network', 'server', 'validation', 'not_found']
+const FAIL_KINDS: MockFailKind[] = ['network', 'server', 'validation', 'not_found', 'timeout']
 
 /** 주소의 ?뒤 부분(예: '?mock_fail=network')을 읽어 설정으로 바꾼다 */
 export function parseMockOptions(search: string): MockOptions {
@@ -59,7 +64,8 @@ export function failureFor(operation: MockOperation, fail: MockFailKind | null):
     case 'server':
       return fail // 모든 요청 실패
     case 'validation':
-      return operation === 'recommend' ? fail : null // 422는 추천 요청에서만
+    case 'timeout': // L3: 시간 초과도 추천 요청에서만 (질문 단계는 지나가야 "다시 시도해도 답 유지"를 확인할 수 있음)
+      return operation === 'recommend' ? fail : null // 422·시간 초과는 추천 요청에서만
     case 'not_found':
       return operation === 'getBook' ? fail : null // 404는 책 상세에서만
     default:
