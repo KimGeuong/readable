@@ -12,11 +12,16 @@
 //     로그인 전: "내 책장에 담으려면 로그인이 필요해요" → 로그인·가입에 성공하면 그 책을 이어서 담고 원래 화면으로
 //
 //   구글 로그인 L2: 로그인·회원가입 화면의 "구글로 계속하기" (서버 설정이 있을 때만)
-//     떠나기 직전: sessionStorage 에 {돌아갈 화면 이름, 담으려던 책 번호}만 저장 (utils/googleReturn.ts)
+//     떠나기 직전: sessionStorage 에 {돌아갈 화면 이름, 담으려던 책 번호, (L3) 결과 화면이면 검색 내용} 저장 (utils/googleReturn.ts)
 //     돌아온 뒤 (/?google=ok|failed): 주소의 google= 은 바로 지우고
-//       ok     → 로그인 상태 반영 + "구글로 로그인했어요". 담으려던 책이 있으면 담고 내 책장으로
-//                (돌아갈 화면은 검색·내 책장이면 그대로, 결과·상세였으면 검색. 결정기록 11/25 Q3)
+//       ok     → 로그인 상태 반영 + "구글로 로그인했어요".
+//                L3 (7단계, 작업지시서 3-7): 결과·상세에서 갔으면 결과 화면으로 가서 다시 추천 요청 + 담으려던 책이 있으면 담고 안내
+//                그 밖(검색·내 책장, 내 책장에서 연 상세)은 L2 그대로: 담으려던 책이 있으면 담고 내 책장으로
 //       failed → 로그인 화면 + "구글 로그인에 실패했어요. 다시 시도해 주세요." (저장한 값은 지움)
+//                로그인에 성공하면 돌아갈 곳은 위와 같은 규칙 (결과 화면이면 다시 요청, 책은 담지 않음)
+//     저장 값이 규칙에 안 맞으면 통째로 버림 → 검색 화면
+//
+//   내 정보 L3 (7단계): 머리말 "○○님" → 내 정보(myinfo). 로그인 안 했으면 로그인 → 성공하면 내 정보
 //
 //   추가 질문 L3 (5단계): 검색 → 추가 질문(clarify) → 결과
 //     검색 화면의 "책 추천받기" → 추가 질문 화면(서버가 질문할지 판단) → 질문이 없거나 끝나면 결과 화면
@@ -46,6 +51,7 @@ import { BookDetailPage } from './pages/BookDetailPage.tsx'
 import { BookshelfPage } from './pages/BookshelfPage.tsx'
 import { ClarifyPage } from './pages/ClarifyPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
+import { MyInfoPage } from './pages/MyInfoPage.tsx'
 import { ResultsPage } from './pages/ResultsPage.tsx'
 import { SearchPage } from './pages/SearchPage.tsx'
 import { SignupPage } from './pages/SignupPage.tsx'
@@ -58,6 +64,8 @@ import {
   readGoogleReturn,
   removeGoogleResultFromUrl,
   saveGoogleReturn,
+  toGoogleReturnRequest,
+  toRecommendRequest,
   type GoogleResult,
   type GoogleReturn,
 } from './utils/googleReturn.ts'
@@ -74,6 +82,8 @@ type MainScreen =
   // request: 결과 화면에서 왔으면 그 검색, 내 책장에서 왔으면 null (돌아갈 곳이 내 책장)
   | { name: 'detail'; request: RecommendRequest | null; isbn13: string; reason: string }
   | { name: 'bookshelf' }
+  // L3: 내 정보
+  | { name: 'myinfo' }
 
 /** 로그인·회원가입 화면: back = 성공하면 돌아갈 화면, pendingSave = 성공하면 이어서 담을 책 */
 type AuthScreen = { name: 'login' | 'signup'; back: MainScreen; pendingSave: string | null }
@@ -99,8 +109,13 @@ const isUnauthorized = (error: unknown) => error instanceof ApiError && error.ki
 // ---------- 구글 로그인 L2 ----------
 const GOOGLE_FAILED_NOTICE: Notice = { text: '구글 로그인에 실패했어요. 다시 시도해 주세요.', tone: 'error' }
 
-/** 구글에서 돌아왔을 때 갈 화면: 검색·내 책장은 그대로, 결과·상세는 다시 만들 수 없어서 검색 */
+/**
+ * 구글에서 돌아왔을 때 갈 화면
+ *   L3 (7단계): 결과·상세에서 갔으면(검색 내용이 있음) 결과 화면 → 다시 추천 요청 (상세였어도 결과로: 상세의 추천 이유를 다시 만들 수 없어서)
+ *   내 책장은 그대로, 그 밖은 검색 (L2 결정기록 11/25 Q3)
+ */
 function returnScreenOf(saved: GoogleReturn | null): MainScreen {
+  if (saved?.request) return { name: 'results', request: toRecommendRequest(saved.request) }
   return saved?.screen === 'bookshelf' ? { name: 'bookshelf' } : { name: 'search' }
 }
 
@@ -129,7 +144,11 @@ function App() {
       : { name: 'search' },
   )
   // 마지막 검색 내용 (다시 검색할 때 입력칸에 채워 두기)
-  const [lastRequest, setLastRequest] = useState<RecommendRequest | null>(null)
+  //   L3: 구글에서 돌아와 결과 화면을 다시 만들면, 그 검색 문장도 채워 둔다 (설문 결과는 제외)
+  const [lastRequest, setLastRequest] = useState<RecommendRequest | null>(() => {
+    const saved = googleArrival.saved?.request
+    return saved && !saved.preferences ? toRecommendRequest(saved) : null
+  })
   // 새 검색마다 1씩 증가 → 결과 화면을 새로 만들어(key) 이전 결과가 잠깐이라도 보이지 않게
   const [searchId, setSearchId] = useState(0)
   // L3: 취향 설문에서 고른 것 (앱이 켜져 있는 동안만)
@@ -306,8 +325,17 @@ function App() {
       return
     }
     setUser(me)
-    if (saved?.isbn13) {
-      // 이어서 담기: 담은 뒤 내 책장으로 (결과 화면은 검색을 다시 해야 만들 수 있어서 다시 만들지 않음)
+    if (saved?.request) {
+      // L3 (작업지시서 3-7): 결과·상세에서 갔으면 결과 화면으로 가서 다시 추천 요청 (아이디 로그인과 같은 흐름)
+      goResults(toRecommendRequest(saved.request))
+      if (saved.isbn13) {
+        if (await save(saved.isbn13)) setNotice({ text: '구글로 로그인했어요. 그 책을 내 책장에 담았어요.', tone: 'info' })
+        // 담기에 실패하면 save 가 실패 알림을 이미 보여 줌
+      } else {
+        setNotice({ text: '구글로 로그인했어요.', tone: 'info' })
+      }
+    } else if (saved?.isbn13) {
+      // 이어서 담기: 담은 뒤 내 책장으로 (L2 그대로: 검색·내 책장, 내 책장에서 연 상세에서 간 경우)
       if (await save(saved.isbn13)) {
         go({ name: 'bookshelf' })
         setNotice({ text: '구글로 로그인했어요. 그 책을 내 책장에 담았어요.', tone: 'info' })
@@ -320,14 +348,22 @@ function App() {
     refreshShelf()
   }
 
-  /** "구글로 계속하기"를 눌러 페이지를 떠나기 직전: 돌아갈 화면 이름과 담으려던 책 번호만 저장 */
+  /** "구글로 계속하기"를 눌러 페이지를 떠나기 직전: 돌아갈 화면 이름 · 담으려던 책 번호 · (결과 화면이면) 검색 내용 저장 */
   function handleGoogleStart() {
-    const name = mainOf(screen).name
-    saveGoogleReturn({
-      // L3: 추가 질문·설문 화면은 돌아와서 그대로 만들 수 없으므로 검색 화면으로 (7단계에서 결과 복귀를 다룸)
-      screen: name === 'clarify' || name === 'survey' ? 'search' : name,
-      isbn13: isAuthScreen(screen) ? screen.pendingSave : null,
-    })
+    const main = mainOf(screen)
+    const isbn13 = isAuthScreen(screen) ? screen.pendingSave : null
+    // 결과 화면이면 그 검색, 결과에서 연 상세면 그 검색 (내 책장에서 연 상세는 null)
+    const resultsRequest = main.name === 'results' || main.name === 'detail' ? main.request : null
+    if (resultsRequest) {
+      // L3: 결과·상세(결과에서 연 것) → 돌아와서 결과 화면을 다시 만들 검색 내용도 저장
+      saveGoogleReturn({ screen: 'results', isbn13, request: toGoogleReturnRequest(resultsRequest) })
+    } else if (main.name === 'detail' || main.name === 'bookshelf') {
+      // 내 책장에서 연 상세는 내 책장으로 (결정기록 11/25 L3 Q7)
+      saveGoogleReturn({ screen: 'bookshelf', isbn13, request: null })
+    } else {
+      // 검색 · 추가 질문 · 설문 · 내 정보 → 검색 화면 (추가 질문·설문은 돌아와서 그대로 만들 수 없음)
+      saveGoogleReturn({ screen: 'search', isbn13, request: null })
+    }
   }
 
   async function handleLogout() {
@@ -357,6 +393,8 @@ function App() {
   }
 
   const goSurvey = () => go({ name: 'survey' })
+  /** L3: 머리말 "○○님" → 내 정보 */
+  const goMyInfo = () => go({ name: 'myinfo' })
 
   /** L3: 검색 화면에서 "책 추천받기" → 추가 질문 화면 (질문이 없으면 그 화면이 바로 결과로 보냄) */
   function startSearch(request: RecommendRequest) {
@@ -382,6 +420,7 @@ function App() {
   const place: HeaderPlace =
     screen.name === 'search' ||
     screen.name === 'survey' ||
+    screen.name === 'myinfo' ||
     screen.name === 'bookshelf' ||
     screen.name === 'login' ||
     screen.name === 'signup'
@@ -403,6 +442,7 @@ function App() {
         current={place}
         onGoSearch={goSearch}
         onGoSurvey={goSurvey}
+        onGoMyInfo={goMyInfo}
         onGoBookshelf={goBookshelf}
         onGoLogin={goLogin}
         onGoSignup={goSignup}
@@ -492,6 +532,10 @@ function App() {
             googleEnabled={googleEnabled}
             onGoogleStart={handleGoogleStart}
           />
+        )}
+
+        {screen.name === 'myinfo' && (
+          <MyInfoPage user={user} onLogout={handleLogout} onLogin={goLogin} onSignup={goSignup} />
         )}
 
         {screen.name === 'bookshelf' && (

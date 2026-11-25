@@ -1129,6 +1129,50 @@ button.secondary:hover {
   }
 }
 
+/* ---------- L3 7단계: 머리말 "○○님" 버튼 + 내 정보 화면 ---------- */
+/* "○○님"은 글자에서 버튼으로 바뀜: 다른 메뉴 버튼과 같은 모양, 닉네임이 길면 … (위의 .site-user 폭 규칙은 그대로) */
+.site-nav-button.site-user {
+  align-items: center;
+  color: #3e6755;
+}
+
+.myinfo {
+  max-width: 440px;
+}
+
+.myinfo-logged-out {
+  margin: 8px auto 0;
+}
+
+.myinfo-list {
+  margin: 0 0 18px;
+}
+
+.myinfo-list > div {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.myinfo-list dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.myinfo-list dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+button.secondary.myinfo-logout {
+  margin-top: 18px;
+}
+
 /* 움직임 줄이기: 로딩바는 멈추고 가운데에 고정된 막대로 보여 준다 */
 @media (prefers-reduced-motion: reduce) {
   .loading-bar-fill {

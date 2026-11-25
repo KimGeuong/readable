@@ -864,8 +864,30 @@ try {
   await setInput('#login-id', 'sample01')
   await setInput('#login-password', 'sample1234')
   await ev(`document.querySelector('.auth-submit').click(), true`)
-  ok('[로그인] 성공 → 들어오기 전 화면(검색) + 헤더 "♡ 내 책장 (0권) · 로그아웃"', await waitFor(`!!document.querySelector('#query') && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (0권)', '로그아웃'])}`), JSON.stringify(await texts('.site-header button'))) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
+  ok('[로그인] 성공 → 들어오기 전 화면(검색) + 헤더 "♡ 내 책장 (0권) · 로그아웃"', await waitFor(`!!document.querySelector('#query') && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (0권)', '[샘플] 독자님', '로그아웃'])}`), JSON.stringify(await texts('.site-header button'))) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
   ok('[로그인] 헤더에 "○○님"', (await texts('.site-user'))[0] === '[샘플] 독자님')
+  // ----- L3 7단계에서 새로 추가 (위의 기존 점검은 그대로): "○○님" 버튼 → 내 정보 -----
+  await clickText('.site-header button', '[샘플] 독자님')
+  ok(
+    '[L3] 헤더 "○○님"은 버튼 → 내 정보: 닉네임 · "아이디 로그인 · 아이디 sample01" · 계정 안내, "○○님"에 aria-current',
+    (await waitFor(`document.querySelector('.myinfo h1')?.textContent === '내 정보'`)) &&
+      (await ev(`document.querySelector('.myinfo-nickname')?.textContent === '[샘플] 독자' && document.querySelector('.myinfo-method')?.textContent === '아이디 로그인 · 아이디 sample01'
+        && document.querySelector('.myinfo-notice')?.textContent === '아이디 계정과 구글 계정은 서로 다른 계정이에요. 내 책장도 따로예요.'
+        && document.querySelector('button.site-user')?.getAttribute('aria-current') === 'page' && !/password|비밀번호|session/i.test(document.querySelector('.myinfo').textContent)`)),
+  )
+  await clickText('.myinfo button', '로그아웃')
+  ok(
+    '[L3] 내 정보에서 로그아웃 → 로그인 전 헤더 + "내 정보를 보려면 로그인이 필요해요"',
+    (await waitFor(headerIs(LOGGED_OUT))) && (await waitFor(`document.querySelector('.myinfo .login-required')?.textContent.includes('내 정보를 보려면 로그인이 필요해요')`)),
+  )
+  await clickText('.myinfo .login-required button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  await setInput('#login-id', 'sample01')
+  await setInput('#login-password', 'sample1234')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  ok('[L3] 로그인 안 한 내 정보 → 로그인 → 성공하면 내 정보로', await waitFor(`document.querySelector('.myinfo-method')?.textContent === '아이디 로그인 · 아이디 sample01'`))
+  await clickText('.site-nav-button', '책 찾기')
+  await waitFor(`!!document.querySelector('#query')`)
   await clickText('.site-header button', '로그아웃')
   ok('[로그인] 로그아웃 → 로그인 전 헤더', await waitFor(headerIs(LOGGED_OUT)))
 
@@ -918,16 +940,16 @@ try {
   await setInput('#login-id', 'sample01')
   await setInput('#login-password', 'sample1234')
   await ev(`document.querySelector('.auth-submit').click(), true`)
-  ok('[♡] 로그인 성공 → 결과로 돌아와 그 책을 이어서 담음 (♥ 담김 · 헤더 1권 · 안내)', await waitFor(`document.querySelectorAll('.card-save')[0]?.textContent === '♥ 내 책장에 담김' && document.querySelectorAll('.card-save')[0].getAttribute('aria-pressed') === 'true' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '로그아웃'])} && !!document.querySelector('.app-notice[role=status]')`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
+  ok('[♡] 로그인 성공 → 결과로 돌아와 그 책을 이어서 담음 (♥ 담김 · 헤더 1권 · 안내)', await waitFor(`document.querySelectorAll('.card-save')[0]?.textContent === '♥ 내 책장에 담김' && document.querySelectorAll('.card-save')[0].getAttribute('aria-pressed') === 'true' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '[샘플] 독자님', '로그아웃'])} && !!document.querySelector('.app-notice[role=status]')`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
   await shot('22_results_saved_1280')
   await ev(`document.querySelectorAll('.card-save')[1].click(), true`)
   await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♥ 내 책장에 담김'`)
   await ev(`document.querySelectorAll('.card-save')[1].click(), true`)
-  ok('[♡] 다시 누르면 빠짐 (헤더 1권)', await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♡ 내 책장에 담기' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '로그아웃'])}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
+  ok('[♡] 다시 누르면 빠짐 (헤더 1권)', await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♡ 내 책장에 담기' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '[샘플] 독자님', '로그아웃'])}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
   await ev(`document.querySelectorAll('.card')[1].click(), true`)
   await waitFor(`!!document.querySelector('.detail-title')`)
   await ev(`document.querySelector('.detail-save').click(), true`)
-  ok('[♡] 상세 ♡ → 담김, 헤더 2권', await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 책장에 담김' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (2권)', '로그아웃'])}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
+  ok('[♡] 상세 ♡ → 담김, 헤더 2권', await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 책장에 담김' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (2권)', '[샘플] 독자님', '로그아웃'])}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
 
   // ----- 내 책장 -----
   await clickText('.site-header button', '내 책장')
@@ -945,7 +967,7 @@ try {
   await clickText('.shelf-row button', '빼기')
   await waitFor(`!!document.querySelector('.shelf-confirm')`)
   await ev(`document.querySelector('.shelf-confirm-yes').click(), true`)
-  ok('[책장] 취소하면 그대로, 빼기 확인하면 1권 + 헤더 1권', keptAfterCancel && (await waitFor(`document.querySelectorAll('.shelf-row').length === 1 && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '로그아웃'])}`))) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
+  ok('[책장] 취소하면 그대로, 빼기 확인하면 1권 + 헤더 1권', keptAfterCancel && (await waitFor(`document.querySelectorAll('.shelf-row').length === 1 && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '[샘플] 독자님', '로그아웃'])}`))) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
   await clickText('.site-header button', '로그아웃')
   ok('[책장] 로그아웃 → 내 책장은 "로그인이 필요해요" 안내', await waitFor(`document.querySelector('.login-required')?.textContent.includes('내 책장을 보려면 로그인이 필요해요')`))
 
@@ -1001,7 +1023,7 @@ try {
   await mockLogin()
   ok(
     '[구글] 실패 뒤 아이디로 로그인 → 저장해 둔 화면(내 책장)으로, 저장해 둔 책은 담지 않음',
-    await waitFor(`document.querySelector('h1')?.textContent === '내 책장' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (0권)', '로그아웃'])}`), // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
+    await waitFor(`document.querySelector('h1')?.textContent === '내 책장' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (0권)', '[샘플] 독자님', '로그아웃'])}`), // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
   )
 
   await go(MOCK + '?google=ok')
@@ -1015,6 +1037,56 @@ try {
   ok(
     '[구글] ?google=이상한값 → 무시하고 검색 화면 (안내 없음), 주소 정리',
     (await waitFor(`!!document.querySelector('#query')`)) && (await ev(`!document.querySelector('.app-notice') && location.search === ''`)),
+  )
+
+  // ----- L3 7단계에서 새로 추가 (위의 기존 점검은 그대로): 구글 복귀 저장 값 검사 -----
+  //   저장 값을 직접 넣고 → 실패로 돌아옴(?google=failed) → 아이디로 로그인 → 돌아가는 곳을 본다
+  //   (성공 복귀도 같은 함수 readGoogleReturn·returnScreenOf 를 쓴다. 성공 흐름은 아래 real 점검에서 따로 확인)
+  const setGoogleSaved = (value) => ev(`sessionStorage.setItem(${JSON.stringify(GOOGLE_KEY)}, ${JSON.stringify(JSON.stringify(value))}), true`)
+  const whereAmI = `document.querySelector('.results-intro') ? 'results' : document.querySelector('#query') ? 'search' : (document.querySelector('h1')?.textContent ?? '')`
+  async function returnAfterFailedGoogle(value) {
+    await go(MOCK)
+    await setGoogleSaved(value)
+    await go(MOCK + '?google=failed')
+    await waitFor(`document.querySelector('h1')?.textContent === '로그인'`)
+    await mockLogin()
+    await waitFor(`!!document.querySelector('.results-intro') || !!document.querySelector('#query')`)
+    await sleep(300)
+    return ev(whereAmI)
+  }
+  const savedBase = (extra) => ({ screen: 'results', isbn13: null, query: '모험', answers: [], preferences: null, savedAt: Date.now(), ...extra })
+  ok(
+    '[L3][구글 복귀] 결과에서 간 저장 값(문장 "모험") → 돌아오면 결과 화면, 문장 그대로 다시 추천',
+    (await returnAfterFailedGoogle(savedBase({}))) === 'results' && (await waitFor(`document.querySelectorAll('.card').length === 3`)) && (await texts('.results-query strong'))[0] === '모험',
+  )
+  ok(
+    '[L3][구글 복귀] 상세에서 간 저장 값(추가 질문 답 포함) → 상세가 아니라 결과 화면, 답 요약 그대로',
+    (await returnAfterFailedGoogle(savedBase({ screen: 'detail', query: FUNNY, answers: [{ question_id: 'mood', choices: ['위로와 공감'], text: null, skipped: false }] }))) === 'results' &&
+      (await waitFor(`document.querySelector('.results-answers')?.textContent === '추가로 고른 취향: 분위기 – 위로와 공감'`)),
+  )
+  ok(
+    '[L3][구글 복귀] 설문 결과 저장 값(묶음 일부만) → 결과 화면 "고른 취향: 한국문학"',
+    (await returnAfterFailedGoogle(savedBase({ query: '취향 선택: 한국문학', preferences: { regions: ['한국문학'] } }))) === 'results' &&
+      (await waitFor(`document.querySelector('.results-preferences')?.textContent === '고른 취향: 한국문학'`)),
+  )
+  const badSaved = [
+    ['빈 문장', savedBase({ query: '' })],
+    ['공백만', savedBase({ query: '   ' })],
+    ['501자', savedBase({ query: '가'.repeat(501) })],
+    ['문장 없음(L2 키 3개)', { screen: 'results', isbn13: null, savedAt: Date.now() }],
+    ['모르는 질문 id', savedBase({ answers: [{ question_id: 'genre', choices: [], text: null, skipped: true }] })],
+    ['답 3개', savedBase({ answers: ['mood', 'theme', 'mood'].map((q) => ({ question_id: q, choices: [], text: null, skipped: true })) })],
+    ['선택지 밖 답', savedBase({ answers: [{ question_id: 'mood', choices: ['가족'], text: null, skipped: false }] })],
+    ['목록 밖 설문 값', savedBase({ preferences: { regions: ['중국문학'] } })],
+    ['아무것도 안 고른 설문', savedBase({ preferences: {} })],
+    ['10분 지남', savedBase({ savedAt: Date.now() - 11 * 60 * 1000 })],
+  ]
+  const badResults = []
+  for (const [label, value] of badSaved) badResults.push([label, await returnAfterFailedGoogle(value)])
+  ok(
+    '[L3][구글 복귀] 저장 값이 규칙에 안 맞으면 통째로 버리고 검색 화면 (10가지)',
+    badResults.every(([, where]) => where === 'search'),
+    JSON.stringify(badResults.filter(([, where]) => where !== 'search')),
   )
 
   // ----- 실제 백엔드 (프록시): DB에 쓰지 않는 확인만 -----
@@ -1064,6 +1136,55 @@ try {
   )
   await shot('30_login_google_real_1280')
 
+  // ----- L3 7단계에서 새로 추가: 구글 로그인 "성공"으로 돌아온 뒤 (real) -----
+  //   진짜 구글에 가지 않고, 브라우저가 받는 /api/auth/me · /api/bookshelf 응답만 바꿔치기한다 (DB에 쓰지 않음)
+  //   위에서 쓴 /api/recommend 가로채기 함수가 남아 있으면 같은 요청을 먼저 처리하므로 목록을 비우고 시작
+  eventHandlers.length = 0
+  const fakeShelf = []
+  const fulfillJson = (requestId, status, data) =>
+    send('Fetch.fulfillRequest', {
+      requestId,
+      responseCode: status,
+      responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+      body: Buffer.from(JSON.stringify(data), 'utf8').toString('base64'),
+    })
+  eventHandlers.push(async (m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const { requestId, request } = m.params
+    const path = new URL(request.url).pathname
+    if (path === '/api/auth/me') return fulfillJson(requestId, 200, { user: { login_id: null, nickname: '구글 독자' } })
+    if (path === '/api/bookshelf' && request.method === 'GET') return fulfillJson(requestId, 200, { books: fakeShelf })
+    if (path === '/api/bookshelf' && request.method === 'POST') {
+      const { isbn13 } = JSON.parse(request.postData ?? '{}')
+      const book = { isbn13, title: '[샘플] 바다로 간 고양이', authors: '샘플 작가1', publisher: '샘플출판사', added_at: new Date().toISOString() }
+      if (!fakeShelf.some((b) => b.isbn13 === isbn13)) fakeShelf.unshift(book)
+      return fulfillJson(requestId, 201, book)
+    }
+    return send('Fetch.continueRequest', { requestId })
+  })
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/auth/me', requestStage: 'Request' }, { urlPattern: '*/api/bookshelf*', requestStage: 'Request' }] })
+  await go(REAL)
+  await setGoogleSaved({ screen: 'results', isbn13: '9790000000001', query: '모험', answers: [], preferences: null, savedAt: Date.now() })
+  await go(REAL + '?google=ok')
+  ok(
+    '[L3][real][구글 복귀] 결과에서 ♡ → 구글 성공 → 결과 화면으로 다시 추천("모험") + 그 책을 담고 "구글로 로그인했어요. 그 책을 내 책장에 담았어요."',
+    (await waitFor(`document.querySelectorAll('.card').length === 3 && document.querySelector('.app-notice[role=status]')?.textContent === '구글로 로그인했어요. 그 책을 내 책장에 담았어요.'`)) &&
+      (await ev(`(document.querySelector('.results-query strong')?.textContent === '모험') && [...document.querySelectorAll('.card-save')].filter(b => b.textContent === '♥ 내 책장에 담김').length === 1
+        && [...document.querySelectorAll('.site-header button')].some(b => b.textContent === '구글 독자님') && location.search === '' && sessionStorage.getItem(${JSON.stringify(GOOGLE_KEY)}) === null`)),
+    String(await ev(`document.querySelector('.app-notice')?.textContent ?? '(안내 없음)'`)),
+  )
+  await shot('20_google_return_results_1280')
+  await clickText('.site-header button', '구글 독자님')
+  ok('[L3][real] 구글 회원의 내 정보: 닉네임 "구글 독자" · 로그인 방식 "구글 로그인"', await waitFor(`document.querySelector('.myinfo-nickname')?.textContent === '구글 독자' && document.querySelector('.myinfo-method')?.textContent === '구글 로그인'`))
+  await setGoogleSaved({ screen: 'results', isbn13: null, query: '취향 선택: 한국문학', answers: [], preferences: { regions: ['한국문학'], forms: [], story_types: [], moods: [], topics: [] }, savedAt: Date.now() })
+  await go(REAL + '?google=ok')
+  ok(
+    '[L3][real][구글 복귀] 설문 결과에서 구글 성공 (담을 책 없음) → 결과 "고른 취향: 한국문학" 1권 + "구글로 로그인했어요."',
+    await waitFor(`document.querySelectorAll('.card').length === 1 && document.querySelector('.results-preferences')?.textContent === '고른 취향: 한국문학' && document.querySelector('.app-notice[role=status]')?.textContent === '구글로 로그인했어요.'`),
+  )
+  await send('Fetch.disable')
+  eventHandlers.length = 0
+
   // ----- 구글 버튼이 "보이는" 경우 (real, enabled 응답만 true 로 바꿔치기 — 백엔드 설정은 그대로) -----
   //   버튼을 누르면 서버 start 로 이동한다. 서버에 구글 설정이 없으면 start 는 404 라서 구글에는 가지 않음.
   //   설정이 있으면 진짜 구글로 가 버리므로 이 점검은 건너뛴다 (위의 점검이 진짜 버튼을 확인함)
@@ -1103,19 +1224,24 @@ try {
     await viewport(375)
     await noHScroll('[구글] 구글 버튼이 있는 로그인 화면', 375)
     await viewport(1280)
-    // 누르면: 떠나기 직전에 sessionStorage 에 {화면 이름, 책 번호, 시각}만 저장하고 start 주소로 이동
+    // 누르면: 떠나기 직전에 sessionStorage 에 {화면 이름, 책 번호, 시각 + (L3) 결과 화면의 검색 내용}만 저장하고 start 주소로 이동
+    const cookieBefore = await ev(`document.cookie`)
     await ev(`document.querySelector('a.google-button').click(), true`)
     await waitFor(`location.pathname === '/api/auth/google/start'`)
     const savedReturn = await ev(`sessionStorage.getItem(${JSON.stringify(GOOGLE_KEY)})`)
     let savedOk = false
     try {
       const v = JSON.parse(savedReturn)
-      savedOk = JSON.stringify(Object.keys(v).sort()) === JSON.stringify(['isbn13', 'savedAt', 'screen'])
+      // L3 1단계 허락(11/25): 키 3개 → 6개 (작업지시서 3-7: 결과 화면으로 돌아오려고 query · answers · preferences 추가)
+      savedOk = JSON.stringify(Object.keys(v).sort()) === JSON.stringify(['answers', 'isbn13', 'preferences', 'query', 'savedAt', 'screen'])
         && v.screen === 'results' && /^[0-9]{13}$/.test(v.isbn13) && Math.abs(Date.now() - v.savedAt) < 60_000
+        && v.query === '모험' && JSON.stringify(v.answers) === '[]' && v.preferences === null
+        // 쿠키·토큰·아이디는 저장하지 않음 (L2부터의 뜻 그대로: 위 키 6개 말고는 없음 + 쿠키 값·토큰 글자가 들어 있지 않음)
+        && !/token|cookie|session|password|login_id/i.test(savedReturn) && (!cookieBefore || !savedReturn.includes(cookieBefore))
     } catch {
       /* savedOk = false */
     }
-    ok('[real][구글] 누르면 start 주소로 이동, sessionStorage 에는 화면 이름·책 번호·시각만 저장', savedOk, String(savedReturn))
+    ok('[real][구글] 누르면 start 주소로 이동, sessionStorage 에는 화면 이름·책 번호·시각 + 결과 화면의 검색 내용만 저장 (쿠키·토큰 없음)', savedOk, String(savedReturn)) // L3 1단계 허락(11/25)
     await send('Fetch.disable')
     eventHandlers.length = 0
   }
