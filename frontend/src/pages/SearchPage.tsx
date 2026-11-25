@@ -29,12 +29,21 @@ export function SearchPage({ initial, onSearch }: Props) {
   const [genre, setGenre] = useState(initial?.genre ?? '')
   // useRef: 입력칸(textarea) 자체를 가리키는 손잡이. 예시 칩을 누른 뒤 입력칸으로 커서를 옮길 때 사용
   const queryRef = useRef<HTMLTextAreaElement>(null)
+  // L3 로딩 보완: 한 번 제출하면 버튼을 막고, 같은 순간의 두 번째 제출도 막는 안전장치 (작업지시서 3-6)
+  //   ref 는 그리기를 기다리지 않고 바로 바뀌므로 같은 순간의 두 번째 클릭도 막는다
+  //   ⚠️ 지금 흐름에서는 이 코드가 막는 경우가 없다: 첫 제출에서 바로 다른 화면으로 바뀌어 검색 화면이 사라지기 때문
+  //      (이 코드를 빼고 ui-check 를 돌려도 통과함, 11/26 확인). 검색 화면이 판단 요청을 기다리며 머무는 구조가 되면 필요해진다
+  const submittedRef = useRef(false)
+  const [submitting, setSubmitting] = useState(false)
 
   const trimmed = query.trim()
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault() // 기본 동작(페이지 새로고침) 막기
     if (!trimmed) return // 백엔드도 빈 문장은 422로 거절하므로 미리 막음
+    if (submittedRef.current) return
+    submittedRef.current = true
+    setSubmitting(true)
     onSearch({
       query: trimmed,
       genre: genre || null, // '' (전체) 이면 장르를 보내지 않음
@@ -84,7 +93,7 @@ export function SearchPage({ initial, onSearch }: Props) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <button type="submit" className="primary" disabled={!trimmed}>
+            <button type="submit" className="primary" disabled={!trimmed || submitting}>
               책 추천받기 <span aria-hidden="true">→</span>
             </button>
           </div>

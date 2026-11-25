@@ -13,6 +13,10 @@ import { useApi } from '../hooks/useApi.ts'
 import type { RecommendRequest } from '../types/api.ts'
 import { toUserMessage } from '../utils/errorMessage.ts'
 
+// L3 로딩 보완 문구 (작업지시서 5장, 그대로 쓰기)
+const LOADING_GUIDE = '말씀해 주신 취향에 맞는 책을 살펴보고 있어요. 추천할 책을 찾으면 바로 보여드릴게요.'
+const LOADING_SLOW = '조금 더 시간이 걸리고 있어요. 결과가 준비되면 바로 보여드릴게요.'
+
 interface Props {
   request: RecommendRequest
   /** 카드 선택: 책 번호 + 그 책의 추천 이유 */
@@ -76,7 +80,13 @@ export function ResultsPage({
       </div>
 
       {state.status === 'loading' && (
-        <LoadingState message="추천 책을 찾고 있어요…" skeletonCount={request.top_k ?? 5} />
+        <LoadingState
+          message="추천 책을 찾고 있어요…"
+          skeletonCount={request.top_k ?? 5}
+          description={LOADING_GUIDE}
+          progressBar
+          slowNotice={LOADING_SLOW}
+        />
       )}
 
       {state.status === 'error' && (

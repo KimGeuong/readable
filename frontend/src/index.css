@@ -797,6 +797,60 @@ button.secondary:hover {
   }
 }
 
+/* ---------- L3 로딩 보완: 움직이는 로딩바 + 안내 문장 (기존 스피너·스켈레톤 규칙은 그대로) ---------- */
+/* 진행률이 없는 로딩바: 몇 % 인지 모르므로, 짧은 막대가 왼쪽에서 오른쪽으로 계속 지나간다 */
+.loading-bar {
+  position: relative;
+  height: 4px;
+  margin: 16px auto 0;
+  max-width: 320px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--accent-soft);
+}
+
+.loading-bar-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: loading-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes loading-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.loading-desc,
+.loading-slow {
+  margin-top: 12px;
+  text-align: center;
+  line-height: 1.7;
+}
+
+/* 5초 지연 안내: 오류가 아니므로 오류 색을 쓰지 않고 진한 글자로만 */
+.loading-slow {
+  margin-top: 4px;
+  color: var(--text-sub);
+  font-weight: 700;
+}
+
+/* 움직임 줄이기: 로딩바는 멈추고 가운데에 고정된 막대로 보여 준다 */
+@media (prefers-reduced-motion: reduce) {
+  .loading-bar-fill {
+    animation: none;
+    left: 30%;
+  }
+}
+
 /* ---------- 상세 ---------- */
 /* 위쪽: 왼쪽 표지 자리 | 오른쪽 제목·정보·추천 이유 */
 .detail-grid {

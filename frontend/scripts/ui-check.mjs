@@ -360,6 +360,79 @@ try {
   )
   await shot('14_error_timeout_1280')
 
+  // ----- L3 4단계에서 새로 추가 (위의 기존 점검은 그대로): 로딩 보완 -----
+  //   질문이 나오지 않는 문장으로 확인 (5단계에서 추가 질문 화면이 생겨도 바로 결과 로딩으로 감)
+  const NO_QUESTION_QUERY = '마음이 편안해지는 성장 소설'
+  const LOADING_GUIDE = '말씀해 주신 취향에 맞는 책을 살펴보고 있어요. 추천할 책을 찾으면 바로 보여드릴게요.'
+  const LOADING_SLOW = '조금 더 시간이 걸리고 있어요. 결과가 준비되면 바로 보여드릴게요.'
+  const slowShown = `[...document.querySelectorAll('.status-loading[role=status] .loading-slow')].some(p => p.textContent === ${JSON.stringify(LOADING_SLOW)})`
+  await go(MOCK + '?mock_delay=7000')
+  await search(NO_QUESTION_QUERY)
+  const loadingStart = Date.now()
+  await waitFor(`!!document.querySelector('.status-loading .loading-bar')`)
+  ok(
+    '[L3] 추천 로딩: 스피너·스켈레톤 5개 그대로 + 움직이는 로딩바(aria-hidden, 진행률 숫자 없음)',
+    await ev(`(() => { const bar = document.querySelector('.status-loading .loading-bar'); return !!document.querySelector('.status-loading .spinner') && document.querySelectorAll('.skeleton-card').length === 5
+      && bar.getAttribute('aria-hidden') === 'true' && !document.querySelector('[role=progressbar], [aria-valuenow]') && !/%/.test(document.querySelector('.status-loading').textContent)
+      && getComputedStyle(document.querySelector('.loading-bar-fill')).animationName === 'loading-slide' })()`),
+  )
+  ok(
+    '[L3] 추천 로딩: 안내 문장이 role="status" aria-live="polite" 상자 안에',
+    await ev(`(() => { const s = document.querySelector('.status-loading'); return s.getAttribute('role') === 'status' && s.getAttribute('aria-live') === 'polite' && s.querySelector('.loading-desc')?.textContent === ${JSON.stringify(LOADING_GUIDE)} })()`),
+  )
+  ok('[L3] 5초 전에는 지연 안내 없음', !(await ev(slowShown)))
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  ok('[L3] 움직임 줄이기: 로딩바도 멈춤', (await ev(`getComputedStyle(document.querySelector('.loading-bar-fill')).animationName`)) === 'none')
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
+  await sleep(Math.max(0, 5600 - (Date.now() - loadingStart)))
+  ok(
+    '[L3] 5초가 지나면 지연 안내 (같은 role="status" 상자 안, 오류 상자 아님)',
+    (await ev(slowShown)) && !(await ev(`!!document.querySelector('.status-error, [role=alert]')`)),
+  )
+  await shot('15_loading_slow_1280')
+  ok(
+    '[L3] 7초 뒤 결과가 오면 로딩·지연 안내가 사라지고 카드',
+    (await waitFor(`document.querySelectorAll('.card').length > 0`, 6000)) && !(await ev(`!!document.querySelector('.status-loading')`)),
+  )
+  // 다시 시도하면 5초를 처음부터 다시 잰다 (6초 뒤 시간 초과 → 다시 시도 → 바로는 지연 안내 없음)
+  await go(MOCK + '?mock_delay=6000&mock_fail=timeout')
+  await search(NO_QUESTION_QUERY)
+  await waitFor(isTimeoutShown, 9000)
+  await clickText('.status-error button', '다시 시도')
+  await waitFor(`!!document.querySelector('.status-loading')`, 3000)
+  await sleep(1000)
+  ok('[L3] 다시 시도하면 지연 안내는 처음부터 (1초 뒤에는 없음)', (await ev(`!!document.querySelector('.status-loading')`)) && !(await ev(slowShown)))
+
+  // 검색 버튼을 빠르게 두 번 눌러도 결과 화면은 한 번만 열림 (실제 백엔드, 보내는 요청 수를 셈)
+  //   "결과 화면이 한 번만 열림" = 결과 화면이 보내는 요청 수가 한 번 눌렀을 때와 같음
+  //   개발 서버는 React StrictMode 때문에 결과 화면의 요청이 일부러 두 번 갈 수 있어서(첫 응답은 버림),
+  //   "1번"이 아니라 "한 번 눌렀을 때와 같은 수"로 비교한다
+  //   ⚠️ 이 점검은 검색 화면의 중복 방지 코드(SearchPage.tsx)를 시험하지 못한다.
+  //      첫 클릭에서 React 가 바로 결과 화면으로 바꿔 두 번째 클릭이 닿을 버튼이 없기 때문 (중복 방지 코드를 빼고 돌려도 통과함, 11/26 확인).
+  //      "요청 중 두 번 누르기"를 진짜로 잡는 점검은 같은 화면에 머무는 5단계 "다음" · 6단계 "이 취향으로 추천 보기"에서 만든다
+  const sentPosts = []
+  const countPosts = (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && /\/api\/(recommend|preferences\/clarify)$/.test(m.params.request.url)) sentPosts.push(m.params.request.url)
+  }
+  async function countSearchPosts(clicks) {
+    await go(REAL)
+    await setValue('#query', NO_QUESTION_QUERY)
+    sentPosts.length = 0
+    eventHandlers.push(countPosts)
+    await ev(`(() => { const b = document.querySelector('.searchbox button.primary'); for (let i = 0; i < ${clicks}; i++) b.click(); return true })()`)
+    await waitFor(`document.querySelectorAll('.card').length > 0`)
+    await sleep(500)
+    eventHandlers.splice(eventHandlers.indexOf(countPosts), 1)
+    return [...sentPosts]
+  }
+  const oneClick = await countSearchPosts(1)
+  const twoClicks = await countSearchPosts(2)
+  ok(
+    '[L3] 검색 버튼을 두 번 눌러도 결과 화면은 한 번만 열림 (real, 요청 수가 한 번 누를 때와 같음)',
+    oneClick.length > 0 && twoClicks.length === oneClick.length,
+    `1번: ${oneClick.length}개, 2번: ${twoClicks.length}개`,
+  )
+
   // ===== 추천 이유가 빈 글자 / 공백뿐일 때 (real, 응답만 바꿔치기 — 백엔드는 그대로) =====
   // 브라우저가 받은 /api/recommend 응답에서 1번 책 reason 을 "", 2번 책을 "   " 로 바꿔 화면에 넘긴다
   await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/recommend', requestStage: 'Response' }] })
