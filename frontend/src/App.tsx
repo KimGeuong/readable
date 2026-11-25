@@ -18,6 +18,10 @@
 //                (돌아갈 화면은 검색·내 책장이면 그대로, 결과·상세였으면 검색. 결정기록 11/25 Q3)
 //       failed → 로그인 화면 + "구글 로그인에 실패했어요. 다시 시도해 주세요." (저장한 값은 지움)
 //
+//   추가 질문 L3 (5단계): 검색 → 추가 질문(clarify) → 결과
+//     검색 화면의 "책 추천받기" → 추가 질문 화면(서버가 질문할지 판단) → 질문이 없거나 끝나면 결과 화면
+//     첫 질문에서 "이전" → 검색 화면 (문장 유지). 답은 결과 요청(answers)에만 쓰고 저장하지 않는다
+//
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 // 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → [알림] → 본문(main) → 꼬리말(SiteFooter)
 // 로그인하지 않아도 검색 → 결과 → 상세는 전과 똑같이 동작한다.
@@ -37,6 +41,7 @@ import { SiteHeader, type HeaderPlace } from './components/SiteHeader.tsx'
 import { API_MODE } from './config.ts'
 import { BookDetailPage } from './pages/BookDetailPage.tsx'
 import { BookshelfPage } from './pages/BookshelfPage.tsx'
+import { ClarifyPage } from './pages/ClarifyPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { ResultsPage } from './pages/ResultsPage.tsx'
 import { SearchPage } from './pages/SearchPage.tsx'
@@ -55,6 +60,8 @@ import {
 /** 로그인·회원가입이 아닌 화면 (로그인에 성공하면 돌아갈 곳) */
 type MainScreen =
   | { name: 'search' }
+  // L3: 추가 질문. base = 검색 화면에서 만든 요청 (답은 화면 안에서 모아 결과로 넘김)
+  | { name: 'clarify'; base: RecommendRequest }
   | { name: 'results'; request: RecommendRequest }
   // reason: 결과 카드에서 넘겨받은 추천 이유 (상세 API에는 없어서 결과 화면에서 같이 가져온다)
   // request: 결과 화면에서 왔으면 그 검색, 내 책장에서 왔으면 null (돌아갈 곳이 내 책장)
@@ -306,8 +313,10 @@ function App() {
 
   /** "구글로 계속하기"를 눌러 페이지를 떠나기 직전: 돌아갈 화면 이름과 담으려던 책 번호만 저장 */
   function handleGoogleStart() {
+    const name = mainOf(screen).name
     saveGoogleReturn({
-      screen: mainOf(screen).name,
+      // L3: 추가 질문 화면은 돌아와서 다시 만들 수 없으므로 검색 화면으로 (7단계에서 결과 복귀를 다룸)
+      screen: name === 'clarify' ? 'search' : name,
       isbn13: isAuthScreen(screen) ? screen.pendingSave : null,
     })
   }
@@ -330,6 +339,13 @@ function App() {
     setLastRequest(request)
     setSearchId((n) => n + 1)
     go({ name: 'results', request })
+  }
+
+  /** L3: 검색 화면에서 "책 추천받기" → 추가 질문 화면 (질문이 없으면 그 화면이 바로 결과로 보냄) */
+  function startSearch(request: RecommendRequest) {
+    setLastRequest(request)
+    setSearchId((n) => n + 1)
+    go({ name: 'clarify', base: request })
   }
 
   /** 검색 화면으로 (머리말의 로고·"책 찾기"). 이전 입력(lastRequest)은 지우지 않으므로 그대로 남는다 */
@@ -390,7 +406,16 @@ function App() {
           />
         )}
 
-        {screen.name === 'search' && <SearchPage initial={lastRequest} onSearch={goResults} />}
+        {screen.name === 'search' && <SearchPage initial={lastRequest} onSearch={startSearch} />}
+
+        {screen.name === 'clarify' && (
+          <ClarifyPage
+            key={searchId}
+            query={screen.base.query}
+            onDone={(answers) => goResults({ ...screen.base, answers })}
+            onBackToSearch={goSearch}
+          />
+        )}
 
         {screen.name === 'results' && (
           <ResultsPage

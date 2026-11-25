@@ -207,10 +207,26 @@ const noHScroll = async (label, w) => {
   const sw = await ev(`document.documentElement.scrollWidth`)
   ok(`${label}: 가로 스크롤 없음 (${w}px)`, sw <= w, `scrollWidth=${sw}`)
 }
-async function search(query, genre = '') {
+// L3 1단계 허락(11/25): 검색 뒤 "추가 질문" 단계를 어떻게 지나갈지 부르는 쪽에서 반드시 정한다 (조건부로 넘기지 않음)
+//   pass = 'question' → 질문 화면이 나와야 함 → "지금 바로 추천받기" (답 없이 추천 → 점수·결과는 전과 같음)
+//          'failed'   → 판단 실패 안내가 나와야 함 → "질문 없이 추천받기"
+//          'none'     → 질문 없이 바로 결과 화면이 나와야 함
+//   기대한 화면이 아니면 그 자리에서 FAIL 한 줄을 남긴다 (모두 통과하면 점검 수는 그대로)
+const SEARCH_PASS = { question: '.clarify-question', failed: '.clarify-error', none: '.results-intro' }
+async function search(query, genre, pass) {
+  if (!(pass in SEARCH_PASS)) throw new Error(`search() 의 pass 값이 없음: ${pass}`)
   await setValue('#query', query)
   await setValue('#genre', genre)
   await ev(`document.querySelector('.searchbox button.primary').click(), true`)
+  const seen = `document.querySelector('.clarify-question') ? 'question' : document.querySelector('.clarify-error') ? 'failed' : document.querySelector('.results-intro') ? 'none' : ''`
+  await waitFor(`!!(${seen})`, 9000)
+  const got = await ev(seen)
+  if (got !== pass) {
+    ok(`검색 도우미: "${query.slice(0, 20)}" 뒤에 기대한 화면(${pass})이 나와야 함`, false, `실제: ${got || '아무것도 안 나옴'}`)
+    return
+  }
+  if (pass === 'question') await clickText('.clarify-actions button', '지금 바로 추천받기')
+  if (pass === 'failed') await clickText('.clarify-error button', '질문 없이 추천받기')
 }
 const hasRetry = `[...document.querySelectorAll('.status-error button')].some(b => b.textContent === '다시 시도')`
 
@@ -239,7 +255,7 @@ try {
   ok('3단계 안내 03 = 도서관에서 확인하기', (await texts('.home-step strong'))[2] === '도서관에서 확인하기')
   await shot('01_search_1280')
 
-  await search('  모험  ')
+  await search('  모험  ', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천 (답 없이 → 점수 그대로)
   ok('"모험" 검색 → 카드 표시', await waitFor(`document.querySelectorAll('.card').length > 0`))
   const metas = await texts('.card-meta')
   ok('[샘플] 카드 3장, 점수 0.90 · 0.82 · 0.58', metas.length === 3 && metas[0].includes('0.90') && metas[1].includes('0.82') && metas[2].includes('0.58'), JSON.stringify(metas))
@@ -260,7 +276,7 @@ try {
   await clickText('.link-button', '다시 검색')
   ok('"← 다시 검색" → 검색 화면, 문장 유지', await waitFor(`document.querySelector('#query')?.value === '모험'`))
 
-  await search('모험', '2')
+  await search('모험', '2', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   ok('[샘플] 장르 "종교" → 결과 없음 화면', await waitFor(`!!document.querySelector('.status-empty')`))
   ok('결과 없음 문구', (await texts('.status-empty .status-title'))[0] === '조건에 맞는 숨은 책을 찾지 못했어요')
   await shot('04_empty_1280')
@@ -272,7 +288,7 @@ try {
   // 서버 연결 실패: 백엔드는 끄지 않고 브라우저만 오프라인으로
   const net = (offline) => send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
   await net(true)
-  await search('모험')
+  await search('모험', '', 'failed') // L3 1단계 허락(11/25): 오프라인 → 판단 실패 → 질문 없이 추천받기
   ok('연결 끊김 → "서버에 연결할 수 없어요"', await waitFor(`document.querySelector('.status-error .status-title')?.textContent === '서버에 연결할 수 없어요'`))
   ok('오류 상자 role="alert" + "다시 시도" 버튼', await ev(`document.querySelector('.status-error').getAttribute('role') === 'alert' && ${hasRetry}`))
   await shot('05_error_network_1280')
@@ -287,7 +303,7 @@ try {
   ok('375px: 검색 아이콘 숨김', (await ev(`getComputedStyle(document.querySelector('.searchbox-icon')).display`)) === 'none')
   ok('375px: 버튼이 입력칸 아래 (빈 줄 없음)', await ev(`(() => { const t = document.querySelector('#query').getBoundingClientRect(), b = document.querySelector('.searchbox button.primary').getBoundingClientRect(), box = document.querySelector('.searchbox').getBoundingClientRect(); return b.top >= t.bottom - 1 && t.top - box.top < 20 })()`))
   await shot('06_search_375')
-  await search('모험')
+  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await noHScroll('결과', 375)
   await shot('07_results_375')
@@ -297,7 +313,7 @@ try {
   ok('375px: 상세 표지가 정보 위에', await ev(`document.querySelector('.detail-cover').getBoundingClientRect().bottom <= document.querySelector('.detail-title').getBoundingClientRect().top`))
   await shot('08_detail_375')
   await go(REAL)
-  await search('https://example.com/a-very-long-url-without-any-spaces-' + 'x'.repeat(120))
+  await search('https://example.com/a-very-long-url-without-any-spaces-' + 'x'.repeat(120), '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`!!document.querySelector('.results-query')`)
   await noHScroll('긴 URL 검색 문장', 375)
   await shot('09_long_url_375')
@@ -307,7 +323,7 @@ try {
   for (let i = 0; i < 60 && !(await reachable(MOCK)); i++) await sleep(300)
   await go(MOCK + '?mock_delay=3000')
   ok('mock 모드: 노란 안내 띠가 머리말 위에', await ev(`(() => { const b = document.querySelector('.mode-banner'); return !!b && b.getBoundingClientRect().bottom <= document.querySelector('.site-header').getBoundingClientRect().top + 1 })()`))
-  await search('모험')
+  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   ok('?mock_delay: 로딩 화면 (스피너 + 카드 스켈레톤 5개)', await waitFor(`!!document.querySelector('.status-loading .spinner') && document.querySelectorAll('.skeleton-card').length === 5`))
   ok('로딩 role="status" aria-live="polite"', await ev(`(() => { const s = document.querySelector('.status-loading'); return s.getAttribute('role') === 'status' && s.getAttribute('aria-live') === 'polite' })()`))
   await shot('10_loading_1280')
@@ -323,20 +339,20 @@ try {
   ok('mock: http 홈페이지 → "(홈페이지 링크 없음)"', holdings.some((t) => t.includes('(홈페이지 링크 없음)')), JSON.stringify(holdings))
 
   await go(MOCK + '?mock_fail=validation')
-  await search('모험')
+  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   ok('?mock_fail=validation → "입력한 내용을 확인해 주세요"', await waitFor(`document.querySelector('.status-error .status-title')?.textContent === '입력한 내용을 확인해 주세요'`))
   ok('입력 오류에는 "다시 시도" 없음', !(await ev(hasRetry)))
   await shot('12_error_validation_1280')
 
   await go(MOCK + '?mock_fail=not_found')
-  await search('모험')
+  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length > 0`)
   await ev(`document.querySelector('.card').click(), true`)
   const notFound = await waitFor(`document.querySelector('.status-error .status-title')?.textContent === '책 정보를 찾을 수 없어요'`)
   ok('?mock_fail=not_found → "책 정보를 찾을 수 없어요", 다시 시도 없음', notFound && !(await ev(hasRetry)))
 
   await go(MOCK + '?mock_fail=server')
-  await search('모험')
+  await search('모험', '', 'failed') // L3 1단계 허락(11/25): 서버 오류 → 판단 실패 → 질문 없이 추천받기
   const serverErr = await waitFor(`document.querySelector('.status-error .status-title')?.textContent === '일시적인 오류가 생겼어요'`)
   ok('?mock_fail=server → "일시적인 오류가 생겼어요" + 다시 시도', serverErr && (await ev(hasRetry)))
   ok('오류 화면에 서버 내부 내용 없음 (Error, Traceback, 500, stack)', await ev(`!/Error|Traceback|500|stack/i.test(document.querySelector('.status-error').textContent)`))
@@ -345,7 +361,7 @@ try {
   const TIMEOUT_TITLE = '시간이 너무 오래 걸렸어요'
   const isTimeoutShown = `document.querySelector('.status-error .status-title')?.textContent === ${JSON.stringify(TIMEOUT_TITLE)}`
   await go(MOCK + '?mock_fail=timeout')
-  await search('모험')
+  await search('모험', '', 'question') // (L3 3단계 점검) 시간 초과는 추천에만 → 질문 화면 → 바로 추천
   ok(
     '[L3] ?mock_fail=timeout → "시간이 너무 오래 걸렸어요" + 설명 + 다시 시도 (role=alert)',
     (await waitFor(isTimeoutShown)) &&
@@ -367,7 +383,7 @@ try {
   const LOADING_SLOW = '조금 더 시간이 걸리고 있어요. 결과가 준비되면 바로 보여드릴게요.'
   const slowShown = `[...document.querySelectorAll('.status-loading[role=status] .loading-slow')].some(p => p.textContent === ${JSON.stringify(LOADING_SLOW)})`
   await go(MOCK + '?mock_delay=7000')
-  await search(NO_QUESTION_QUERY)
+  await search(NO_QUESTION_QUERY, '', 'none') // (L3 4단계 점검) 질문 없이 바로 결과 로딩
   const loadingStart = Date.now()
   await waitFor(`!!document.querySelector('.status-loading .loading-bar')`)
   ok(
@@ -396,7 +412,7 @@ try {
   )
   // 다시 시도하면 5초를 처음부터 다시 잰다 (6초 뒤 시간 초과 → 다시 시도 → 바로는 지연 안내 없음)
   await go(MOCK + '?mock_delay=6000&mock_fail=timeout')
-  await search(NO_QUESTION_QUERY)
+  await search(NO_QUESTION_QUERY, '', 'none') // (L3 4단계 점검) 질문 없이 바로 결과 로딩
   await waitFor(isTimeoutShown, 9000)
   await clickText('.status-error button', '다시 시도')
   await waitFor(`!!document.querySelector('.status-loading')`, 3000)
@@ -433,6 +449,207 @@ try {
     `1번: ${oneClick.length}개, 2번: ${twoClicks.length}개`,
   )
 
+  // ----- L3 5단계에서 새로 추가 (위의 기존 점검은 그대로): 추가 질문 화면 -----
+  const Q_MOOD = '어떤 분위기의 책을 읽고 싶나요?'
+  const Q_THEME = '어떤 이야기에 관심이 있나요?'
+  const CLARIFY_FAILED = '질문을 불러오지 못했어요. 다시 시도하거나 질문 없이 추천받을 수 있어요.'
+  const CLARIFY_EMPTY_NEXT = '하나를 고르거나 직접 적어 주세요. 잘 모르겠으면 "잘 모르겠어요"를 눌러 주세요.'
+  const FUNNY = '재미있는 책 추천해 줘'
+  const isQuestion = (title, step) =>
+    `document.querySelector('.clarify-title')?.textContent === ${JSON.stringify(title)} && document.querySelector('.clarify .section-eyebrow')?.textContent === ${JSON.stringify(step)} && !document.querySelector('.clarify-question fieldset').disabled`
+  const pickChoice = (label) =>
+    ev(`(() => { const c = [...document.querySelectorAll('.choice-chip')].find(x => x.textContent.trim() === ${JSON.stringify(label)}); if (!c) return false; c.querySelector('input').click(); return true })()`)
+  const checkedChoices = () => ev(`[...document.querySelectorAll('.choice-chip')].filter(c => c.querySelector('input').checked).map(c => c.textContent.trim())`)
+  const clarifyClick = (text) => clickText('.clarify-question button', text)
+  const answersLine = () => ev(`document.querySelector('.results-answers')?.textContent ?? null`)
+  const setClarifyText = (v) =>
+    ev(`(() => { const el = document.querySelector('.clarify-text input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
+  /** 검색 화면에서 문장을 넣고 "책 추천받기" (도우미 search() 와 달리 질문 화면에서 멈춤) */
+  async function startClarify(query) {
+    await setValue('#query', query)
+    await ev(`document.querySelector('.searchbox button.primary').click(), true`)
+  }
+  /** 키보드 한 번 누르기 (CDP 로 진짜 키 입력). Enter 의 글자는 코드 번호로 만든다 */
+  const KEYS = { Tab: ['Tab', 9, null], Space: [' ', 32, ' '], Enter: ['Enter', 13, String.fromCharCode(13)] }
+  async function press(name) {
+    const [key, code, text] = KEYS[name]
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: name, windowsVirtualKeyCode: code, ...(text ? { text } : {}) })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: name, windowsVirtualKeyCode: code })
+    await sleep(60)
+  }
+
+  await go(MOCK)
+  await startClarify(FUNNY)
+  ok(
+    '[L3] 질문 1: "추가 질문 1 / 최대 2" + 분위기 질문 + "처음 요청: “…”" + 설명 문장',
+    (await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))) &&
+      (await ev(`document.querySelector('.clarify-query').textContent === ${JSON.stringify(`처음 요청: “${FUNNY}”`)} && document.querySelector('.clarify-desc')?.textContent === '조금 더 알려 주시면 더 잘 맞는 책을 찾을 수 있어요.'`)),
+  )
+  ok(
+    '[L3] 질문 화면: 질문 제목에 초점 + fieldset/legend + 체크박스 8개 + 직접 입력 칸(라벨·100자)',
+    await ev(`(() => { const t = document.querySelector('.clarify-title'); const input = document.querySelector('.clarify-text input'); const label = document.querySelector('label[for="' + input.id + '"]')
+      return document.activeElement === t && !!document.querySelector('.clarify-question fieldset > legend') && document.querySelectorAll('.clarify-question fieldset input[type=checkbox]').length === 8
+        && label?.textContent === '원하는 답이 없다면 직접 적어 주세요 (선택, 100자까지)' && input.maxLength === 100 })()`),
+  )
+  await clarifyClick('다음')
+  ok(
+    '[L3] 아무것도 안 고르고 "다음" → 안내(role=alert), 같은 질문에 머묾',
+    (await waitFor(`document.querySelector('.clarify-hint[role=alert]')?.textContent === ${JSON.stringify(CLARIFY_EMPTY_NEXT)}`)) && (await ev(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))),
+  )
+  await pickChoice('유쾌하고 가벼운')
+  await clarifyClick('다음')
+  ok(
+    '[L3] 분위기를 고르고 "다음" → 질문 2(이야기) "추가 질문 2 / 최대 2", 버튼은 "책 추천받기", 고른 답 요약',
+    (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) &&
+      (await ev(`document.querySelector('.clarify-question button[type=submit]').textContent === '책 추천받기' && [...document.querySelectorAll('.clarify-query')].some(p => p.textContent === '고른 답: 분위기 – 유쾌하고 가벼운')`)),
+  )
+  await pickChoice('가족')
+  await clarifyClick('이전')
+  const backKeeps = (await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))) && JSON.stringify(await checkedChoices()) === JSON.stringify(['유쾌하고 가벼운'])
+  ok('[L3] 질문 2에서 "이전" → 질문 1, 고른 답 유지', backKeeps, JSON.stringify(await checkedChoices()))
+  await clarifyClick('다음')
+  ok(
+    '[L3] 바꾸지 않고 다시 "다음" → 질문 2, 고르던 답("가족") 유지',
+    (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) && JSON.stringify(await checkedChoices()) === JSON.stringify(['가족']),
+  )
+  await clarifyClick('이전')
+  await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
+  await pickChoice('유쾌하고 가벼운') // 끄기
+  await pickChoice('위로와 공감')
+  await clarifyClick('다음')
+  ok(
+    '[L3] 앞 답을 바꾸고 "다음" → 다시 판단, 뒤 답은 지워짐 (요약도 새 답)',
+    (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) &&
+      JSON.stringify(await checkedChoices()) === '[]' &&
+      (await ev(`[...document.querySelectorAll('.clarify-query')].some(p => p.textContent === '고른 답: 분위기 – 위로와 공감')`)),
+  )
+  await pickChoice('가족')
+  await setClarifyText('비 오는 날')
+  const countOk = await ev(`document.querySelector('.clarify-count')?.textContent === '6 / 100자'`)
+  await clarifyClick('책 추천받기')
+  ok(
+    '[L3] 질문 2번 → 결과: "처음 요청" + "추가로 고른 취향: 분위기 – …, 이야기 – …" (직접 입력 글자 수 표시)',
+    countOk &&
+      (await waitFor(`document.querySelectorAll('.card').length > 0`)) &&
+      (await texts('.results-query strong'))[0] === FUNNY &&
+      (await answersLine()) === '추가로 고른 취향: 분위기 – 위로와 공감, 이야기 – 가족, 비 오는 날',
+    String(await answersLine()),
+  )
+  await shot('16_results_with_answers_1280')
+
+  await go(MOCK)
+  await startClarify('긴장감 있는 소설')
+  const themeFirst = (await waitFor(isQuestion(Q_THEME, '추가 질문 1 / 최대 2'))) && (await ev(`document.querySelector('.clarify-question button[type=submit]').textContent === '다음'`))
+  await pickChoice('희망과 꿈')
+  await clarifyClick('다음')
+  ok(
+    '[L3] "긴장감 있는 소설" → 이야기 질문 1번만 → 결과 (요약 "이야기 – 희망과 꿈")',
+    themeFirst && (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === '추가로 고른 취향: 이야기 – 희망과 꿈',
+    String(await answersLine()),
+  )
+
+  await go(MOCK)
+  await startClarify(NO_QUESTION_QUERY)
+  let sawQuestion = false
+  for (const t0 = Date.now(); Date.now() - t0 < 8000; ) {
+    if (await ev(`!!document.querySelector('.clarify-question')`)) sawQuestion = true
+    if (await ev(`document.querySelectorAll('.card').length > 0`)) break
+    await sleep(50)
+  }
+  ok(
+    '[L3] "마음이 편안해지는 성장 소설" → 질문 없이 바로 결과 (0번, 요약 줄 없음)',
+    !sawQuestion && (await ev(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === null,
+  )
+
+  await go(MOCK)
+  await startClarify(FUNNY)
+  await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
+  await clarifyClick('잘 모르겠어요')
+  const skippedToTheme = await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))
+  await clarifyClick('잘 모르겠어요')
+  ok(
+    '[L3] "잘 모르겠어요" 두 번 → 건너뛴 질문은 다시 안 묻고 결과 (요약 줄 없음)',
+    skippedToTheme && (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === null,
+  )
+
+  await go(MOCK)
+  await startClarify(FUNNY)
+  await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
+  await pickChoice('몰입감 있는')
+  await clarifyClick('다음')
+  await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))
+  await pickChoice('가족') // 고르기만 하고 내지 않음 → 결과에 들어가지 않음
+  await clarifyClick('지금 바로 추천받기')
+  ok(
+    '[L3] 질문 2에서 "지금 바로 추천받기" → 지금까지의 답(분위기)만으로 결과',
+    (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === '추가로 고른 취향: 분위기 – 몰입감 있는',
+    String(await answersLine()),
+  )
+
+  await go(MOCK)
+  await startClarify(FUNNY)
+  await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
+  await clarifyClick('이전')
+  ok('[L3] 첫 질문에서 "이전" → 검색 화면, 문장 유지', await waitFor(`document.querySelector('#query')?.value === ${JSON.stringify(FUNNY)}`))
+
+  await go(MOCK + '?mock_fail=network')
+  await startClarify(FUNNY)
+  ok(
+    '[L3] 판단 요청 실패 → 안내(role=alert) + "다시 시도" + "질문 없이 추천받기", 서버 내용 없음',
+    (await waitFor(`document.querySelector('.clarify-error[role=alert] p')?.textContent === ${JSON.stringify(CLARIFY_FAILED)}`)) &&
+      (await ev(`(() => { const b = [...document.querySelectorAll('.clarify-error button')].map(x => x.textContent); return b.includes('다시 시도') && b.includes('질문 없이 추천받기') && !/Error|mock|network/i.test(document.querySelector('.clarify-error').textContent) })()`)),
+  )
+  await clickText('.clarify-error button', '다시 시도')
+  const rejudged = await waitFor(`!!document.querySelector('.clarify-judging')`, 3000)
+  ok('[L3] 판단 실패에서 "다시 시도" → 다시 묻고(판단 중 표시) 같은 안내', rejudged && (await waitFor(`!!document.querySelector('.clarify-error')`)))
+  await clickText('.clarify-error button', '질문 없이 추천받기')
+  ok(
+    '[L3] "질문 없이 추천받기" → 결과 화면으로 (이 주소에서는 추천도 연결 실패 안내)',
+    await waitFor(`document.querySelector('.status-error .status-title')?.textContent === '서버에 연결할 수 없어요'`),
+  )
+
+  // 키보드만으로: 제목에 초점 → Tab 으로 첫 체크박스 → Space 로 고르기 → Tab 으로 "다음" → Enter
+  await go(MOCK)
+  await startClarify(FUNNY)
+  await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
+  await sleep(100)
+  await press('Tab')
+  const tabToFirst = await ev(`document.activeElement === document.querySelector('.choice-chip input')`)
+  await press('Space')
+  const spaceChecked = JSON.stringify(await checkedChoices()) === JSON.stringify(['따뜻하고 잔잔한'])
+  for (let i = 0; i < 15 && !(await ev(`document.activeElement?.textContent === '다음'`)); i++) await press('Tab')
+  await press('Enter')
+  ok(
+    '[L3] 키보드만으로: Tab → 첫 체크박스, Space → 고르기, Tab … → "다음", Enter → 질문 2 제목에 초점',
+    tabToFirst && spaceChecked && (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) && (await waitFor(`document.activeElement === document.querySelector('.clarify-title')`, 2000)),
+    `Tab: ${tabToFirst}, Space: ${spaceChecked}`,
+  )
+
+  await viewport(375, 812)
+  await go(MOCK)
+  await startClarify(FUNNY)
+  await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
+  await noHScroll('[L3] 추가 질문 화면', 375)
+  await shot('17_clarify_375')
+  await viewport(1280)
+
+  // "다음"을 판단 요청 중에 두 번 눌러도 판단 요청은 1번 (실제 백엔드, 보내는 요청 수를 셈)
+  //   "다음"은 요청을 보내는 동안 같은 화면에 머물러서 실제로 두 번 눌릴 수 있다 (검색 버튼 점검과 다름)
+  await go(REAL)
+  await startClarify(FUNNY)
+  await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
+  await pickChoice('유쾌하고 가벼운')
+  const clarifyPosts = []
+  const countClarify = (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && m.params.request.url.endsWith('/api/preferences/clarify')) clarifyPosts.push(m.params.request.postData ?? '')
+  }
+  eventHandlers.push(countClarify)
+  await ev(`(() => { const b = document.querySelector('.clarify-question button[type=submit]'); b.click(); b.click(); return true })()`)
+  await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))
+  await sleep(500)
+  eventHandlers.splice(eventHandlers.indexOf(countClarify), 1)
+  ok('[L3] 질문 화면 "다음"을 두 번 눌러도 판단 요청은 1번 (real)', clarifyPosts.length === 1, `${clarifyPosts.length}개`)
+
   // ===== 추천 이유가 빈 글자 / 공백뿐일 때 (real, 응답만 바꿔치기 — 백엔드는 그대로) =====
   // 브라우저가 받은 /api/recommend 응답에서 1번 책 reason 을 "", 2번 책을 "   " 로 바꿔 화면에 넘긴다
   await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/recommend', requestStage: 'Response' }] })
@@ -455,7 +672,7 @@ try {
     })
   })
   await go(REAL)
-  await search('모험')
+  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   const reasonLines = await ev(`[...document.querySelectorAll('.card')].map(c => !!c.querySelector('.card-reason'))`)
   ok('이유가 빈 글자·공백뿐이면 카드에 이유 줄 없음 (나머지 카드는 있음)', JSON.stringify(reasonLines) === JSON.stringify([false, false, true]), JSON.stringify(reasonLines))
@@ -553,7 +770,7 @@ try {
 
   // ----- ♡ 버튼 · 이어서 담기 -----
   await go(MOCK)
-  await search('모험')
+  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   ok('[♡] 결과 카드마다 "♡ 내 책장에 담기" (aria-pressed=false), 카드 버튼과 형제', await ev(`(() => { const b = [...document.querySelectorAll('.card-save')]; return b.length === 3 && b.every(x => x.textContent === '♡ 내 책장에 담기' && x.getAttribute('aria-pressed') === 'false' && x.parentElement.tagName === 'LI' && x.previousElementSibling.classList.contains('card')) && document.querySelectorAll('.card button').length === 0 })()`))
   await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
@@ -600,7 +817,7 @@ try {
   await noHScroll('[로그인] 로그인 전 헤더', 375)
   await mockLogin()
   await waitFor(`!!document.querySelector('.site-user')`)
-  await search('모험')
+  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await noHScroll('[로그인] 로그인 후 헤더 + 결과 카드 ♡', 375)
   ok('[♡] 375px: 카드 ♡는 하트만 보이고(글자는 낭독기용), 제목과 겹치지 않음', await ev(`(() => { const b = document.querySelector('.card-save').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(document.querySelector('.card-title')); return b.width < 50 && document.querySelector('.card-save').textContent === '♡ 내 책장에 담기' && [...r.getClientRects()].every(x => x.right <= b.left + 1 || x.top >= b.bottom - 1) })()`))
@@ -672,7 +889,7 @@ try {
   ok('[real] 없는 아이디 → 서버 401 → "아이디 또는 비밀번호가 틀렸어요"', await waitFor(`document.querySelector('.auth-error')?.textContent === '아이디 또는 비밀번호가 틀렸어요'`))
   ok('[real] 로그인 안 함: document.cookie 에 세션 값 없음', !(await ev(`document.cookie.includes('readable_session')`)))
   await clickText('.site-header button', '책 찾기')
-  await search('모험')
+  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
   ok('[real] 로그인 전 ♡ → 로그인 필요 안내 (검색 결과는 그대로)', await waitFor(`!!document.querySelector('.login-required') && document.querySelectorAll('.card').length === 3`))
@@ -725,7 +942,7 @@ try {
       })
     })
     await go(REAL)
-    await search('모험')
+    await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
     await waitFor(`document.querySelectorAll('.card').length === 3`)
     await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
     await waitFor(`!!document.querySelector('.login-required')`)

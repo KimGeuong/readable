@@ -123,6 +123,45 @@ export function buildRecommenderQuery(query: string, answers: readonly ClarifyAn
 }
 
 // ---------------------------------------------------------------------------
+// 화면 표시용 (서버에는 보내지 않음, L3 5단계)
+// ---------------------------------------------------------------------------
+
+/** 답 하나의 값들 (고른 것 + 직접 입력). 건너뛰었으면 빈 목록 */
+export function answerValues(answer: ClarifyAnswer): string[] {
+  if (answer.skipped) return []
+  const text = normalizeAnswerText(answer.text)
+  return [...answer.choices, ...(text ? [text] : [])]
+}
+
+/**
+ * 결과 화면 위 "추가로 고른 취향" 요약 (작업지시서 5장: "분위기 – …, 이야기 – …")
+ * 건너뛴 답은 빼고, 남는 것이 없으면 null (요약 줄을 그리지 않음)
+ */
+export function summarizeAnswers(answers: readonly ClarifyAnswer[]): string | null {
+  const parts = answers
+    .filter((a) => answerValues(a).length > 0)
+    .map((a) => `${questionOf(a.question_id).name} – ${answerValues(a).join(', ')}`)
+  return parts.length > 0 ? parts.join(', ') : null
+}
+
+/** 두 답이 같은지 (이전으로 돌아갔다가 바꾸지 않고 다음을 눌렀는지 볼 때) */
+export function sameAnswer(a: ClarifyAnswer | undefined, b: ClarifyAnswer | undefined): boolean {
+  if (!a || !b) return false
+  return (
+    a.question_id === b.question_id &&
+    a.skipped === b.skipped &&
+    normalizeAnswerText(a.text) === normalizeAnswerText(b.text) &&
+    a.choices.length === b.choices.length &&
+    a.choices.every((c, i) => c === b.choices[i])
+  )
+}
+
+/** 직접 입력에서 쓸 수 없는 문자(줄바꿈·제어·보이지 않는 서식 문자)를 지운다 (입력하는 동안) */
+export function stripForbiddenText(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
+}
+
+// ---------------------------------------------------------------------------
 // [임시] 언어권 · 형식 kdc 규칙 — backend/app/literature_rules.py 와 같음 (가짜 API용)
 // ---------------------------------------------------------------------------
 

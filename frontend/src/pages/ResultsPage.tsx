@@ -12,6 +12,7 @@ import { genreLabel } from '../constants/genres.ts'
 import { useApi } from '../hooks/useApi.ts'
 import type { RecommendRequest } from '../types/api.ts'
 import { toUserMessage } from '../utils/errorMessage.ts'
+import { summarizeAnswers } from '../utils/preferenceRules.ts'
 
 // L3 로딩 보완 문구 (작업지시서 5장, 그대로 쓰기)
 const LOADING_GUIDE = '말씀해 주신 취향에 맞는 책을 살펴보고 있어요. 추천할 책을 찾으면 바로 보여드릴게요.'
@@ -45,6 +46,8 @@ export function ResultsPage({
   // request 가 바뀔 때만 새 요청 함수를 만든다 (useCallback)
   const load = useCallback(() => recommend(request), [request])
   const { state, retry } = useApi(load)
+  // L3: 추가 질문에서 고른 답 요약 (건너뛴 답은 빼고, 없으면 줄을 그리지 않음)
+  const answersSummary = summarizeAnswers(request.answers ?? [])
 
   return (
     <section>
@@ -70,9 +73,11 @@ export function ResultsPage({
         <div>
           <p className="section-eyebrow">FOR YOU · 책 추천</p>
           <h1>이런 책은 어떠세요?</h1>
+          {/* L3: "검색 문장 :" → "처음 요청:" (작업지시서 3-6). 장르 표시는 장르 드롭다운을 없애는 6단계까지 그대로 */}
           <p className="results-query">
-            검색 문장 : “<strong>{request.query}</strong>” · {genreLabel(request.genre)}
+            처음 요청: “<strong>{request.query}</strong>” · {genreLabel(request.genre)}
           </p>
+          {answersSummary && <p className="results-query results-answers">추가로 고른 취향: {answersSummary}</p>}
         </div>
         <button type="button" className="secondary" onClick={onBack}>
           <span aria-hidden="true">⌕ </span>다른 문장으로 검색
