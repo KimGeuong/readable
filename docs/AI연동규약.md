@@ -236,7 +236,7 @@ class Clarifier(Protocol):
 
 ## 10. 추천 구조 · ML 규격 Mock (L4, `docs/추천구조_ML규격_작업지시.md`)
 
-> L4는 단계별로 채웁니다. 지금은 2단계(수요 점수)까지. 취향 모델 약속·`ml_mock` 추천기는 3·4단계에서 추가합니다.
+> L4는 단계별로 채웁니다. 지금은 3단계(취향 모델 약속)까지. `ml_mock` 추천기는 4단계에서 추가합니다.
 
 ### 10-1. 수요 예측 CSV 불러오기 (L4 2단계)
 - 받을 파일: ML팀 수요 예측 CSV (9-1). 우리 DB 표 `demand_scores`에 그대로 담음 (`docs/DB구조.md` 9장)
@@ -254,3 +254,36 @@ class Clarifier(Protocol):
   - **쓸 줄(우리 DB에 있는 책)이 0개면 아무것도 쓰지 않고 멈춤** (전체 교체로 표가 실수로 비는 것 방지)
   - ⚠️ 그래서 ML팀 파일을 한 번 불러오면, 시연용 가짜 수요 점수(L4 5단계 문학 샘플의 `sample-fake-0.1`)도 함께 사라짐
 - 참고: 작업지시서 3-3에는 "같은 isbn은 교체"라고 적혀 있지만, 1단계 질문에서 **표 전체 교체**로 정했습니다 (작업지시서 원문은 그대로 둠)
+
+### 10-2. 취향 모델 약속 `TasteModel` (L4 3단계, `backend/app/taste_model.py`)
+ML팀 Endpoint와 같은 모양입니다. 진짜 모델을 붙일 때는 **이 약속을 지키는 클래스 하나**를 만들면 됩니다.
+
+```python
+TasteRequest(query, answers, preferences, genre, lib_codes, max_candidates=50)
+  # query: 원문 (추가 질문 답을 합치기 전)
+  # answers: [{question_id, choices, text, skipped}]
+  # preferences: {regions, forms, story_types, moods, topics} 또는 None
+TasteResponse(model_version: str, inference_ms: int, items: [TasteItem(isbn13, taste_score 0~1, keywords [str])])
+  # items: 최대 50개, 점수 높은 순
+class TasteModel(Protocol):
+    def candidates(self, db, request: TasteRequest) -> TasteResponse: ...
+```
+
+**모델 출력 검사 `check_taste_output` (백엔드 안전장치)** — 진짜 모델이 이상한 값을 줘도 화면까지 가지 않게
+| 경우 | 처리 |
+|---|---|
+| isbn13이 13자리 숫자 글자가 아님 (숫자형 `9790000000001`, `9.79E+12`, 공백 포함 등) | 그 줄 버림 |
+| taste_score가 숫자가 아님 · 0~1 밖 · nan · inf · true/false | 그 줄 버림 |
+| 앞에서 이미 나온 isbn13 | 뒤의 줄 버림 (처음 것만) |
+| 검사를 통과한 줄이 50개 넘음 | 앞 50개만 |
+| keywords | 문자열 · 1~20자만, 앞에서 5개만. 목록이 아니면 빈 목록 |
+- 로그에는 **개수만** (받은 줄 · 버린 줄 · 자른 줄). isbn · 점수 · 키워드 값은 남기지 않음
+
+**가짜 취향 모델 `MockTasteModel` (지금 쓰는 것, `model_version="mock-taste-0.1"`)**
+- 후보: 소장 + 인기 제외 + 장르(`filter_candidates`) → 언어권·형식을 골랐으면 kdc 임시 규칙(`literature_rules.matches`)
+- 물어본 단어: 원문 + 건너뛰지 않은 답(선택·직접 입력) + 설문의 이야기 유형·분위기·주제에 들어 있는 **키워드 사전(`MOCK_KEYWORDS` 25개)** 단어 (부분 글자, 예: "따뜻하고 잔잔한" → 따뜻·잔잔)
+- 책의 키워드: 물어본 단어 중 책 제목 + 소개에 있는 것 (사전 순서, 최대 5개)
+- 취향 점수: `0.30 + SHA-256("taste|원문|isbn13") 첫 바이트/255 × 0.40` + 키워드 하나당 0.15, 최대 1.0, 소수 둘째 자리 → 같은 입력이면 항상 같음
+- 점수 높은 순(같으면 isbn 순), 최대 50개. `inference_ms`는 실제 걸린 시간
+
+**ML팀이 바꿀 곳 (12월)**: `TasteModel`을 지키는 새 클래스(Endpoint 호출, 키는 `backend/.env`에만) + `RECOMMENDER` 이름 하나 (4단계에서 정리)
