@@ -77,7 +77,7 @@ def test_추천기는_서버시작때_한번만(client):
 class FakeRecommender:
     """AI 추천기 흉내: 이유를 주는 책, 안 주는 책, DB에 없는 책을 섞어서 반환"""
 
-    def recommend(self, db, query, genre, lib_codes, top_k):
+    def recommend(self, db, query, genre, lib_codes, top_k, *, context=None):  # L4 1단계 허락(11/26)
         return [
             Recommendation(isbn13=B2, score=0.9, reason="AI가 준 이유"),
             Recommendation(isbn13=NOT_IN_DB, score=0.8, reason="DB에 없는 책"),

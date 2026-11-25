@@ -2,6 +2,7 @@
 
 비밀번호를 코드에 직접 쓰지 않기 위해, 모든 접속 정보는 .env 에서 가져온다.
 """
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,6 +18,40 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 def get_recommender_name() -> str:
     """사용할 추천기 이름 (없으면 mock)"""
     return os.getenv("RECOMMENDER", "mock")
+
+
+DEFAULT_TASTE_WEIGHT = 0.8
+DEFAULT_DEMAND_WEIGHT = 0.2
+WEIGHT_SUM_TOLERANCE = 0.001
+
+
+def _read_weight(name: str, default: float) -> float:
+    """가중치 하나 읽기: 없거나 비면 기본값, 0~1 숫자가 아니면 오류 (이름만 알리고 값은 넣지 않음)"""
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"{name} 는 0~1 사이 숫자여야 합니다.") from None
+    if not (math.isfinite(value) and 0 <= value <= 1):
+        raise ValueError(f"{name} 는 0~1 사이 숫자여야 합니다.")
+    return value
+
+
+def get_score_weights() -> tuple[float, float]:
+    """추천기 ml_mock 의 최종 점수 비율 (취향, 수요) — L4 작업지시서 3-8
+
+    최종 점수 = TASTE_WEIGHT × 취향 점수 + DEMAND_WEIGHT × 수요 점수
+    - 둘 다 없으면 0.8 / 0.2
+    - 각각 0~1 숫자, 두 값의 합이 1 (±0.001) 이어야 한다
+    RECOMMENDER 와 상관없이 서버가 켜질 때 항상 검사한다 (오타를 바로 알게, 결정기록 11/26 L4 1단계)
+    """
+    taste = _read_weight("TASTE_WEIGHT", DEFAULT_TASTE_WEIGHT)
+    demand = _read_weight("DEMAND_WEIGHT", DEFAULT_DEMAND_WEIGHT)
+    if abs(taste + demand - 1) > WEIGHT_SUM_TOLERANCE:
+        raise ValueError("TASTE_WEIGHT 와 DEMAND_WEIGHT 의 합은 1 이어야 합니다 (예: 0.8 과 0.2).")
+    return taste, demand
 
 
 def get_clarifier_name() -> str:

@@ -201,3 +201,30 @@ def literature_client():
             db.add(Holding(lib_code="SAMPLE001", isbn13=isbn13))
         db.commit()
     yield from _client_with(TestSession)
+
+
+# ---------- 추천 구조·ML 규격 Mock L4에서 추가 (위의 기존 픽스처는 그대로) ----------
+
+
+@pytest.fixture(autouse=True)
+def _score_weights_default(monkeypatch):
+    """모든 테스트에서 TASTE_WEIGHT · DEMAND_WEIGHT 를 비운다 (= 기본 0.8 / 0.2)
+
+    내 backend/.env 에 0.5 / 0.6 처럼 시험용 값을 넣어 둬도 테스트 결과가 같게.
+    다른 가중치는 각 테스트에서 monkeypatch.setenv 로 따로 시험한다.
+    """
+    for name in ("TASTE_WEIGHT", "DEMAND_WEIGHT"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def ml_mock_db_factory():
+    """[샘플] 데이터가 든 테스트 DB (수요 점수는 비어 있음 → 테스트가 필요한 만큼 넣는다)"""
+    return _make_session_factory(with_sample=True)
+
+
+@pytest.fixture
+def ml_mock_client(ml_mock_db_factory, monkeypatch):
+    """RECOMMENDER=ml_mock 으로 켠 API (ml_mock_db_factory 와 같은 DB)"""
+    monkeypatch.setenv("RECOMMENDER", "ml_mock")
+    yield from _client_with(ml_mock_db_factory)

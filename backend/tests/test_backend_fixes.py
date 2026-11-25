@@ -21,7 +21,7 @@ class ReasonRecommender:
     def __init__(self, reasons: dict[str, str | None]):
         self.reasons = reasons
 
-    def recommend(self, db, query, genre, lib_codes, top_k):
+    def recommend(self, db, query, genre, lib_codes, top_k, *, context=None):  # L4 1단계 허락(11/26)
         return [
             Recommendation(isbn13=isbn, score=round(0.9 - i * 0.1, 2), reason=reason)
             for i, (isbn, reason) in enumerate(self.reasons.items())

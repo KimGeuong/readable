@@ -39,7 +39,10 @@ docker compose up -d db
 ```
 
 ## 설정
-- 추천기 선택: `.env`의 `RECOMMENDER` (지금은 `mock`만 가능, 없으면 mock). 서버가 켜질 때 한 번 읽으므로 바꾸면 재시작하세요 (`docker compose up -d`).
+- 추천기 선택: `.env`의 `RECOMMENDER` (`mock` · `ml_mock`, 없으면 mock, 모르는 값이면 서버가 켜지지 않음). 서버가 켜질 때 한 번 읽으므로 바꾸면 `docker compose up -d --force-recreate api`.
+  - `ml_mock` (L4): 취향(가짜 취향 모델) × `TASTE_WEIGHT` + 수요(`demand_scores` 표) × `DEMAND_WEIGHT`. **수요 점수가 없는 책은 추천하지 않으므로** 기본 샘플 DB만 있으면 결과가 비어 있습니다 (5단계 문학 샘플 스크립트로 채움)
+  - `TASTE_WEIGHT`·`DEMAND_WEIGHT` (선택, 기본 0.8 / 0.2): 각각 0~1, 합 = 1. 어기면 `RECOMMENDER`와 상관없이 서버가 켜지지 않음 (`docker compose logs api`에 이유)
+  - 규칙: [docs/AI연동규약.md](../docs/AI연동규약.md) 10장
 - 추가 질문 판단기 선택 (L3): `.env`의 `CLARIFIER` (지금은 `mock`만, 없거나 비면 mock, 모르는 값이면 서버가 켜지지 않음). `.env`에 넣지 않아도 됩니다.
   - `POST /api/preferences/clarify`: 로그인·쿠키 없음, 출처 검사 대상 아님 (`/api/recommend`와 같은 취급)
   - `/api/recommend`의 선택 칸 `answers`·`preferences`: 안 보내면 전과 완전히 같음. 규칙은 [docs/API명세.md](../docs/API명세.md)
@@ -122,6 +125,7 @@ backend/
     clarifier.py   추가 질문 판단 모듈 (Mock 단어 규칙, 나중에 AI로 교체, L3)
     literature_rules.py [임시] 언어권·형식 kdc 규칙 (실데이터 칸이 오면 교체, L3)
     taste_model.py 취향 모델 약속(ML팀 Endpoint 모양) + 가짜 취향 모델 + 모델 출력 검사 (L4)
+    ml_mock_recommender.py 추천기 ml_mock: 취향 후보 → 검사 → 한 번 더 거르기 → 수요 합치기 → 최종 점수 · 이유 (L4)
     mock_data.py   [샘플] 가짜 데이터 (seed 스크립트와 테스트만 사용)
     routers/       주소별 기능 (health, recommend, books, libraries, auth, bookshelf, google_auth, preferences)
   scripts/
@@ -135,6 +139,7 @@ backend/
     test_tables.py 로그인용 표 3개와 create_tables 테스트
     test_demand_csv.py 수요 점수 표와 CSV 불러오기 테스트 (L4)
     test_taste_model.py 취향 모델 약속 · 가짜 취향 모델 · 출력 검사 테스트 (L4)
+    test_ml_mock_recommender.py ml_mock 추천기 · context · 가중치 설정 · mock 결과 그대로 테스트 (L4)
     test_google_config.py 구글 로그인 설정(GOOGLE_… 셋 다/없음)과 oauth_accounts 표 테스트
     test_google_start.py 구글 로그인 enabled·start API 테스트 (구글에 접속하지 않음)
     test_google_callback.py 구글 로그인 callback 테스트 (토큰 교환을 가짜로 바꿔치기)

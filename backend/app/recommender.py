@@ -10,7 +10,7 @@
   2) build_recommender()에 RECOMMENDER 이름 하나를 추가하면 된다.
 """
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from fastapi import Request
@@ -28,6 +28,18 @@ class Recommendation:
     reason: str | None = None  # 추천기가 이유를 주면 사용, 없으면 router가 기본 문장을 붙임
 
 
+@dataclass
+class RecommendContext:
+    """추천기에 "칸으로" 넘기는 요청 내용 (L4 작업지시서 3-7, 선택 인자)
+
+    query(합친 문장)와 별도로, ML 규격 추천기가 원문 · 답 · 설문을 칸 그대로 쓸 수 있게 한다.
+    MockRecommender 는 받기만 하고 쓰지 않는다 → 결과가 전과 같다.
+    """
+    query: str  # 원문 (추가 질문 답을 합치기 전)
+    answers: list[dict] = field(default_factory=list)  # [{question_id, choices, text, skipped}]
+    preferences: dict | None = None  # {regions, forms, story_types, moods, topics} 또는 None
+
+
 class Recommender(Protocol):
     """추천기가 지켜야 할 약속. Mock이든 AI든 이 모양의 recommend()만 있으면 된다."""
 
@@ -38,6 +50,8 @@ class Recommender(Protocol):
         genre: str | None,
         lib_codes: list[str] | None,
         top_k: int,
+        *,
+        context: RecommendContext | None = None,  # L4: 선택 인자 (없으면 query 만 보고 추천)
     ) -> list[Recommendation]: ...
 
 
@@ -126,7 +140,8 @@ def fake_score(query: str, isbn13: str) -> float:
 class MockRecommender:
     """규칙 기반 임시 추천기: 규칙을 통과한 책 전부에 가짜 점수를 매겨 top_k개"""
 
-    def recommend(self, db, query, genre, lib_codes, top_k):
+    def recommend(self, db, query, genre, lib_codes, top_k, *, context=None):
+        # context(L4)는 받기만 하고 쓰지 않는다 → 결과가 전과 완전히 같다
         isbns = filter_candidates(db, None, genre, lib_codes)
         recs = [Recommendation(isbn13=i, score=fake_score(query, i)) for i in isbns]
         # 점수 높은 순, 점수가 같으면 ISBN 순 (항상 같은 순서가 나오게)
@@ -142,8 +157,17 @@ def build_recommender(name: str) -> Recommender:
     name = name.strip().lower()
     if name == "mock":
         return MockRecommender()
-    # 나중에 추가 예: if name == "azure": return AzureMlRecommender(...)
-    raise ValueError(f"알 수 없는 RECOMMENDER 값입니다: {name!r} (사용 가능: mock)")
+    if name == "ml_mock":
+        # L4: ML 규격 Mock 추천기 (취향 × TASTE_WEIGHT + 수요 × DEMAND_WEIGHT).
+        # 함수 안에서 불러오는 이유: 그 파일들이 이 파일(filter_candidates 등)을 불러 쓰므로, 위에서 부르면 서로 불러오는 문제가 생김
+        from app.config import get_score_weights
+        from app.ml_mock_recommender import MlMockRecommender
+        from app.taste_model import MockTasteModel
+
+        taste_weight, demand_weight = get_score_weights()
+        return MlMockRecommender(MockTasteModel(), taste_weight, demand_weight)
+    # 나중에 추가 예: if name == "azure_ml": return MlMockRecommender(AzureTasteModel(...), ...)
+    raise ValueError(f"알 수 없는 RECOMMENDER 값입니다: {name!r} (사용 가능: mock, ml_mock)")
 
 
 def get_recommender(request: Request) -> Recommender:

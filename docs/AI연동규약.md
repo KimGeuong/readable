@@ -236,7 +236,7 @@ class Clarifier(Protocol):
 
 ## 10. 추천 구조 · ML 규격 Mock (L4, `docs/추천구조_ML규격_작업지시.md`)
 
-> L4는 단계별로 채웁니다. 지금은 3단계(취향 모델 약속)까지. `ml_mock` 추천기는 4단계에서 추가합니다.
+> L4는 단계별로 채웁니다. 지금은 4단계(`ml_mock` 추천기)까지. 문학 샘플 책은 5단계.
 
 ### 10-1. 수요 예측 CSV 불러오기 (L4 2단계)
 - 받을 파일: ML팀 수요 예측 CSV (9-1). 우리 DB 표 `demand_scores`에 그대로 담음 (`docs/DB구조.md` 9장)
@@ -286,4 +286,36 @@ class TasteModel(Protocol):
 - 취향 점수: `0.30 + SHA-256("taste|원문|isbn13") 첫 바이트/255 × 0.40` + 키워드 하나당 0.15, 최대 1.0, 소수 둘째 자리 → 같은 입력이면 항상 같음
 - 점수 높은 순(같으면 isbn 순), 최대 50개. `inference_ms`는 실제 걸린 시간
 
-**ML팀이 바꿀 곳 (12월)**: `TasteModel`을 지키는 새 클래스(Endpoint 호출, 키는 `backend/.env`에만) + `RECOMMENDER` 이름 하나 (4단계에서 정리)
+### 10-3. 추천기 `ml_mock` (L4 4단계, `backend/app/ml_mock_recommender.py`)
+켜는 법: `backend/.env`에 `RECOMMENDER=ml_mock` → `docker compose up -d --force-recreate api`. 없거나 `mock`이면 **지금과 완전히 같음**.
+
+```
+router (/api/recommend)
+  └ recommender.recommend(db, 합친 문장, genre, lib_codes, top_k, context=RecommendContext(원문, 답, 설문))
+       MlMockRecommender
+         1) TasteModel.candidates(TasteRequest)   ← 지금은 MockTasteModel
+         2) check_taste_output (이상한 줄 버림, 50개)
+         3) filter_candidates (소장 · 인기 제외 · 장르 · 도서관) — 진짜 모델 대비 한 번 더
+         4) demand_scores 와 합치기 (한 번에 조회) → 수요 점수 없는 책은 뺌
+         5) 최종 = TASTE_WEIGHT × 취향 + DEMAND_WEIGHT × 수요 (소수 둘째 자리)
+         6) (최종 ↓, 취향 ↓, isbn ↑) → top_k (적으면 채우지 않음)
+  └ (L3 그대로) 언어권·형식을 골랐으면 router 가 50권을 받아 kdc 규칙으로 한 번 더 거름
+```
+
+- **추천기 약속 확장 (선택 인자)**: `recommend(db, query, genre, lib_codes, top_k, *, context=None)`. `RecommendContext(query=원문, answers=[{question_id, choices, text, skipped}], preferences={5묶음} 또는 None)`. router는 두 호출(일반 · 50권) 모두 넘김. `MockRecommender`는 받기만 하고 쓰지 않음
+- **설정** (`backend/.env`, 모두 선택. 어기면 서버 시작 실패 — `RECOMMENDER`와 상관없이 항상 검사)
+  | 이름 | 기본 | 규칙 |
+  |---|---|---|
+  | `RECOMMENDER` | `mock` | `mock` · `ml_mock` |
+  | `TASTE_WEIGHT` | `0.8` | 0~1 숫자 |
+  | `DEMAND_WEIGHT` | `0.2` | 0~1 숫자, 두 값의 합 = 1 (±0.001) |
+- **추천 이유**: 키워드가 있으면 `[샘플] 취향 키워드 '성장 · 가족'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)` (최대 3개, " · "로). 숫자 · 퍼센트가 들어간 키워드는 이유에 넣지 않음(PM 6.2). 키워드가 없으면 router의 기본 문장
+- **로그**: `ml_mock 추천: 모델 <버전>, 모델 후보 n권, 검사·규칙 통과 n권, 수요 있음 n권, 모델 n ms, 전체 n ms` — 검색 문장 · 답 · 설문 · 키워드 값은 남기지 않음
+- 응답 모양(`/api/recommend`)은 그대로. `score`·`reason`의 뜻만 달라짐 (`docs/API명세.md`)
+
+**ML팀이 바꿀 곳 (12월)**
+| 바꿀 것 | 파일 | 무엇을 |
+|---|---|---|
+| 진짜 취향 모델 | 새 파일 (예: `app/azure_taste_model.py`) | `TasteModel` 약속(`candidates(db, request) -> TasteResponse`)을 지키는 클래스. Endpoint 주소 · 키는 `backend/.env`에만, 10초 제한 안에서 |
+| 추천기 이름 | `app/recommender.py`의 `build_recommender` | 예: `"azure_ml"` → `MlMockRecommender(AzureTasteModel(...), 가중치)` 한 줄. 검사 · 거르기 · 수요 합치기 · 이유는 그대로 재사용 |
+| 수요 점수 | `scripts/load_demand_csv.py` | ML팀 CSV를 불러오기 (10-1) |
