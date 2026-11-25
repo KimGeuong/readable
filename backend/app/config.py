@@ -19,6 +19,11 @@ def get_recommender_name() -> str:
     return os.getenv("RECOMMENDER", "mock")
 
 
+def get_clarifier_name() -> str:
+    """사용할 추가 질문 판단기 이름 (없거나 빈 값이면 mock, L3)"""
+    return os.getenv("CLARIFIER") or "mock"
+
+
 DEFAULT_CORS_ORIGINS = "http://localhost:5173"
 
 

@@ -4,17 +4,26 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import get_cookie_secure, get_cors_origins, get_google_settings, get_recommender_name
+from app.clarifier import build_clarifier
+from app.config import (
+    get_clarifier_name,
+    get_cookie_secure,
+    get_cors_origins,
+    get_google_settings,
+    get_recommender_name,
+)
 from app.log_filter import install_access_log_filter
 from app.origin_check import OriginCheckMiddleware
 from app.recommender import build_recommender
-from app.routers import auth, books, bookshelf, google_auth, health, libraries, recommend
+from app.routers import auth, books, bookshelf, google_auth, health, libraries, preferences, recommend
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 서버가 켜질 때 한 번만 실행: .env 의 RECOMMENDER 값으로 추천기를 만들어 보관
     app.state.recommender = build_recommender(get_recommender_name())
+    # L3: .env 의 CLARIFIER 값(없으면 mock)으로 추가 질문 판단기를 만들어 보관. 모르는 이름이면 서버가 켜지지 않음
+    app.state.clarifier = build_clarifier(get_clarifier_name())
     # .env 의 COOKIE_SECURE 에 오타가 있으면 첫 로그인 때가 아니라 서버가 켜질 때 바로 알 수 있게 (로그인 L1)
     get_cookie_secure()
     # 구글 로그인(L2): .env 의 GOOGLE_… 셋 중 일부만 있거나 돌아올 주소가 틀리면 서버가 켜질 때 바로 멈춘다
@@ -52,3 +61,4 @@ app.include_router(libraries.router)
 app.include_router(auth.router)  # 로그인 L1: /api/auth/...
 app.include_router(bookshelf.router)  # 로그인 L1: /api/bookshelf
 app.include_router(google_auth.router)  # 구글 로그인 L2: /api/auth/google/...
+app.include_router(preferences.router)  # 추가 질문 L3: /api/preferences/clarify

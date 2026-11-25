@@ -9,9 +9,24 @@ Pydantic 모델을 쓰면 FastAPI가 자동으로
 import re
 import unicodedata
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from app.preferences import (
+    ANSWER_TEXT_MAX,
+    CLARIFY_QUESTIONS_BY_ID,
+    MAX_QUESTIONS,
+    PREFERENCE_GROUPS,
+)
 
 # 검색 문장 최대 길이: 프론트 입력칸(maxLength=500)과 같다
 QUERY_MAX_LENGTH = 500
@@ -32,6 +47,124 @@ class Holding(BaseModel):
     homepage: str
 
 
+# ---------------------------------------------------------------------------
+# 추가 질문·취향 설문 L3 (작업지시서 3-3 · 3-4)
+#   화면도 같은 규칙으로 막지만, API를 직접 부르는 경우를 위해 서버가 다시 검사한다 (위반 → 422).
+#   ⚠️ 여기서 검사하는 값(검색 문장·답·설문)은 로그에 남기지 않는다.
+# ---------------------------------------------------------------------------
+
+def _no_duplicates(values: list[str]) -> bool:
+    return len(values) == len(set(values))
+
+
+class ClarifyAnswer(BaseModel):
+    """추가 질문에 대한 답 하나
+
+    - choices: 고른 선택지 (그 질문의 선택지 안의 값만, 중복 금지)
+    - text: 직접 입력 (선택). 앞뒤 공백을 지운 뒤 1~100자, 비면 null. 줄바꿈·제어·보이지 않는 서식 문자 금지
+    - skipped: "잘 모르겠어요/상관없어요" → true 면 choices 는 비고 text 는 null
+    """
+    question_id: Literal["mood", "theme"] = Field(..., description="질문 id: mood 또는 theme")
+    choices: list[str] = Field(default_factory=list, description="고른 선택지 (여러 개)")
+    text: str | None = Field(None, description="직접 입력 (선택, 앞뒤 공백을 뺀 1~100자)")
+    skipped: bool = Field(False, description="건너뛰었으면 true")
+
+    @field_validator("text")
+    @classmethod
+    def _check_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            return None  # 공백뿐이면 "입력 안 함"
+        if len(value) > ANSWER_TEXT_MAX:
+            raise ValueError("직접 입력은 100자까지")
+        # 닉네임과 같은 금지 문자 규칙 (NICKNAME_FORBIDDEN_CATEGORIES 는 이 파일 아래쪽, 검사할 때 읽음)
+        if any(unicodedata.category(ch) in NICKNAME_FORBIDDEN_CATEGORIES for ch in value):
+            raise ValueError("직접 입력에 쓸 수 없는 문자")
+        return value
+
+    @model_validator(mode="after")
+    def _check_answer(self) -> "ClarifyAnswer":
+        options = CLARIFY_QUESTIONS_BY_ID[self.question_id].options
+        if not _no_duplicates(self.choices):
+            raise ValueError("같은 선택지를 두 번 고름")
+        if any(choice not in options for choice in self.choices):
+            raise ValueError("그 질문의 선택지가 아님")
+        if self.skipped:
+            if self.choices or self.text is not None:
+                raise ValueError("건너뛴 답에는 선택·입력이 없어야 함")
+        elif not self.choices and self.text is None:
+            raise ValueError("선택이나 직접 입력이 하나 이상 있어야 함")
+        return self
+
+
+def _check_answer_list(answers: list[ClarifyAnswer]) -> list[ClarifyAnswer]:
+    if not _no_duplicates([a.question_id for a in answers]):
+        raise ValueError("같은 질문에 두 번 답함")
+    return answers
+
+
+# 답 목록: 0~2개, 같은 질문 두 번 금지 (clarify · recommend 가 같이 씀)
+AnswerList = Annotated[
+    list[ClarifyAnswer],
+    Field(max_length=MAX_QUESTIONS),
+    AfterValidator(_check_answer_list),
+]
+
+
+class Preferences(BaseModel):
+    """취향 설문에서 고른 값 (5묶음, 모두 여러 개 선택)
+
+    - 묶음 칸을 안 보내면 빈 목록. 모르는 묶음 이름은 422 (extra="forbid")
+    - 값은 preferences.py 목록 안에서만, 중복 금지 (→ 묶음마다 최대 선택지 수까지)
+    - 보낼 거면 전체에서 1개 이상
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    regions: list[str] = Field(default_factory=list, description="언어권")
+    forms: list[str] = Field(default_factory=list, description="형식")
+    story_types: list[str] = Field(default_factory=list, description="이야기 유형")
+    moods: list[str] = Field(default_factory=list, description="글의 분위기")
+    topics: list[str] = Field(default_factory=list, description="관심 주제")
+
+    @model_validator(mode="after")
+    def _check_values(self) -> "Preferences":
+        total = 0
+        for key, group in PREFERENCE_GROUPS.items():
+            values: list[str] = getattr(self, key)
+            if not _no_duplicates(values):
+                raise ValueError("같은 항목을 두 번 고름")
+            if any(v not in group.options for v in values):
+                raise ValueError("목록에 없는 항목")
+            total += len(values)
+        if total == 0:
+            raise ValueError("하나 이상 골라야 함")
+        return self
+
+
+class ClarifyRequest(BaseModel):
+    """POST /api/preferences/clarify 요청 본문"""
+    query: QueryText = Field(..., description="처음 검색 문장 (앞뒤 공백을 뺀 1~500자)")
+    answers: AnswerList = Field(default_factory=list, description="지금까지의 답 (0~2개)")
+
+
+class ClarifyQuestion(BaseModel):
+    """다음에 물을 질문"""
+    id: str
+    text: str
+    options: list[str]
+    multiple: bool = Field(True, description="여러 개 고를 수 있는지 (지금은 모두 true)")
+
+
+class ClarifyResponse(BaseModel):
+    """POST /api/preferences/clarify 응답"""
+    needs_clarification: bool = Field(..., description="질문을 더 할지")
+    asked: int = Field(..., description="지금까지 받은 답 수")
+    max_questions: int = Field(MAX_QUESTIONS, description="최대 질문 수 (2)")
+    question: ClarifyQuestion | None = Field(None, description="다음 질문 (needs_clarification=false 면 null)")
+
+
 class RecommendRequest(BaseModel):
     """POST /api/recommend 요청 본문"""
     query: QueryText = Field(
@@ -40,6 +173,11 @@ class RecommendRequest(BaseModel):
     genre: str | None = Field(None, description="장르 (선택)")
     lib_codes: list[str] | None = Field(None, description="도서관 코드 목록 (선택)")
     top_k: int = Field(5, ge=1, le=50, description="추천 받을 책 수 (기본 5)")
+    # ---- L3에서 추가한 선택 칸 (안 보내면 지금과 완전히 같다) ----
+    answers: AnswerList = Field(
+        default_factory=list, description="추가 질문의 답 (선택, 0~2개, clarify 와 같은 규칙)"
+    )
+    preferences: Preferences | None = Field(None, description="취향 설문에서 고른 값 (선택)")
 
 
 class RecommendedBook(BaseModel):

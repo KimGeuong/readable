@@ -162,3 +162,42 @@ def google_settings(monkeypatch):
     monkeypatch.setenv("GOOGLE_CLIENT_ID", FAKE_GOOGLE_CLIENT_ID)
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", FAKE_GOOGLE_CLIENT_SECRET)
     monkeypatch.setenv("GOOGLE_REDIRECT_URI", FAKE_GOOGLE_REDIRECT_URI)
+
+
+# ---------- 추가 질문·취향 설문 L3에서 추가 (위의 기존 픽스처는 그대로) ----------
+
+
+@pytest.fixture(autouse=True)
+def _clarifier_mock(monkeypatch):
+    """모든 테스트에서 CLARIFIER=mock (내 .env 에 다른 값이 있어도 테스트 결과가 같게)"""
+    monkeypatch.setenv("CLARIFIER", "mock")
+
+
+# 언어권·형식 테스트용 [샘플] 책 (테스트 메모리 DB에만 넣는다. mock_data.py · 실제 DB는 그대로)
+#   모두 SAMPLE001 소장, 인기 목록에 없음 → 추천 후보가 됨
+LITERATURE_BOOKS = [
+    ("9790000000101", "813.6", "[샘플] 한국 소설 둘"),
+    ("9790000000102", "811", "[샘플] 한국 시"),
+    ("9790000000103", "814", "[샘플] 한국 수필"),
+    ("9790000000104", "813.8", "[샘플] 한국 동화"),
+    ("9790000000105", "833", "[샘플] 일본 소설"),
+    ("9790000000106", "843", "[샘플] 영미 소설"),
+    ("9790000000107", "853", "[샘플] 기타 외국 소설"),
+]
+
+
+@pytest.fixture
+def literature_client():
+    """[샘플] 데이터 + 언어권·형식 테스트용 책 7권이 들어 있는 테스트 DB에 연결된 API"""
+    from app.models import Book, Holding
+
+    TestSession = _make_session_factory(with_sample=True)
+    with TestSession() as db:
+        for isbn13, kdc, title in LITERATURE_BOOKS:
+            db.add(Book(isbn13=isbn13, title=title, authors="샘플 작가", publisher="샘플출판사",
+                        kdc=kdc, description="언어권·형식 테스트용 (샘플)"))
+        db.flush()
+        for isbn13, _kdc, _title in LITERATURE_BOOKS:
+            db.add(Holding(lib_code="SAMPLE001", isbn13=isbn13))
+        db.commit()
+    yield from _client_with(TestSession)

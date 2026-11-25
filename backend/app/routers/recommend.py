@@ -4,15 +4,24 @@
   1) 추천기(recommender.py)에게 isbn13 + 점수 목록을 받고
   2) DB(crud.py)에서 책 제목·소장 도서관을 채워서
   3) 약속한 응답 모양(schemas.py)으로 돌려준다.
+
+L3(추가 질문·취향 설문)에서 추가한 것 — 선택 칸 answers · preferences 가 없으면 지금과 완전히 같다
+  - answers: 원문 + 답을 합친 문장을 추천기에 넘긴다 (Recommender 약속은 그대로)
+  - preferences 의 언어권·형식: 후보를 50권 받아 literature_rules.py 규칙으로 거른 뒤 top_k 권
+  - 둘이 같이 오면 둘 다 적용한다 (결정기록 11/25 L3 Q4)
+  - 기본 추천 이유(make_reason)는 원문 query 로 만든다
+  ⚠️ 검색 문장·답·설문은 저장하지 않고 로그에도 남기지 않는다
 """
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app import crud
 from app.db import get_db
+from app.literature_rules import CANDIDATE_LIMIT, matches
 from app.models import Book
+from app.preferences import CLARIFY_QUESTIONS_BY_ID
 from app.recommender import Recommender, get_recommender
-from app.schemas import RecommendedBook, RecommendRequest, RecommendResponse
+from app.schemas import ClarifyAnswer, RecommendedBook, RecommendRequest, RecommendResponse
 
 router = APIRouter(prefix="/api")
 
@@ -27,13 +36,42 @@ def has_text(value: str | None) -> bool:
     return bool(value and value.strip())
 
 
+def build_recommender_query(query: str, answers: list[ClarifyAnswer]) -> str:
+    """[임시] 추천기에 넘길 문장 = 원문 + 건너뛰지 않은 답마다 " / {질문 이름}: {고른 값들}, {직접 입력}"
+
+    예) "재미있는 책 / 분위기: 유쾌하고 가벼운 / 이야기: 가족, 고양이 이야기"
+    - 원문은 자르지 않는다 (500자를 넘어도 됨, 추천기 안에서만 쓰는 문장)
+    - 답이 없거나 모두 건너뛰었으면 원문 그대로 → 추천 결과가 전과 같다
+    """
+    parts = [query]
+    for answer in answers:
+        if answer.skipped:
+            continue
+        values = [*answer.choices, *([answer.text] if answer.text else [])]
+        parts.append(f"{CLARIFY_QUESTIONS_BY_ID[answer.question_id].name}: {', '.join(values)}")
+    return " / ".join(parts)
+
+
 @router.post("/recommend", response_model=RecommendResponse)
 def recommend(
     req: RecommendRequest,
     db: Session = Depends(get_db),  # 요청마다 DB 세션을 자동으로 받음
     recommender: Recommender = Depends(get_recommender),  # 지금 쓸 추천기를 자동으로 받음
 ):
-    recs = recommender.recommend(db, req.query, req.genre, req.lib_codes, req.top_k)
+    recommender_query = build_recommender_query(req.query, req.answers)
+    regions = req.preferences.regions if req.preferences else []
+    forms = req.preferences.forms if req.preferences else []
+
+    if regions or forms:
+        # 언어권·형식을 골랐으면: 후보를 넉넉히 받아 임시 규칙으로 거른 뒤 앞에서부터 top_k 권
+        candidates = recommender.recommend(db, recommender_query, req.genre, req.lib_codes, CANDIDATE_LIMIT)
+        candidate_books = crud.get_books(db, [r.isbn13 for r in candidates])
+        recs = [
+            r for r in candidates
+            if r.isbn13 in candidate_books and matches(candidate_books[r.isbn13].kdc, regions, forms)
+        ][: req.top_k]
+    else:
+        recs = recommender.recommend(db, recommender_query, req.genre, req.lib_codes, req.top_k)
 
     isbns = [r.isbn13 for r in recs]
     books = crud.get_books(db, isbns)
@@ -49,7 +87,7 @@ def recommend(
                 isbn13=book.isbn13,
                 title=book.title,
                 score=r.score,
-                # 추천기가 이유를 줬으면 그것을 글자 그대로, 없거나 공백뿐이면 기본 문장을 사용
+                # 추천기가 이유를 줬으면 그것을 글자 그대로, 없거나 공백뿐이면 기본 문장을 사용 (원문 query)
                 reason=r.reason if has_text(r.reason) else make_reason(req.query, book),
                 holdings=holdings[r.isbn13],
             )

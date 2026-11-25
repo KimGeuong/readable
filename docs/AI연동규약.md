@@ -184,3 +184,50 @@ RECOMMENDER=mock        # 지금 사용 가능한 값은 mock 하나
 | + | 후보 수 | AI에게 `top_k`를 몇 배로 요청할지 (제안: 50권) | 거른 뒤에도 5권이 남게 |
 | + | `reason` | AI가 줄지, 길이 제한 | 화면 카드에 그대로 표시 |
 | + | 테스트용 데이터 | AI팀과 백엔드가 같이 쓸 작은 샘플 질문·정답 목록 | 연결 후 결과가 맞는지 확인 |
+
+---
+
+## 9. 추가 질문 · 취향 설문 (L3, 11/25 회의 · 데이터·ML팀 답변 반영)
+
+> 근거: `docs/추가질문_로딩_작업지시.md` 3장 · 7장. 아래 9-1의 ML 규격은 **11/25 답변이고 바뀔 수 있습니다.**
+> L3에서는 **Recommender 약속(`recommend(db, query, genre, lib_codes, top_k)`)을 바꾸지 않습니다.** 새 규격에 맞춘 Mock은 L4에서 만듭니다.
+
+### 9-1. ML팀 답변 (11/25) 정리
+- **취향 모델 요청**: 문장 + 언어권 + 형식 + 분위기·소재 + 추가 질문 답
+- **취향 모델 응답**: 후보 **최대 50권**, 책마다 취향 점수(0~1)와 일치 키워드 → 백엔드가 검증(소장·인기 제외·언어권·형식)해서 5권
+- **수요 예측 CSV** (UTF-8): `isbn13, predicted_demand, demand_score(0~1), model_version, generated_at, prediction_start, prediction_end`. 예측값이 없는 책은 추천에서 뺌
+- **최종 점수** (L4): 취향 점수 × 0.8 + 수요 점수 × 0.2 (비율은 `.env` 설정값으로)
+- 배포 방식: Azure ML Online Endpoint (어려우면 FastAPI 추천 서버). 키는 `backend/.env`에만. 엔드포인트는 켜져 있는 동안 비용이 나가므로 시연 기간만
+- 응답 시간 목표 P95 5초, 화면 제한 10초 그대로
+- 데이터팀: books 표에 `literature_region` · `genre` 칸이 생기면 9-4의 kdc 임시 규칙을 그 칸으로 교체. 동화는 사용자가 고를 때만 추천(기본 제외, L4)
+
+### 9-2. Clarifier 약속 (추가 질문 판단기)
+`backend/app/clarifier.py` — Recommender와 같은 구조
+
+```python
+class Clarifier(Protocol):
+    def next_question(self, query: str, answers: list[ClarifyAnswer]) -> ClarifyQuestionDef | None: ...
+```
+- 다음에 물을 질문 하나(`backend/app/preferences.py`의 `CLARIFY_QUESTIONS` 중 하나), 더 물을 것이 없으면 `None`
+- 고르기: `.env`의 `CLARIFIER` (지금은 `mock`만, 없으면 mock, 모르는 이름이면 서버 시작 실패)
+- "답 2개면 그만"은 router가 먼저 지키므로 판단기는 신경 쓰지 않아도 됩니다
+- 질문 id·선택지를 바꾸려면 `preferences.py`와 화면 상수를 같이 바꿔야 합니다 (입력 검사가 이 목록을 씀)
+
+### 9-3. 취향 항목 목록
+- 서버: `backend/app/preferences.py` 한 곳 (`PREFERENCE_GROUPS` 5묶음, `CLARIFY_QUESTIONS` 2개). 목록은 `docs/API명세.md` 10-3
+- 화면: `frontend/src/constants/preferences.ts` (3단계에서 만듦, "백엔드와 같아야 함" 주석)
+
+### 9-4. 추천기에 넘기는 것 (임시, L3)
+- **합친 문장**: 원문 + 건너뛰지 않은 답마다 ` / {질문 이름}: {고른 값들}{, 직접 입력}` (`routers/recommend.py`의 `build_recommender_query`). 답이 없으면 원문 그대로
+- **설문**: 화면이 `"취향 선택: " + 고른 값들`을 `query`로 만들어 보내고, 고른 값은 `preferences`에 따로 담김
+- **언어권·형식**: 고르면 router가 추천기에 `top_k=50`으로 후보를 받아 `backend/app/literature_rules.py`(kdc 임시 규칙)로 거른 뒤 앞에서 `top_k`권
+- 이야기 유형·분위기·주제는 지금은 거르지 않고 문장에만 들어감
+- 기본 추천 이유는 원문 `query`로
+
+### 9-5. AI팀·데이터팀 연결 때 바꿀 곳
+| 바꿀 것 | 파일 | 무엇을 |
+|---|---|---|
+| 추가 질문 판단 | `backend/app/clarifier.py` | Clarifier 약속을 지키는 클래스 + `build_clarifier`에 이름 추가 |
+| 추천 입력 | `backend/app/recommender.py`, `routers/recommend.py` | L4에서 Recommender 약속을 9-1 규격(언어권·형식·분위기·답을 칸으로)으로 바꾸고, 합친 문장 대신 칸으로 넘김 |
+| 언어권·형식 | `backend/app/literature_rules.py` | kdc 규칙 → books의 `literature_region`·`genre` 칸 |
+| 후보 수 | `literature_rules.CANDIDATE_LIMIT` | 지금 50 (ML 계획과 같음) |
