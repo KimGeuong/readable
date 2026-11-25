@@ -1,19 +1,22 @@
-// 화면 1: 검색 (읽고 싶은 책 설명 + 장르)
-// 디자인 v2: 가운데 큰 제목 → 둥근 검색 상자 → 장르 → 예시 문장 칩 → "이렇게 이용해요" 3단계
+// 화면 1: 검색 (읽고 싶은 책 설명)
+// 디자인 v2: 가운데 큰 제목 → 둥근 검색 상자 → 예시 문장 칩 → "이렇게 이용해요" 3단계
 //
 // 바뀌면 안 되는 동작 (작업지시서 2장)
 //   - 문장은 최대 500자, 앞뒤 공백 제거, 비어 있으면 버튼 비활성
-//   - 장르 11개(전체 + KDC 0~9)
-//   - 결과에서 돌아오면 입력한 문장·장르가 남아 있음 (initial)
+//   - 결과에서 돌아오면 입력한 문장이 남아 있음 (initial)
+// L3 6단계: 장르 드롭다운 삭제 (11/25 회의: 장르는 취향 설문으로 옮김. 서버는 genre 를 계속 받지만 화면은 보내지 않음)
+//   → 검색 상자 아래에 "검색어 대신 취향을 골라서 찾기 →" 버튼 (설문 화면으로)
+//   (constants/genres.ts 는 지우지 않고 남김, 결정기록 L3 Q9)
 import { useRef, useState, type FormEvent } from 'react'
 import { EXAMPLE_QUERIES } from '../constants/examples.ts'
-import { GENRE_OPTIONS } from '../constants/genres.ts'
 import type { RecommendRequest } from '../types/api.ts'
 
 interface Props {
   /** 결과 화면에서 "다시 검색"으로 돌아왔을 때 이전 입력을 채워 두기 위한 값 */
   initial: RecommendRequest | null
   onSearch: (request: RecommendRequest) => void
+  /** L3: 취향 설문 화면으로 */
+  onGoSurvey: () => void
 }
 
 /** "이렇게 이용해요" 3단계 (로그인·내 책장 문구는 넣지 않음, 03은 소장 ≠ 대출 가능이라 "확인하기") */
@@ -23,10 +26,9 @@ const STEPS = [
   { no: '03 · CHECK', title: '도서관에서 확인하기', desc: '소장 도서관 홈페이지에서 대출 가능 여부를 확인해요.' },
 ]
 
-export function SearchPage({ initial, onSearch }: Props) {
+export function SearchPage({ initial, onSearch, onGoSurvey }: Props) {
   // 입력칸의 현재 값 (useState: 화면이 기억하는 값. 바뀌면 화면이 다시 그려짐)
   const [query, setQuery] = useState(initial?.query ?? '')
-  const [genre, setGenre] = useState(initial?.genre ?? '')
   // useRef: 입력칸(textarea) 자체를 가리키는 손잡이. 예시 칩을 누른 뒤 입력칸으로 커서를 옮길 때 사용
   const queryRef = useRef<HTMLTextAreaElement>(null)
   // L3 로딩 보완: 한 번 제출하면 버튼을 막고, 같은 순간의 두 번째 제출도 막는 안전장치 (작업지시서 3-6)
@@ -46,7 +48,6 @@ export function SearchPage({ initial, onSearch }: Props) {
     setSubmitting(true)
     onSearch({
       query: trimmed,
-      genre: genre || null, // '' (전체) 이면 장르를 보내지 않음
       top_k: 5,
     })
   }
@@ -98,18 +99,14 @@ export function SearchPage({ initial, onSearch }: Props) {
             </button>
           </div>
 
-          {/* 장르 선택: 와이어프레임에는 없지만 기능이므로 검색 상자 바로 아래에 둔다 */}
-          <div className="search-options">
-            <label htmlFor="genre">장르</label>
-            <select id="genre" value={genre} onChange={(e) => setGenre(e.target.value)}>
-              {GENRE_OPTIONS.map((g) => (
-                <option key={g.value} value={g.value}>
-                  {g.label}
-                </option>
-              ))}
-            </select>
-          </div>
         </form>
+
+        {/* L3: 장르 드롭다운 자리에 취향 설문으로 가는 버튼 (type="button" 이라 검색을 시작하지 않음) */}
+        <div className="search-options">
+          <button type="button" className="secondary survey-entry" onClick={onGoSurvey}>
+            검색어 대신 취향을 골라서 찾기 <span aria-hidden="true">→</span>
+          </button>
+        </div>
 
         {/* 예시 문장 칩: type="button" 이라 눌러도 검색(제출)되지 않는다 */}
         <div className="example-chips" role="group" aria-labelledby="example-chips-label">

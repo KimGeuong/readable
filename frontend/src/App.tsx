@@ -21,6 +21,9 @@
 //   추가 질문 L3 (5단계): 검색 → 추가 질문(clarify) → 결과
 //     검색 화면의 "책 추천받기" → 추가 질문 화면(서버가 질문할지 판단) → 질문이 없거나 끝나면 결과 화면
 //     첫 질문에서 "이전" → 검색 화면 (문장 유지). 답은 결과 요청(answers)에만 쓰고 저장하지 않는다
+//   취향 설문 L3 (6단계): 검색 화면 버튼 · 머리말 "취향으로 찾기" → 설문(survey) → 결과 (추가 질문 없음)
+//     고른 것(surveyPrefs)은 앱이 켜져 있는 동안만 기억 (새로고침하면 사라짐, 저장하지 않음)
+//     설문 결과는 "마지막 검색 문장"(lastRequest)을 덮어쓰지 않는다 → 검색 화면에 "취향 선택: …"이 채워지지 않게
 //
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 // 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → [알림] → 본문(main) → 꼬리말(SiteFooter)
@@ -46,7 +49,9 @@ import { LoginPage } from './pages/LoginPage.tsx'
 import { ResultsPage } from './pages/ResultsPage.tsx'
 import { SearchPage } from './pages/SearchPage.tsx'
 import { SignupPage } from './pages/SignupPage.tsx'
-import type { BookshelfBook, RecommendRequest, User } from './types/api.ts'
+import { SurveyPage } from './pages/SurveyPage.tsx'
+import { buildSurveyQuery, emptyPreferences } from './constants/preferences.ts'
+import type { BookshelfBook, Preferences, RecommendRequest, User } from './types/api.ts'
 import {
   clearGoogleReturn,
   readGoogleResult,
@@ -62,6 +67,8 @@ type MainScreen =
   | { name: 'search' }
   // L3: 추가 질문. base = 검색 화면에서 만든 요청 (답은 화면 안에서 모아 결과로 넘김)
   | { name: 'clarify'; base: RecommendRequest }
+  // L3: 취향 설문
+  | { name: 'survey' }
   | { name: 'results'; request: RecommendRequest }
   // reason: 결과 카드에서 넘겨받은 추천 이유 (상세 API에는 없어서 결과 화면에서 같이 가져온다)
   // request: 결과 화면에서 왔으면 그 검색, 내 책장에서 왔으면 null (돌아갈 곳이 내 책장)
@@ -125,6 +132,8 @@ function App() {
   const [lastRequest, setLastRequest] = useState<RecommendRequest | null>(null)
   // 새 검색마다 1씩 증가 → 결과 화면을 새로 만들어(key) 이전 결과가 잠깐이라도 보이지 않게
   const [searchId, setSearchId] = useState(0)
+  // L3: 취향 설문에서 고른 것 (앱이 켜져 있는 동안만)
+  const [surveyPrefs, setSurveyPrefs] = useState<Preferences>(emptyPreferences)
 
   // ---------- 로그인 L1 ----------
   const [user, setUser] = useState<User | null>(null) // 로그인한 사람 (모르거나 안 했으면 null)
@@ -315,8 +324,8 @@ function App() {
   function handleGoogleStart() {
     const name = mainOf(screen).name
     saveGoogleReturn({
-      // L3: 추가 질문 화면은 돌아와서 다시 만들 수 없으므로 검색 화면으로 (7단계에서 결과 복귀를 다룸)
-      screen: name === 'clarify' ? 'search' : name,
+      // L3: 추가 질문·설문 화면은 돌아와서 그대로 만들 수 없으므로 검색 화면으로 (7단계에서 결과 복귀를 다룸)
+      screen: name === 'clarify' || name === 'survey' ? 'search' : name,
       isbn13: isAuthScreen(screen) ? screen.pendingSave : null,
     })
   }
@@ -336,10 +345,18 @@ function App() {
   }
 
   function goResults(request: RecommendRequest) {
-    setLastRequest(request)
+    // L3: 설문 결과(preferences 있음)는 검색 문장 기억을 덮어쓰지 않는다
+    if (request.preferences == null) setLastRequest(request)
     setSearchId((n) => n + 1)
     go({ name: 'results', request })
   }
+
+  /** L3: 설문 "이 취향으로 추천 보기" → 결과 (문장은 고른 값으로 만들고, 고른 값은 preferences 로 따로) */
+  function submitSurvey(preferences: Preferences) {
+    goResults({ query: buildSurveyQuery(preferences), preferences, top_k: 5 })
+  }
+
+  const goSurvey = () => go({ name: 'survey' })
 
   /** L3: 검색 화면에서 "책 추천받기" → 추가 질문 화면 (질문이 없으면 그 화면이 바로 결과로 보냄) */
   function startSearch(request: RecommendRequest) {
@@ -363,7 +380,11 @@ function App() {
   const goBookshelf = () => go({ name: 'bookshelf' })
 
   const place: HeaderPlace =
-    screen.name === 'search' || screen.name === 'bookshelf' || screen.name === 'login' || screen.name === 'signup'
+    screen.name === 'search' ||
+    screen.name === 'survey' ||
+    screen.name === 'bookshelf' ||
+    screen.name === 'login' ||
+    screen.name === 'signup'
       ? screen.name
       : 'other'
 
@@ -381,6 +402,7 @@ function App() {
         shelfCount={user && shelfIsbns ? shelfIsbns.length : null}
         current={place}
         onGoSearch={goSearch}
+        onGoSurvey={goSurvey}
         onGoBookshelf={goBookshelf}
         onGoLogin={goLogin}
         onGoSignup={goSignup}
@@ -406,7 +428,13 @@ function App() {
           />
         )}
 
-        {screen.name === 'search' && <SearchPage initial={lastRequest} onSearch={startSearch} />}
+        {screen.name === 'search' && (
+          <SearchPage initial={lastRequest} onSearch={startSearch} onGoSurvey={goSurvey} />
+        )}
+
+        {screen.name === 'survey' && (
+          <SurveyPage value={surveyPrefs} onChange={setSurveyPrefs} onSubmit={submitSurvey} />
+        )}
 
         {screen.name === 'clarify' && (
           <ClarifyPage
@@ -424,6 +452,7 @@ function App() {
             onSelect={(isbn13, reason) => go({ name: 'detail', request: screen.request, isbn13, reason })}
             onBack={goSearch}
             onSearchAllGenres={() => goResults({ ...screen.request, genre: null })}
+            onReselectPreferences={goSurvey}
             savedIsbns={savedIsbns}
             savingIsbns={savingIsbns}
             onToggleSave={toggleSave}

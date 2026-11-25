@@ -2,13 +2,14 @@
 // 상태: 로딩 → (성공: 카드 / 결과 없음) 또는 (실패: 오류 안내)
 // 디자인 v2: 경로(처음 / 추천 결과) → "이런 책은 어떠세요?" + 검색 문장 → 카드 목록
 //   ※ "← 다시 검색", 경로의 "처음", "다른 문장으로 검색" 은 모두 같은 동작(onBack: 검색 화면, 이전 입력 유지)
+//   ※ L3 6단계: 취향 설문에서 왔으면 "다른 문장으로 검색" 자리에 "취향 다시 고르기"(설문 화면, 고른 것 유지)
 import { useCallback } from 'react'
 import { recommend } from '../api/index.ts'
 import { BookCard } from '../components/BookCard.tsx'
 import { EmptyState } from '../components/status/EmptyState.tsx'
 import { ErrorState } from '../components/status/ErrorState.tsx'
 import { LoadingState } from '../components/status/LoadingState.tsx'
-import { genreLabel } from '../constants/genres.ts'
+import { selectedValues } from '../constants/preferences.ts'
 import { useApi } from '../hooks/useApi.ts'
 import type { RecommendRequest } from '../types/api.ts'
 import { toUserMessage } from '../utils/errorMessage.ts'
@@ -26,6 +27,8 @@ interface Props {
   onBack: () => void
   /** 같은 문장으로 장르만 '전체'로 바꿔 다시 검색 */
   onSearchAllGenres: () => void
+  /** L3: 취향 설문 화면으로 (고른 것은 그대로) */
+  onReselectPreferences: () => void
   // ---- 로그인 L1: ♡ 내 책장 ----
   /** 내 책장에 담긴 책 번호들 */
   savedIsbns: ReadonlySet<string>
@@ -39,10 +42,13 @@ export function ResultsPage({
   onSelect,
   onBack,
   onSearchAllGenres,
+  onReselectPreferences,
   savedIsbns,
   savingIsbns,
   onToggleSave,
 }: Props) {
+  // L3: 취향 설문에서 온 결과인지 (설문은 preferences 를 보내고, 문장 검색은 보내지 않음)
+  const fromSurvey = request.preferences != null
   // request 가 바뀔 때만 새 요청 함수를 만든다 (useCallback)
   const load = useCallback(() => recommend(request), [request])
   const { state, retry } = useApi(load)
@@ -73,15 +79,30 @@ export function ResultsPage({
         <div>
           <p className="section-eyebrow">FOR YOU · 책 추천</p>
           <h1>이런 책은 어떠세요?</h1>
-          {/* L3: "검색 문장 :" → "처음 요청:" (작업지시서 3-6). 장르 표시는 장르 드롭다운을 없애는 6단계까지 그대로 */}
-          <p className="results-query">
-            처음 요청: “<strong>{request.query}</strong>” · {genreLabel(request.genre)}
-          </p>
-          {answersSummary && <p className="results-query results-answers">추가로 고른 취향: {answersSummary}</p>}
+          {/* L3 (작업지시서 3-6): 문장 검색이면 "처음 요청: “…”" + 추가로 고른 취향, 설문이면 "고른 취향: …"
+              6단계에서 장르 드롭다운을 없애며 "· 장르" 표시도 뺌 */}
+          {fromSurvey && request.preferences ? (
+            <p className="results-query results-preferences">
+              고른 취향: <strong>{selectedValues(request.preferences).join(', ')}</strong>
+            </p>
+          ) : (
+            <>
+              <p className="results-query">
+                처음 요청: “<strong>{request.query}</strong>”
+              </p>
+              {answersSummary && <p className="results-query results-answers">추가로 고른 취향: {answersSummary}</p>}
+            </>
+          )}
         </div>
-        <button type="button" className="secondary" onClick={onBack}>
-          <span aria-hidden="true">⌕ </span>다른 문장으로 검색
-        </button>
+        {fromSurvey ? (
+          <button type="button" className="secondary" onClick={onReselectPreferences}>
+            취향 다시 고르기
+          </button>
+        ) : (
+          <button type="button" className="secondary" onClick={onBack}>
+            <span aria-hidden="true">⌕ </span>다른 문장으로 검색
+          </button>
+        )}
       </div>
 
       {state.status === 'loading' && (
@@ -108,6 +129,7 @@ export function ResultsPage({
           hasGenre={Boolean(request.genre)}
           onSearchAgain={onBack}
           onSearchAllGenres={onSearchAllGenres}
+          onReselectPreferences={fromSurvey ? onReselectPreferences : undefined}
         />
       )}
 

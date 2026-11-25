@@ -1,14 +1,15 @@
 // 모든 화면 위에 보이는 머리말(헤더)
 // - 왼쪽: 로고(▤ 읽어볼래) → 누르면 검색 화면으로
 // - 오른쪽 (로그인 L1)
-//     로그인 전: 책 찾기 · ♡ 내 책장 · 로그인 · 회원가입
-//     로그인 후: 책 찾기 · ♡ 내 책장 (권수) · ○○님 · 로그아웃
+//     로그인 전: 책 찾기 · 취향으로 찾기 · ♡ 내 책장 · 로그인 · 회원가입
+//     로그인 후: 책 찾기 · 취향으로 찾기 · ♡ 내 책장 (권수) · ○○님 · 로그아웃
+//     ("취향으로 찾기"는 L3 6단계에서 추가. "○○님"을 누르면 내 정보로 가는 것은 7단계)
 // - 지금 보고 있는 화면의 메뉴에는 aria-current="page" (화면 낭독기가 "현재 페이지"라고 읽음)
 // - 550px 이하에서는 메뉴가 로고 아래 줄로 내려간다 (가로로 넘치지 않게)
 // - 로그인 후에는 아이디가 아니라 닉네임(○○님)을 보여 준다 → 아이디가 없는 구글 회원(L2)도 그대로
 import type { User } from '../types/api.ts'
 
-export type HeaderPlace = 'search' | 'bookshelf' | 'login' | 'signup' | 'other'
+export type HeaderPlace = 'search' | 'survey' | 'bookshelf' | 'login' | 'signup' | 'other'
 
 interface Props {
   user: User | null
@@ -18,6 +19,8 @@ interface Props {
   current: HeaderPlace
   /** 검색 화면으로 가기 (이전에 입력한 문장·장르는 그대로 남음) */
   onGoSearch: () => void
+  /** L3: 취향 설문 화면으로 (고른 것은 그대로 남음) */
+  onGoSurvey: () => void
   onGoBookshelf: () => void
   onGoLogin: () => void
   onGoSignup: () => void
@@ -29,6 +32,7 @@ export function SiteHeader({
   shelfCount,
   current,
   onGoSearch,
+  onGoSurvey,
   onGoBookshelf,
   onGoLogin,
   onGoSignup,
@@ -50,6 +54,9 @@ export function SiteHeader({
         <nav className="site-nav" aria-label="사이트 메뉴">
           <button type="button" className="site-nav-button" onClick={onGoSearch} aria-current={here('search')}>
             책 찾기
+          </button>
+          <button type="button" className="site-nav-button" onClick={onGoSurvey} aria-current={here('survey')}>
+            취향으로 찾기
           </button>
           <button type="button" className="site-nav-button" onClick={onGoBookshelf} aria-current={here('bookshelf')}>
             <span aria-hidden="true">♡</span> 내 책장

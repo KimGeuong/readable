@@ -18,7 +18,8 @@
 //   하나라도 실패하면 종료 코드 1
 //
 // 주의
-//   - 점수(0.90 · 0.82 · 0.58), "종교" → 결과 없음 같은 기대값은 [샘플] 데이터 기준이다. 실제 데이터를 넣으면 고쳐야 한다.
+//   - 점수(0.90 · 0.82 · 0.58), 설문 "일본문학" → 결과 없음 · "한국문학" → 1권 같은 기대값은 [샘플] 데이터 기준이다. 실제 데이터를 넣으면 고쳐야 한다.
+//     (L3 1단계 허락(11/25): 장르 "종교" 점검이 설문 점검으로 바뀌어 이 설명 줄도 고침)
 //   - 백엔드와 .env 는 건드리지 않는다.
 //     "서버 연결 실패"는 백엔드를 끄는 대신 브라우저를 오프라인으로 바꿔 확인하고,
 //     가짜(mock) 모드는 .env 를 바꾸지 않고 환경변수로 임시 개발 서버(기본 5175 포트)를 띄워 확인한 뒤 끈다.
@@ -212,11 +213,11 @@ const noHScroll = async (label, w) => {
 //          'failed'   → 판단 실패 안내가 나와야 함 → "질문 없이 추천받기"
 //          'none'     → 질문 없이 바로 결과 화면이 나와야 함
 //   기대한 화면이 아니면 그 자리에서 FAIL 한 줄을 남긴다 (모두 통과하면 점검 수는 그대로)
+// L3 1단계 허락(11/25): 6단계에서 장르 드롭다운이 없어져 genre 인자와 #genre 넣기를 뺌 (장르 점검은 설문 점검으로 바꿈)
 const SEARCH_PASS = { question: '.clarify-question', failed: '.clarify-error', none: '.results-intro' }
-async function search(query, genre, pass) {
+async function search(query, pass) {
   if (!(pass in SEARCH_PASS)) throw new Error(`search() 의 pass 값이 없음: ${pass}`)
   await setValue('#query', query)
-  await setValue('#genre', genre)
   await ev(`document.querySelector('.searchbox button.primary').click(), true`)
   const seen = `document.querySelector('.clarify-question') ? 'question' : document.querySelector('.clarify-error') ? 'failed' : document.querySelector('.results-intro') ? 'none' : ''`
   await waitFor(`!!(${seen})`, 9000)
@@ -229,6 +230,11 @@ async function search(query, genre, pass) {
   if (pass === 'failed') await clickText('.clarify-error button', '질문 없이 추천받기')
 }
 const hasRetry = `[...document.querySelectorAll('.status-error button')].some(b => b.textContent === '다시 시도')`
+/** L3: 선택 칩(추가 질문·설문의 체크박스) 하나 누르기 */
+const pickChip = (label) =>
+  ev(`(() => { const c = [...document.querySelectorAll('.choice-chip')].find(x => x.textContent.trim() === ${JSON.stringify(label)}); if (!c) return false; c.querySelector('input').click(); return true })()`)
+const surveyChecked = () => ev(`[...document.querySelectorAll('.survey-form .choice-chip')].filter(c => c.querySelector('input').checked).map(c => c.textContent.trim())`)
+const submitSurvey = () => ev(`(() => { const b = [...document.querySelectorAll('.survey-bar button')].find(x => x.textContent === '이 취향으로 추천 보기'); if (!b || b.disabled) return false; b.click(); return true })()`)
 
 try {
   await connect()
@@ -242,9 +248,11 @@ try {
   ok('real 모드: 노란 안내 띠 없음 (있으면 개발 서버가 mock 모드)', !(await ev(`!!document.querySelector('.mode-banner')`)))
   const headerButtons = await texts('.site-header button')
   // 로그인 L1 9단계: 기대값만 새 헤더(로그인 전)로 바꿈 (사용자 허락 11/25). 구글 버튼 등 동작하지 않는 버튼이 없는지도 계속 확인
-  ok('헤더(로그인 전): 로고 + 책 찾기 · ♡ 내 책장 · 로그인 · 회원가입', JSON.stringify(headerButtons) === JSON.stringify(['▤읽어볼래', '책 찾기', '♡ 내 책장', '로그인', '회원가입']), JSON.stringify(headerButtons))
+  // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"가 생겨 기대 목록에 추가 (동작하지 않는 버튼이 없는지 확인하는 뜻은 그대로)
+  ok('헤더(로그인 전): 로고 + 책 찾기 · 취향으로 찾기 · ♡ 내 책장 · 로그인 · 회원가입', JSON.stringify(headerButtons) === JSON.stringify(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장', '로그인', '회원가입']), JSON.stringify(headerButtons))
   ok('푸터 문구', (await texts('.site-footer'))[0] === '© 읽어볼래 · 취향으로 발견하는 도서 추천')
-  ok('장르 선택지 11개', (await ev(`document.querySelectorAll('#genre option').length`)) === 11)
+  // L3 1단계 허락(11/25): "장르 선택지 11개" → 장르 드롭다운이 없어지고 그 자리에 설문 버튼 (11/25 회의: 장르는 설문으로)
+  ok('장르 드롭다운 없음 + 검색 상자 아래 "검색어 대신 취향을 골라서 찾기 →" 버튼', await ev(`!document.querySelector('#genre') && [...document.querySelectorAll('.search-options button')].some(b => b.textContent === '검색어 대신 취향을 골라서 찾기 →' && b.type === 'button')`))
   ok('입력칸 최대 500자', (await ev(`document.querySelector('#query').maxLength`)) === 500)
   ok('빈 문장 → 버튼 비활성', await ev(`document.querySelector('.searchbox button.primary').disabled`))
   await setValue('#query', '   ')
@@ -255,7 +263,7 @@ try {
   ok('3단계 안내 03 = 도서관에서 확인하기', (await texts('.home-step strong'))[2] === '도서관에서 확인하기')
   await shot('01_search_1280')
 
-  await search('  모험  ', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천 (답 없이 → 점수 그대로)
+  await search('  모험  ', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천 (답 없이 → 점수 그대로)
   ok('"모험" 검색 → 카드 표시', await waitFor(`document.querySelectorAll('.card').length > 0`))
   const metas = await texts('.card-meta')
   ok('[샘플] 카드 3장, 점수 0.90 · 0.82 · 0.58', metas.length === 3 && metas[0].includes('0.90') && metas[1].includes('0.82') && metas[2].includes('0.58'), JSON.stringify(metas))
@@ -276,19 +284,28 @@ try {
   await clickText('.link-button', '다시 검색')
   ok('"← 다시 검색" → 검색 화면, 문장 유지', await waitFor(`document.querySelector('#query')?.value === '모험'`))
 
-  await search('모험', '2', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
-  ok('[샘플] 장르 "종교" → 결과 없음 화면', await waitFor(`!!document.querySelector('.status-empty')`))
+  // L3 1단계 허락(11/25): 장르 "종교" 대신 설문에서 "일본문학"만 골라 결과 없음 ([샘플] DB에 일본문학이 없음)
+  await clickText('.site-nav-button', '취향으로 찾기')
+  await waitFor(`!!document.querySelector('.survey-form')`)
+  await pickChip('일본문학')
+  await submitSurvey()
+  ok('[샘플] 설문 "일본문학"만 → 결과 없음 화면', await waitFor(`!!document.querySelector('.status-empty')`)) // L3 1단계 허락(11/25)
   ok('결과 없음 문구', (await texts('.status-empty .status-title'))[0] === '조건에 맞는 숨은 책을 찾지 못했어요')
   await shot('04_empty_1280')
-  await clickText('.status-empty button', '장르 상관없이')
-  ok('"장르 상관없이 다시 찾기" → 카드 3장', await waitFor(`document.querySelectorAll('.card').length === 3`))
+  // L3 1단계 허락(11/25): "장르 상관없이 다시 찾기" 대신 "취향 다시 고르기" → 조건을 바꾸면 다시 나온다는 같은 뜻 ([샘플] 한국문학 = 1권)
+  await clickText('.status-empty button', '취향 다시 고르기')
+  const keptJapanese = (await waitFor(`!!document.querySelector('.survey-form')`)) && JSON.stringify(await surveyChecked()) === JSON.stringify(['일본문학'])
+  await pickChip('일본문학')
+  await pickChip('한국문학')
+  await submitSurvey()
+  ok('"취향 다시 고르기" → 설문(고른 것 유지) → 한국문학으로 바꾸면 카드 1장', keptJapanese && (await waitFor(`document.querySelectorAll('.card').length === 1`))) // L3 1단계 허락(11/25)
   await clickText('.site-nav-button', '책 찾기')
-  ok('헤더 "책 찾기" → 검색 화면, 장르 전체로 남음', await waitFor(`document.querySelector('#query')?.value === '모험' && document.querySelector('#genre').value === ''`))
+  ok('헤더 "책 찾기" → 검색 화면, 문장 "모험" 유지 (설문 문장으로 덮어쓰지 않음)', await waitFor(`document.querySelector('#query')?.value === '모험'`)) // L3 1단계 허락(11/25): 장르 칸 확인만 뺌
 
   // 서버 연결 실패: 백엔드는 끄지 않고 브라우저만 오프라인으로
   const net = (offline) => send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
   await net(true)
-  await search('모험', '', 'failed') // L3 1단계 허락(11/25): 오프라인 → 판단 실패 → 질문 없이 추천받기
+  await search('모험', 'failed') // L3 1단계 허락(11/25): 오프라인 → 판단 실패 → 질문 없이 추천받기
   ok('연결 끊김 → "서버에 연결할 수 없어요"', await waitFor(`document.querySelector('.status-error .status-title')?.textContent === '서버에 연결할 수 없어요'`))
   ok('오류 상자 role="alert" + "다시 시도" 버튼', await ev(`document.querySelector('.status-error').getAttribute('role') === 'alert' && ${hasRetry}`))
   await shot('05_error_network_1280')
@@ -303,7 +320,7 @@ try {
   ok('375px: 검색 아이콘 숨김', (await ev(`getComputedStyle(document.querySelector('.searchbox-icon')).display`)) === 'none')
   ok('375px: 버튼이 입력칸 아래 (빈 줄 없음)', await ev(`(() => { const t = document.querySelector('#query').getBoundingClientRect(), b = document.querySelector('.searchbox button.primary').getBoundingClientRect(), box = document.querySelector('.searchbox').getBoundingClientRect(); return b.top >= t.bottom - 1 && t.top - box.top < 20 })()`))
   await shot('06_search_375')
-  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
+  await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await noHScroll('결과', 375)
   await shot('07_results_375')
@@ -313,7 +330,7 @@ try {
   ok('375px: 상세 표지가 정보 위에', await ev(`document.querySelector('.detail-cover').getBoundingClientRect().bottom <= document.querySelector('.detail-title').getBoundingClientRect().top`))
   await shot('08_detail_375')
   await go(REAL)
-  await search('https://example.com/a-very-long-url-without-any-spaces-' + 'x'.repeat(120), '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
+  await search('https://example.com/a-very-long-url-without-any-spaces-' + 'x'.repeat(120), 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`!!document.querySelector('.results-query')`)
   await noHScroll('긴 URL 검색 문장', 375)
   await shot('09_long_url_375')
@@ -323,7 +340,7 @@ try {
   for (let i = 0; i < 60 && !(await reachable(MOCK)); i++) await sleep(300)
   await go(MOCK + '?mock_delay=3000')
   ok('mock 모드: 노란 안내 띠가 머리말 위에', await ev(`(() => { const b = document.querySelector('.mode-banner'); return !!b && b.getBoundingClientRect().bottom <= document.querySelector('.site-header').getBoundingClientRect().top + 1 })()`))
-  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
+  await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   ok('?mock_delay: 로딩 화면 (스피너 + 카드 스켈레톤 5개)', await waitFor(`!!document.querySelector('.status-loading .spinner') && document.querySelectorAll('.skeleton-card').length === 5`))
   ok('로딩 role="status" aria-live="polite"', await ev(`(() => { const s = document.querySelector('.status-loading'); return s.getAttribute('role') === 'status' && s.getAttribute('aria-live') === 'polite' })()`))
   await shot('10_loading_1280')
@@ -339,20 +356,20 @@ try {
   ok('mock: http 홈페이지 → "(홈페이지 링크 없음)"', holdings.some((t) => t.includes('(홈페이지 링크 없음)')), JSON.stringify(holdings))
 
   await go(MOCK + '?mock_fail=validation')
-  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
+  await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   ok('?mock_fail=validation → "입력한 내용을 확인해 주세요"', await waitFor(`document.querySelector('.status-error .status-title')?.textContent === '입력한 내용을 확인해 주세요'`))
   ok('입력 오류에는 "다시 시도" 없음', !(await ev(hasRetry)))
   await shot('12_error_validation_1280')
 
   await go(MOCK + '?mock_fail=not_found')
-  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
+  await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length > 0`)
   await ev(`document.querySelector('.card').click(), true`)
   const notFound = await waitFor(`document.querySelector('.status-error .status-title')?.textContent === '책 정보를 찾을 수 없어요'`)
   ok('?mock_fail=not_found → "책 정보를 찾을 수 없어요", 다시 시도 없음', notFound && !(await ev(hasRetry)))
 
   await go(MOCK + '?mock_fail=server')
-  await search('모험', '', 'failed') // L3 1단계 허락(11/25): 서버 오류 → 판단 실패 → 질문 없이 추천받기
+  await search('모험', 'failed') // L3 1단계 허락(11/25): 서버 오류 → 판단 실패 → 질문 없이 추천받기
   const serverErr = await waitFor(`document.querySelector('.status-error .status-title')?.textContent === '일시적인 오류가 생겼어요'`)
   ok('?mock_fail=server → "일시적인 오류가 생겼어요" + 다시 시도', serverErr && (await ev(hasRetry)))
   ok('오류 화면에 서버 내부 내용 없음 (Error, Traceback, 500, stack)', await ev(`!/Error|Traceback|500|stack/i.test(document.querySelector('.status-error').textContent)`))
@@ -361,7 +378,7 @@ try {
   const TIMEOUT_TITLE = '시간이 너무 오래 걸렸어요'
   const isTimeoutShown = `document.querySelector('.status-error .status-title')?.textContent === ${JSON.stringify(TIMEOUT_TITLE)}`
   await go(MOCK + '?mock_fail=timeout')
-  await search('모험', '', 'question') // (L3 3단계 점검) 시간 초과는 추천에만 → 질문 화면 → 바로 추천
+  await search('모험', 'question') // (L3 3단계 점검) 시간 초과는 추천에만 → 질문 화면 → 바로 추천
   ok(
     '[L3] ?mock_fail=timeout → "시간이 너무 오래 걸렸어요" + 설명 + 다시 시도 (role=alert)',
     (await waitFor(isTimeoutShown)) &&
@@ -383,7 +400,7 @@ try {
   const LOADING_SLOW = '조금 더 시간이 걸리고 있어요. 결과가 준비되면 바로 보여드릴게요.'
   const slowShown = `[...document.querySelectorAll('.status-loading[role=status] .loading-slow')].some(p => p.textContent === ${JSON.stringify(LOADING_SLOW)})`
   await go(MOCK + '?mock_delay=7000')
-  await search(NO_QUESTION_QUERY, '', 'none') // (L3 4단계 점검) 질문 없이 바로 결과 로딩
+  await search(NO_QUESTION_QUERY, 'none') // (L3 4단계 점검) 질문 없이 바로 결과 로딩
   const loadingStart = Date.now()
   await waitFor(`!!document.querySelector('.status-loading .loading-bar')`)
   ok(
@@ -412,7 +429,7 @@ try {
   )
   // 다시 시도하면 5초를 처음부터 다시 잰다 (6초 뒤 시간 초과 → 다시 시도 → 바로는 지연 안내 없음)
   await go(MOCK + '?mock_delay=6000&mock_fail=timeout')
-  await search(NO_QUESTION_QUERY, '', 'none') // (L3 4단계 점검) 질문 없이 바로 결과 로딩
+  await search(NO_QUESTION_QUERY, 'none') // (L3 4단계 점검) 질문 없이 바로 결과 로딩
   await waitFor(isTimeoutShown, 9000)
   await clickText('.status-error button', '다시 시도')
   await waitFor(`!!document.querySelector('.status-loading')`, 3000)
@@ -650,6 +667,127 @@ try {
   eventHandlers.splice(eventHandlers.indexOf(countClarify), 1)
   ok('[L3] 질문 화면 "다음"을 두 번 눌러도 판단 요청은 1번 (real)', clarifyPosts.length === 1, `${clarifyPosts.length}개`)
 
+  // ----- L3 6단계에서 새로 추가 (위의 기존 점검은 그대로): 취향 설문 화면 + 홈 · 헤더 -----
+  const SURVEY_TITLE = '어떤 책을 찾고 있나요?'
+  const onSurvey = `document.querySelector('.survey h1')?.textContent === ${JSON.stringify(SURVEY_TITLE)}`
+  const surveyBar = () =>
+    ev(`(() => { const b = [...document.querySelectorAll('.survey-bar button')]; return { count: document.querySelector('.survey-count')?.textContent, submit: b.find(x => x.textContent === '이 취향으로 추천 보기')?.disabled, reset: b.find(x => x.textContent === '선택 초기화')?.disabled, hint: document.querySelector('.survey-hint')?.textContent ?? null } })()`)
+  const preferencesLine = () => ev(`document.querySelector('.results-preferences')?.textContent ?? null`)
+
+  await go(MOCK)
+  await clickText('.search-options button', '검색어 대신 취향을 골라서 찾기')
+  ok(
+    '[L3] 홈 "검색어 대신 취향을 골라서 찾기 →" → 설문 화면 (제목·설명), 헤더 "취향으로 찾기"에 aria-current',
+    (await waitFor(onSurvey)) &&
+      (await ev(`document.querySelector('.survey-desc')?.textContent === '끌리는 것을 골라 주세요. 여러 개 골라도 돼요.' && [...document.querySelectorAll('.site-nav-button')].find(b => b.textContent === '취향으로 찾기')?.getAttribute('aria-current') === 'page'`)),
+  )
+  ok(
+    '[L3] 설문: 5묶음 fieldset/legend "01 언어권" ~ "05 관심 주제", 체크박스 4·4·6·8·6개',
+    await ev(`JSON.stringify([...document.querySelectorAll('.survey-group')].map(f => [f.querySelector(':scope > legend')?.textContent, f.querySelectorAll('input[type=checkbox]').length])) === ${JSON.stringify(JSON.stringify([['01 언어권', 4], ['02 형식', 4], ['03 이야기 유형', 6], ['04 글의 분위기', 8], ['05 관심 주제', 6]]))}`),
+    JSON.stringify(await ev(`[...document.querySelectorAll('.survey-group legend')].map(l => l.textContent)`)),
+  )
+  const bar0 = await surveyBar()
+  ok(
+    '[L3] 아무것도 안 고름 → "0개 골랐어요", 추천 보기·초기화 막힘, "하나 이상 골라 주세요."',
+    bar0.count === '0개 골랐어요' && bar0.submit === true && bar0.reset === true && bar0.hint === '하나 이상 골라 주세요.',
+    JSON.stringify(bar0),
+  )
+  await pickChip('한국문학')
+  await pickChip('소설')
+  const bar2 = await surveyBar()
+  ok('[L3] 2개 고름 → "2개 골랐어요", 추천 보기를 누를 수 있음, 안내 사라짐', bar2.count === '2개 골랐어요' && bar2.submit === false && bar2.reset === false && bar2.hint === null, JSON.stringify(bar2))
+  await clickText('.survey-bar button', '선택 초기화')
+  ok('[L3] "선택 초기화" → 0개, 체크 모두 해제', JSON.stringify(await surveyChecked()) === '[]' && (await surveyBar()).count === '0개 골랐어요')
+  await pickChip('한국문학')
+  await pickChip('소설')
+  await clickText('.site-nav-button', '책 찾기')
+  await waitFor(`!!document.querySelector('#query')`)
+  await clickText('.site-nav-button', '취향으로 찾기')
+  ok('[L3] 다른 화면에 갔다 와도 고른 것 유지 (앱이 켜져 있는 동안)', (await waitFor(onSurvey)) && JSON.stringify(await surveyChecked()) === JSON.stringify(['한국문학', '소설']))
+  await go(MOCK) // 새로고침
+  await clickText('.site-nav-button', '취향으로 찾기')
+  ok('[L3] 새로고침하면 고른 것이 사라짐 (저장하지 않음)', (await waitFor(onSurvey)) && JSON.stringify(await surveyChecked()) === '[]')
+  for (const label of ['한국문학', '소설', '성장', '따뜻하고 잔잔한']) await pickChip(label)
+  await submitSurvey()
+  ok(
+    '[L3] 설문 → 결과 (추가 질문 없음): "고른 취향: 한국문학, 소설, 성장, 따뜻하고 잔잔한" + "취향 다시 고르기", [샘플] 1권',
+    (await waitFor(`document.querySelectorAll('.card').length === 1`)) &&
+      (await preferencesLine()) === '고른 취향: 한국문학, 소설, 성장, 따뜻하고 잔잔한' &&
+      (await ev(`[...document.querySelectorAll('.results-intro button')].some(b => b.textContent === '취향 다시 고르기') && !document.querySelector('.results-answers') && !document.querySelector('.clarify')`)),
+    String(await preferencesLine()),
+  )
+  await shot('18_results_survey_1280')
+  await clickText('.results-intro button', '취향 다시 고르기')
+  ok(
+    '[L3] 결과의 "취향 다시 고르기" → 설문, 고른 것 그대로',
+    (await waitFor(onSurvey)) && JSON.stringify(await surveyChecked()) === JSON.stringify(['한국문학', '소설', '성장', '따뜻하고 잔잔한']),
+  )
+
+  // 키보드만으로: 첫 체크박스에서 Space → Tab … "이 취향으로 추천 보기" → Enter
+  await go(MOCK)
+  await clickText('.site-nav-button', '취향으로 찾기')
+  await waitFor(onSurvey)
+  await ev(`document.querySelector('.survey-form input[type=checkbox]').focus(), true`)
+  await press('Space')
+  const kbChecked = JSON.stringify(await surveyChecked()) === JSON.stringify(['한국문학'])
+  for (let i = 0; i < 40 && !(await ev(`document.activeElement?.textContent === '이 취향으로 추천 보기'`)); i++) await press('Tab')
+  await press('Enter')
+  ok(
+    '[L3] 설문 키보드만으로: Space → 고르기, Tab … "이 취향으로 추천 보기", Enter → 결과',
+    kbChecked && (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await preferencesLine()) === '고른 취향: 한국문학',
+    String(await preferencesLine()),
+  )
+
+  await viewport(375, 812)
+  await go(MOCK)
+  await clickText('.site-nav-button', '취향으로 찾기')
+  await waitFor(onSurvey)
+  await noHScroll('[L3] 설문 화면 + 헤더 "취향으로 찾기"', 375)
+  await shot('19_survey_375')
+  await viewport(1280)
+
+  // 실제 백엔드: 설문 한국문학 + 소설 → [샘플] 바다로 간 고양이 1권
+  await go(REAL)
+  await clickText('.site-nav-button', '취향으로 찾기')
+  await waitFor(onSurvey)
+  await pickChip('한국문학')
+  await pickChip('소설')
+  await submitSurvey()
+  ok(
+    '[L3] (real) 설문 한국문학 + 소설 → [샘플] 바다로 간 고양이 1권',
+    (await waitFor(`document.querySelectorAll('.card').length === 1`)) && (await texts('.card-title'))[0] === '[샘플] 바다로 간 고양이',
+    JSON.stringify(await texts('.card-title')),
+  )
+
+  // 설문 "이 취향으로 추천 보기"를 두 번 눌러도 결과 화면은 한 번만 열림 (실제 백엔드, 추천 요청 수를 셈)
+  //   검색 버튼 점검과 같은 방식: 개발 서버는 StrictMode 로 결과 화면 요청이 두 번 갈 수 있어 "한 번 누를 때와 같은 수"로 비교
+  //   ⚠️ 이 점검도 설문 화면의 중복 방지 코드(SurveyPage.tsx)를 시험하지 못한다: 첫 클릭에서 바로 결과 화면으로 바뀌어
+  //      두 번째 클릭이 닿을 버튼이 없기 때문 (중복 방지 코드를 빼고 돌려도 통과함, 11/26 6단계 확인)
+  const surveyPosts = []
+  const countSurveyPosts = (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && m.params.request.url.endsWith('/api/recommend')) surveyPosts.push(m.params.request.url)
+  }
+  async function countSurveyClicks(clicks) {
+    await go(REAL)
+    await clickText('.site-nav-button', '취향으로 찾기')
+    await waitFor(onSurvey)
+    await pickChip('한국문학')
+    surveyPosts.length = 0
+    eventHandlers.push(countSurveyPosts)
+    await ev(`(() => { const b = [...document.querySelectorAll('.survey-bar button')].find(x => x.textContent === '이 취향으로 추천 보기'); for (let i = 0; i < ${clicks}; i++) b.click(); return true })()`)
+    await waitFor(`document.querySelectorAll('.card').length > 0`)
+    await sleep(500)
+    eventHandlers.splice(eventHandlers.indexOf(countSurveyPosts), 1)
+    return surveyPosts.length
+  }
+  const surveyOne = await countSurveyClicks(1)
+  const surveyTwo = await countSurveyClicks(2)
+  ok(
+    '[L3] 설문 "이 취향으로 추천 보기"를 두 번 눌러도 결과 화면은 한 번만 열림 (real, 요청 수가 한 번 누를 때와 같음)',
+    surveyOne > 0 && surveyTwo === surveyOne,
+    `1번: ${surveyOne}개, 2번: ${surveyTwo}개`,
+  )
+
   // ===== 추천 이유가 빈 글자 / 공백뿐일 때 (real, 응답만 바꿔치기 — 백엔드는 그대로) =====
   // 브라우저가 받은 /api/recommend 응답에서 1번 책 reason 을 "", 2번 책을 "   " 로 바꿔 화면에 넘긴다
   await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/recommend', requestStage: 'Response' }] })
@@ -672,7 +810,7 @@ try {
     })
   })
   await go(REAL)
-  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
+  await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   const reasonLines = await ev(`[...document.querySelectorAll('.card')].map(c => !!c.querySelector('.card-reason'))`)
   ok('이유가 빈 글자·공백뿐이면 카드에 이유 줄 없음 (나머지 카드는 있음)', JSON.stringify(reasonLines) === JSON.stringify([false, false, true]), JSON.stringify(reasonLines))
@@ -698,7 +836,7 @@ try {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(v)});
     el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); return true })()`)
   const headerIs = (list) => `JSON.stringify([...document.querySelectorAll('.site-header button')].map(e => e.textContent.trim())) === ${JSON.stringify(JSON.stringify(list))}`
-  const LOGGED_OUT = ['▤읽어볼래', '책 찾기', '♡ 내 책장', '로그인', '회원가입']
+  const LOGGED_OUT = ['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장', '로그인', '회원가입'] // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
   async function mockLogin(id = 'sample01', pw = 'sample1234') {
     await clickText('.site-header button', '로그인')
     await waitFor(`!!document.querySelector('#login-id')`)
@@ -726,7 +864,7 @@ try {
   await setInput('#login-id', 'sample01')
   await setInput('#login-password', 'sample1234')
   await ev(`document.querySelector('.auth-submit').click(), true`)
-  ok('[로그인] 성공 → 들어오기 전 화면(검색) + 헤더 "♡ 내 책장 (0권) · 로그아웃"', await waitFor(`!!document.querySelector('#query') && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (0권)', '로그아웃'])}`), JSON.stringify(await texts('.site-header button')))
+  ok('[로그인] 성공 → 들어오기 전 화면(검색) + 헤더 "♡ 내 책장 (0권) · 로그아웃"', await waitFor(`!!document.querySelector('#query') && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (0권)', '로그아웃'])}`), JSON.stringify(await texts('.site-header button'))) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
   ok('[로그인] 헤더에 "○○님"', (await texts('.site-user'))[0] === '[샘플] 독자님')
   await clickText('.site-header button', '로그아웃')
   ok('[로그인] 로그아웃 → 로그인 전 헤더', await waitFor(headerIs(LOGGED_OUT)))
@@ -770,7 +908,7 @@ try {
 
   // ----- ♡ 버튼 · 이어서 담기 -----
   await go(MOCK)
-  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
+  await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   ok('[♡] 결과 카드마다 "♡ 내 책장에 담기" (aria-pressed=false), 카드 버튼과 형제', await ev(`(() => { const b = [...document.querySelectorAll('.card-save')]; return b.length === 3 && b.every(x => x.textContent === '♡ 내 책장에 담기' && x.getAttribute('aria-pressed') === 'false' && x.parentElement.tagName === 'LI' && x.previousElementSibling.classList.contains('card')) && document.querySelectorAll('.card button').length === 0 })()`))
   await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
@@ -780,16 +918,16 @@ try {
   await setInput('#login-id', 'sample01')
   await setInput('#login-password', 'sample1234')
   await ev(`document.querySelector('.auth-submit').click(), true`)
-  ok('[♡] 로그인 성공 → 결과로 돌아와 그 책을 이어서 담음 (♥ 담김 · 헤더 1권 · 안내)', await waitFor(`document.querySelectorAll('.card-save')[0]?.textContent === '♥ 내 책장에 담김' && document.querySelectorAll('.card-save')[0].getAttribute('aria-pressed') === 'true' && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (1권)', '로그아웃'])} && !!document.querySelector('.app-notice[role=status]')`))
+  ok('[♡] 로그인 성공 → 결과로 돌아와 그 책을 이어서 담음 (♥ 담김 · 헤더 1권 · 안내)', await waitFor(`document.querySelectorAll('.card-save')[0]?.textContent === '♥ 내 책장에 담김' && document.querySelectorAll('.card-save')[0].getAttribute('aria-pressed') === 'true' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '로그아웃'])} && !!document.querySelector('.app-notice[role=status]')`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
   await shot('22_results_saved_1280')
   await ev(`document.querySelectorAll('.card-save')[1].click(), true`)
   await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♥ 내 책장에 담김'`)
   await ev(`document.querySelectorAll('.card-save')[1].click(), true`)
-  ok('[♡] 다시 누르면 빠짐 (헤더 1권)', await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♡ 내 책장에 담기' && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (1권)', '로그아웃'])}`))
+  ok('[♡] 다시 누르면 빠짐 (헤더 1권)', await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♡ 내 책장에 담기' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '로그아웃'])}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
   await ev(`document.querySelectorAll('.card')[1].click(), true`)
   await waitFor(`!!document.querySelector('.detail-title')`)
   await ev(`document.querySelector('.detail-save').click(), true`)
-  ok('[♡] 상세 ♡ → 담김, 헤더 2권', await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 책장에 담김' && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (2권)', '로그아웃'])}`))
+  ok('[♡] 상세 ♡ → 담김, 헤더 2권', await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 책장에 담김' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (2권)', '로그아웃'])}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
 
   // ----- 내 책장 -----
   await clickText('.site-header button', '내 책장')
@@ -807,7 +945,7 @@ try {
   await clickText('.shelf-row button', '빼기')
   await waitFor(`!!document.querySelector('.shelf-confirm')`)
   await ev(`document.querySelector('.shelf-confirm-yes').click(), true`)
-  ok('[책장] 취소하면 그대로, 빼기 확인하면 1권 + 헤더 1권', keptAfterCancel && (await waitFor(`document.querySelectorAll('.shelf-row').length === 1 && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (1권)', '로그아웃'])}`)))
+  ok('[책장] 취소하면 그대로, 빼기 확인하면 1권 + 헤더 1권', keptAfterCancel && (await waitFor(`document.querySelectorAll('.shelf-row').length === 1 && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '로그아웃'])}`))) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
   await clickText('.site-header button', '로그아웃')
   ok('[책장] 로그아웃 → 내 책장은 "로그인이 필요해요" 안내', await waitFor(`document.querySelector('.login-required')?.textContent.includes('내 책장을 보려면 로그인이 필요해요')`))
 
@@ -817,7 +955,7 @@ try {
   await noHScroll('[로그인] 로그인 전 헤더', 375)
   await mockLogin()
   await waitFor(`!!document.querySelector('.site-user')`)
-  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
+  await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await noHScroll('[로그인] 로그인 후 헤더 + 결과 카드 ♡', 375)
   ok('[♡] 375px: 카드 ♡는 하트만 보이고(글자는 낭독기용), 제목과 겹치지 않음', await ev(`(() => { const b = document.querySelector('.card-save').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(document.querySelector('.card-title')); return b.width < 50 && document.querySelector('.card-save').textContent === '♡ 내 책장에 담기' && [...r.getClientRects()].every(x => x.right <= b.left + 1 || x.top >= b.bottom - 1) })()`))
@@ -863,7 +1001,7 @@ try {
   await mockLogin()
   ok(
     '[구글] 실패 뒤 아이디로 로그인 → 저장해 둔 화면(내 책장)으로, 저장해 둔 책은 담지 않음',
-    await waitFor(`document.querySelector('h1')?.textContent === '내 책장' && ${headerIs(['▤읽어볼래', '책 찾기', '♡ 내 책장 (0권)', '로그아웃'])}`),
+    await waitFor(`document.querySelector('h1')?.textContent === '내 책장' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (0권)', '로그아웃'])}`), // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
   )
 
   await go(MOCK + '?google=ok')
@@ -889,7 +1027,7 @@ try {
   ok('[real] 없는 아이디 → 서버 401 → "아이디 또는 비밀번호가 틀렸어요"', await waitFor(`document.querySelector('.auth-error')?.textContent === '아이디 또는 비밀번호가 틀렸어요'`))
   ok('[real] 로그인 안 함: document.cookie 에 세션 값 없음', !(await ev(`document.cookie.includes('readable_session')`)))
   await clickText('.site-header button', '책 찾기')
-  await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
+  await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
   ok('[real] 로그인 전 ♡ → 로그인 필요 안내 (검색 결과는 그대로)', await waitFor(`!!document.querySelector('.login-required') && document.querySelectorAll('.card').length === 3`))
@@ -942,7 +1080,7 @@ try {
       })
     })
     await go(REAL)
-    await search('모험', '', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
+    await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
     await waitFor(`document.querySelectorAll('.card').length === 3`)
     await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
     await waitFor(`!!document.querySelector('.login-required')`)
