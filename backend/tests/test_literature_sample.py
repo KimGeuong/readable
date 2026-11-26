@@ -204,21 +204,6 @@ def test_ml_mock_시연_문장은_여러_권과_키워드_이유(db):
     assert "9790000000201" in {r.isbn13 for r in recs}  # 가족 · 성장 · 따뜻 셋 다 있는 책
 
 
-def test_ml_mock_API_언어권_형식(ml_mock_client, ml_mock_db_factory):
-    with ml_mock_db_factory() as db:
-        seed_literature(db)
-
-    def isbns(prefs):
-        r = ml_mock_client.post("/api/recommend", json={"query": "취향 선택", "preferences": prefs})
-        assert r.status_code == 200
-        return {b["isbn13"] for b in r.json()["books"]}
-
-    korean_novels = isbns({"regions": ["한국문학"], "forms": ["소설"]})
-    assert len(korean_novels) >= 3
-    assert korean_novels <= {"9790000000001", "9790000000201", "9790000000202", "9790000000203", "9790000000204"}
-    assert isbns({"regions": ["일본문학"]}) == {"9790000000210", "9790000000211"}
-
-
 # ---------- 실행 main ----------
 
 

@@ -65,7 +65,7 @@ SAME_BODIES = [
     {"query": "소설", "genre": "문학"},
     {"query": "x", "lib_codes": ["SAMPLE002"]},
     {"query": "재미있는 책", "answers": [{"question_id": "mood", "choices": ["유쾌하고 가벼운"]}]},
-    {"query": "취향 선택: 한국문학", "preferences": {"regions": ["한국문학"]}},
+    {"query": "취향 선택: 모험", "preferences": {"genres": ["모험"]}},
 ]
 
 
@@ -313,18 +313,19 @@ class SpyRecommender:
 
 
 def test_router는_두_호출_모두_context를_넘김(client):
+    """L5: 언어권·형식 거르기(50권 호출)가 없어져 설문 요청도 top_k 그대로 한 번 호출"""
     spy = SpyRecommender()
     app.dependency_overrides[get_recommender] = lambda: spy
     answers = [{"question_id": "mood", "choices": ["위로와 공감"]}]
-    client.post(URL, json={"query": "원문", "answers": answers})  # 일반 호출
-    client.post(URL, json={"query": "설문", "preferences": {"regions": ["한국문학"]}})  # 50권 호출
+    client.post(URL, json={"query": "원문", "answers": answers})  # 답이 있는 호출
+    client.post(URL, json={"query": "설문", "preferences": {"genres": ["추리·스릴러", "로맨스"]}})  # 설문 호출
 
     (q1, k1, c1), (q2, k2, c2) = spy.calls
     assert (q1, k1) == ("원문 / 분위기: 위로와 공감", 5) and c1.query == "원문"
     assert c1.answers == [{"question_id": "mood", "choices": ["위로와 공감"], "text": None, "skipped": False}]
     assert c1.preferences is None
-    assert k2 == 50 and c2.query == "설문" and c2.answers == []
-    assert c2.preferences == {"regions": ["한국문학"], "forms": [], "story_types": [], "moods": [], "topics": []}
+    assert k2 == 5 and c2.query == "설문" and c2.answers == []
+    assert c2.preferences == {"genres": ["추리·스릴러", "로맨스"], "moods": [], "topics": []}
 
 
 # ---------- API (RECOMMENDER=ml_mock) ----------
@@ -351,15 +352,6 @@ def test_API_ml_mock_결과와_이유(ml_mock_client, ml_mock_db_factory):
         assert set(b) == {"isbn13", "title", "score", "reason", "holdings"}  # 응답 모양 그대로
 
 
-def test_API_ml_mock_언어권_거르기(ml_mock_client, ml_mock_db_factory):
-    with ml_mock_db_factory() as db:
-        add_demand(db, {B1: 0.5, B2: 0.5, B3: 0.5})
-    r = ml_mock_client.post(URL, json={"query": "취향 선택: 한국문학", "preferences": {"regions": ["한국문학"]}})
-    assert [b["isbn13"] for b in r.json()["books"]] == [B1]
-    r = ml_mock_client.post(URL, json={"query": "취향 선택: 일본문학", "preferences": {"regions": ["일본문학"]}})
-    assert r.json()["books"] == []
-
-
 def test_API_ml_mock_로그에_문장_답_설문이_없음(ml_mock_client, ml_mock_db_factory, caplog):
     with ml_mock_db_factory() as db:
         add_demand(db, {B1: 0.5, B2: 0.5, B3: 0.5})
@@ -367,8 +359,8 @@ def test_API_ml_mock_로그에_문장_답_설문이_없음(ml_mock_client, ml_mo
         ml_mock_client.post(URL, json={
             "query": "아주비밀스러운고양이문장",
             "answers": [{"question_id": "theme", "text": "숨긴직접입력바다"}],
-            "preferences": {"regions": ["한국문학"], "moods": ["위로와 공감"]},
+            "preferences": {"genres": ["동화·그림책"], "moods": ["위로와 공감"]},
         })
     assert "ml_mock 추천: 모델 mock-taste-0.1" in caplog.text  # 남겨도 되는 것: 모델 버전 · 후보 수 · 시간
-    for value in ["아주비밀스러운고양이문장", "숨긴직접입력바다", "위로와 공감", "한국문학", "바다 · 고양이"]:
+    for value in ["아주비밀스러운고양이문장", "숨긴직접입력바다", "위로와 공감", "동화·그림책", "바다 · 고양이"]:
         assert value not in caplog.text

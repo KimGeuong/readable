@@ -7,8 +7,9 @@
 
 L3(추가 질문·취향 설문)에서 추가한 것 — 선택 칸 answers · preferences 가 없으면 지금과 완전히 같다
   - answers: 원문 + 답을 합친 문장을 추천기에 넘긴다 (Recommender 약속은 그대로)
-  - preferences 의 언어권·형식: 후보를 50권 받아 literature_rules.py 규칙으로 거른 뒤 top_k 권
-  - 둘이 같이 오면 둘 다 적용한다 (결정기록 11/25 L3 Q4)
+  - preferences(세부 장르 · 분위기 · 주제): 거르지 않고 칸 그대로 추천기에 넘긴다 (context)
+    L5(11/26): 언어권·형식 거르기(literature_rules.py)는 설문에서 빠져서 삭제했다
+  - 둘이 같이 오면 둘 다 추천기에 넘긴다
   - 기본 추천 이유(make_reason)는 원문 query 로 만든다
   ⚠️ 검색 문장·답·설문은 저장하지 않고 로그에도 남기지 않는다
 """
@@ -17,7 +18,6 @@ from sqlalchemy.orm import Session
 
 from app import crud
 from app.db import get_db
-from app.literature_rules import CANDIDATE_LIMIT, matches
 from app.models import Book
 from app.preferences import CLARIFY_QUESTIONS_BY_ID
 from app.recommender import RecommendContext, Recommender, get_recommender
@@ -59,28 +59,16 @@ def recommend(
     recommender: Recommender = Depends(get_recommender),  # 지금 쓸 추천기를 자동으로 받음
 ):
     recommender_query = build_recommender_query(req.query, req.answers)
-    regions = req.preferences.regions if req.preferences else []
-    forms = req.preferences.forms if req.preferences else []
 
     # L4: 원문 · 답 · 설문을 칸 그대로 추천기에 넘긴다 (mock 은 쓰지 않음 → 결과 그대로, ml_mock 이 씀)
+    #     genres 는 받은 순서(= 순위) 그대로 들어간다
     context = RecommendContext(
         query=req.query,
         answers=[a.model_dump() for a in req.answers],
         preferences=req.preferences.model_dump() if req.preferences else None,
     )
 
-    if regions or forms:
-        # 언어권·형식을 골랐으면: 후보를 넉넉히 받아 임시 규칙으로 거른 뒤 앞에서부터 top_k 권
-        candidates = recommender.recommend(
-            db, recommender_query, req.genre, req.lib_codes, CANDIDATE_LIMIT, context=context
-        )
-        candidate_books = crud.get_books(db, [r.isbn13 for r in candidates])
-        recs = [
-            r for r in candidates
-            if r.isbn13 in candidate_books and matches(candidate_books[r.isbn13].kdc, regions, forms)
-        ][: req.top_k]
-    else:
-        recs = recommender.recommend(db, recommender_query, req.genre, req.lib_codes, req.top_k, context=context)
+    recs = recommender.recommend(db, recommender_query, req.genre, req.lib_codes, req.top_k, context=context)
 
     isbns = [r.isbn13 for r in recs]
     books = crud.get_books(db, isbns)

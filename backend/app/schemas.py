@@ -24,6 +24,7 @@ from pydantic import (
 from app.preferences import (
     ANSWER_TEXT_MAX,
     CLARIFY_QUESTIONS_BY_ID,
+    GENRE_MAX,
     MAX_QUESTIONS,
     PREFERENCE_GROUPS,
 )
@@ -114,32 +115,32 @@ AnswerList = Annotated[
 
 
 class Preferences(BaseModel):
-    """취향 설문에서 고른 값 (5묶음, 모두 여러 개 선택)
+    """취향 설문에서 고른 값 (3묶음, L5 11/26)
 
-    - 묶음 칸을 안 보내면 빈 목록. 모르는 묶음 이름은 422 (extra="forbid")
-    - 값은 preferences.py 목록 안에서만, 중복 금지 (→ 묶음마다 최대 선택지 수까지)
-    - 보낼 거면 전체에서 1개 이상
+    - genres: 세부 장르 1~3개, 순서 = 순위 (0번째가 1순위, 받은 순서 그대로 둔다). 설문을 보내면 1개 이상 필수
+    - moods · topics: 여러 개, 선택 (칸을 안 보내면 빈 목록)
+    - 모르는 묶음 이름(옛 regions · forms · story_types 포함)은 422 (extra="forbid")
+    - 값은 preferences.py 목록 안에서만, 중복 금지
+    - 오류 메시지에는 사용자가 보낸 값을 넣지 않는다
     """
     model_config = ConfigDict(extra="forbid")
 
-    regions: list[str] = Field(default_factory=list, description="언어권")
-    forms: list[str] = Field(default_factory=list, description="형식")
-    story_types: list[str] = Field(default_factory=list, description="이야기 유형")
+    genres: list[str] = Field(default_factory=list, description="세부 장르 (1~3개, 순서 = 순위)")
     moods: list[str] = Field(default_factory=list, description="글의 분위기")
     topics: list[str] = Field(default_factory=list, description="관심 주제")
 
     @model_validator(mode="after")
     def _check_values(self) -> "Preferences":
-        total = 0
         for key, group in PREFERENCE_GROUPS.items():
             values: list[str] = getattr(self, key)
             if not _no_duplicates(values):
                 raise ValueError("같은 항목을 두 번 고름")
             if any(v not in group.options for v in values):
                 raise ValueError("목록에 없는 항목")
-            total += len(values)
-        if total == 0:
-            raise ValueError("하나 이상 골라야 함")
+        if not self.genres:
+            raise ValueError("장르를 하나 이상 골라 주세요")
+        if len(self.genres) > GENRE_MAX:
+            raise ValueError("장르는 3개까지 고를 수 있어요")
         return self
 
 

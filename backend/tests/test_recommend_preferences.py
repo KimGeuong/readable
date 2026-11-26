@@ -2,7 +2,8 @@
 
 - 선택 칸이 없으면 전과 같다 (같은 책 · 같은 순서 · 같은 점수 · 같은 이유)
 - 답이 있으면 합친 문장으로 추천 → 점수가 바뀜, 이유는 원문
-- 언어권 · 형식은 kdc 임시 규칙으로 거름 (literature_client: 테스트 DB에만 책 7권 추가)
+- L5(11/26): 설문은 세부 장르(genres 1~3개, 순서 = 순위) · 분위기 · 주제 3묶음. 거르지 않고 추천기에 칸 그대로
+  (언어권 · 형식 거르기는 삭제 → 그 테스트도 삭제, 보고에 목록)
 - 검색 문장 · 답 · 설문은 로그에 남지 않음
 
 보이지 않는 문자는 소스 파일에 그대로 넣지 않고 chr(코드 번호)로 만든다 (편집기 경고 방지).
@@ -12,6 +13,9 @@ import logging
 import pytest
 
 from app.literature_rules import form_of, matches, region_of
+from app.main import app
+from app.preferences import GENRES, PREFERENCE_GROUPS
+from app.recommender import get_recommender
 from app.routers.recommend import build_recommender_query
 from app.schemas import ClarifyAnswer
 
@@ -129,105 +133,70 @@ def test_500자_문장_더하기_답도_요청은_성공(client):
     assert r.status_code == 200
 
 
-# ---------- 언어권 · 형식 (테스트 DB에 책 7권 추가) ----------
+# ---------- 설문 (L5: 세부 장르 · 분위기 · 주제, 거르지 않음) ----------
 
 KOREAN_NOVEL_SAMPLE = "9790000000001"  # mock_data: kdc 813
-KOREAN_NOVEL_2 = "9790000000101"  # 813.6
-KOREAN_POEM = "9790000000102"  # 811
-KOREAN_ESSAY = "9790000000103"  # 814
-KOREAN_FAIRY_TALE = "9790000000104"  # 813.8
-JAPANESE_NOVEL = "9790000000105"  # 833
-ENGLISH_NOVEL = "9790000000106"  # 843
-OTHER_NOVEL = "9790000000107"  # 853
+PREFS = {"genres": ["성장·가족", "일상·힐링"], "moods": ["위로와 공감"], "topics": ["가족"]}
 
 
-def _picked(client, top_k=50, **prefs):
-    r = _rec(client, query="책", top_k=top_k, preferences=_prefs(**prefs))
-    assert r.status_code == 200, r.text
-    return set(_isbns(r))
-
-
-def test_한국문학_소설은_한국_소설만(literature_client):
-    assert _picked(literature_client, regions=["한국문학"], forms=["소설"]) == {KOREAN_NOVEL_SAMPLE, KOREAN_NOVEL_2}
-
-
-def test_한국문학_일본문학은_둘_다(literature_client):
-    picked = _picked(literature_client, regions=["한국문학", "일본문학"])
-    assert picked == {KOREAN_NOVEL_SAMPLE, KOREAN_NOVEL_2, KOREAN_POEM, KOREAN_ESSAY, KOREAN_FAIRY_TALE, JAPANESE_NOVEL}
-
-
-def test_한국문학_일본문학_소설(literature_client):
-    picked = _picked(literature_client, regions=["한국문학", "일본문학"], forms=["소설"])
-    assert picked == {KOREAN_NOVEL_SAMPLE, KOREAN_NOVEL_2, JAPANESE_NOVEL}
-
-
-def test_동화는_소설이_아님(literature_client):
-    assert KOREAN_FAIRY_TALE not in _picked(literature_client, forms=["소설"])
-    assert _picked(literature_client, forms=["동화"]) == {KOREAN_FAIRY_TALE}
-
-
-def test_시와_수필(literature_client):
-    assert _picked(literature_client, forms=["시"]) == {KOREAN_POEM}
-    assert _picked(literature_client, forms=["수필·에세이"]) == {KOREAN_ESSAY}
-    assert _picked(literature_client, forms=["시", "수필·에세이"]) == {KOREAN_POEM, KOREAN_ESSAY}
-
-
-def test_영미_기타_외국문학(literature_client):
-    assert _picked(literature_client, regions=["영미문학"]) == {ENGLISH_NOVEL}
-    assert _picked(literature_client, regions=["기타 외국문학"]) == {OTHER_NOVEL}
-
-
-def test_형식만_고르면_문학_밖의_책은_빠짐(literature_client):
-    picked = _picked(literature_client, forms=["소설"])
-    assert "9790000000002" not in picked  # 440 자연과학
-    assert "9790000000003" not in picked  # 911 역사
-
-
-def test_맞는_책이_없으면_빈_결과(client):
-    # [샘플] DB에는 일본문학이 없음
-    r = _rec(client, query="책", preferences=_prefs(regions=["일본문학"]))
-    assert r.status_code == 200
-    assert r.json() == {"books": []}
-
-
-def test_분위기_주제만_고르면_거르지_않음(literature_client):
-    """이야기 유형 · 분위기 · 주제는 지금은 거르지 않는다 → 전체 추천과 같은 책들 (문장만 다름)"""
-    all_books = set(_isbns(_rec(literature_client, query="책", top_k=50)))
-    picked = _picked(literature_client, story_types=["성장"], moods=["위로와 공감"], topics=["가족"])
-    assert picked == all_books
-    assert "9790000000002" in picked  # 문학이 아닌 책도 남음
-
-
-def test_거른_뒤_top_k_까지만_점수순(literature_client):
-    r = _rec(literature_client, query="책", top_k=2, preferences=_prefs(regions=["한국문학"]))
-    books = r.json()["books"]
-    assert len(books) == 2
-    assert books[0]["score"] >= books[1]["score"]
-    # 2권 = "한국문학 전체를 점수순으로 줄 세운 앞 2권"
-    full = _rec(literature_client, query="책", top_k=50, preferences=_prefs(regions=["한국문학"])).json()["books"]
-    assert [b["isbn13"] for b in books] == [b["isbn13"] for b in full[:2]]
+def test_설문을_보내도_mock_결과는_그대로(literature_client):
+    """기본 mock 추천기는 설문을 쓰지 않는다 → 같은 문장이면 책 · 순서 · 점수 · 이유가 설문 없을 때와 같다"""
+    for body in ({"query": "책", "top_k": 50}, {"query": "모험"}, {"query": "책", "top_k": 2}):
+        before = _rec(literature_client, **body).json()
+        after = _rec(literature_client, **body, preferences=PREFS)
+        assert after.status_code == 200
+        assert after.json() == before
+    assert "9790000000002" in _isbns(_rec(literature_client, query="책", top_k=50, preferences=PREFS))  # 문학 밖 책도 남음
 
 
 def test_설문과_도서관_필터를_같이(literature_client):
-    # 추가한 책은 모두 SAMPLE001 소장. SAMPLE002 에는 한국 소설이 [샘플] 1권뿐
-    r = _rec(literature_client, query="책", lib_codes=["SAMPLE002"], preferences=_prefs(regions=["한국문학"]))
-    assert _isbns(r) == [KOREAN_NOVEL_SAMPLE]
+    # 도서관 필터는 설문과 상관없이 그대로 적용
+    plain = _rec(literature_client, query="책", lib_codes=["SAMPLE002"]).json()
+    with_prefs = _rec(literature_client, query="책", lib_codes=["SAMPLE002"], preferences=PREFS).json()
+    assert with_prefs == plain
+    assert KOREAN_NOVEL_SAMPLE in [b["isbn13"] for b in with_prefs["books"]]
 
 
-def test_답과_설문을_같이_보내면_둘_다_적용(literature_client):
-    """결정기록 L3 Q4: 합친 문장(점수) + 언어권·형식 거르기"""
-    prefs = _prefs(regions=["한국문학"], forms=["소설"])
-    only_prefs = _rec(literature_client, query="책", preferences=prefs).json()["books"]
-    both = _rec(literature_client, query="책", preferences=prefs, answers=[_answer("mood", ["위로와 공감"])]).json()["books"]
-    assert {b["isbn13"] for b in both} == {KOREAN_NOVEL_SAMPLE, KOREAN_NOVEL_2}  # 거르기 적용
-    assert [b["score"] for b in both] != [b["score"] for b in only_prefs]  # 합친 문장 적용
+def test_답과_설문을_같이_보내면_답은_점수에_반영(literature_client):
+    """합친 문장(점수)은 답으로 바뀌고, 설문은 거르지 않으니 책 묶음은 그대로"""
+    only_prefs = _rec(literature_client, query="책", top_k=50, preferences=PREFS).json()["books"]
+    both = _rec(literature_client, query="책", top_k=50, preferences=PREFS,
+                answers=[_answer("mood", ["위로와 공감"])]).json()["books"]
+    assert {b["isbn13"] for b in both} == {b["isbn13"] for b in only_prefs}
+    assert [b["score"] for b in both] != [b["score"] for b in only_prefs]
 
 
 def test_설문_문장이_query에_들어가도_검사는_그대로(client):
-    q = "취향 선택: 한국문학, 소설, 성장, 따뜻하고 잔잔한"
-    r = _rec(client, query=q, preferences=_prefs(regions=["한국문학"], forms=["소설"], story_types=["성장"], moods=["따뜻하고 잔잔한"], topics=[]))
-    assert _isbns(r) == [KOREAN_NOVEL_SAMPLE]
-    assert f"'{q}' 요청에 대한" in r.json()["books"][0]["reason"]
+    q = "취향 선택: 성장·가족, 따뜻하고 잔잔한"
+    r = _rec(client, query=q, preferences=_prefs(genres=["성장·가족"], moods=["따뜻하고 잔잔한"], topics=[]))
+    assert r.status_code == 200
+    assert r.json()["books"]
+    assert all(f"'{q}' 요청에 대한" in b["reason"] for b in r.json()["books"])
+
+
+class SpyRecommender:
+    """router 가 추천기에 넘긴 context 를 기록하는 추천기"""
+
+    def __init__(self):
+        self.contexts = []
+
+    def recommend(self, db, query, genre, lib_codes, top_k, *, context=None):
+        self.contexts.append(context)
+        return []
+
+
+@pytest.mark.parametrize("genres", [
+    ["시·희곡"],
+    ["문학 비평·작법", "로맨스"],
+    ["일상·힐링", "SF", "판타지·무협"],
+    ["모험", "추리·스릴러", "로맨스"],
+])
+def test_장르_순서가_순위_그대로_추천기에_감(client, genres):
+    spy = SpyRecommender()
+    app.dependency_overrides[get_recommender] = lambda: spy
+    r = _rec(client, query="취향 선택", preferences={"genres": genres})
+    assert r.status_code == 200
+    assert spy.contexts[0].preferences == {"genres": genres, "moods": [], "topics": []}  # 순서 그대로, 정렬 안 함
 
 
 # ---------- kdc 임시 규칙 (함수) ----------
@@ -275,30 +244,66 @@ def test_matches_묶음_안은_OR_묶음끼리는_AND():
     "preferences",
     [
         {},  # 아무것도 안 고름
-        {"regions": [], "forms": [], "story_types": [], "moods": [], "topics": []},  # 전부 빈 목록
-        {"genres": ["소설"]},  # 모르는 묶음
-        {"regions": ["한국문학"], "length": ["짧은"]},  # 모르는 묶음이 섞임
-        {"regions": ["중국문학"]},  # 목록 밖 값
-        {"forms": ["소설", "소설"]},  # 중복
-        {"moods": ["가족"]},  # 다른 묶음의 값
-        {"regions": "한국문학"},  # 목록이 아님
-        {"regions": [1]},
-        "한국문학",
+        {"genres": [], "moods": [], "topics": []},  # 전부 빈 목록
+        {"genres": [], "moods": ["위로와 공감"], "topics": ["가족"]},  # 장르 없이 분위기 · 주제만
+        {"moods": ["위로와 공감"]},  # 장르 칸 생략
+        {"genres": ["로맨스", "SF", "모험", "공포·호러"]},  # 장르 4개
+        {"genres": list(GENRES)},  # 장르 14개 전부
+        {"genres": ["로맨스", "로맨스"]},  # 장르 중복
+        {"genres": ["판타지"]},  # 목록 밖 (옛 이야기 유형 이름)
+        {"genres": ["판타지 · 무협"]},  # 목록 밖 (띄어쓰기가 다름)
+        {"genres": ["문학비평·작법"]},  # 목록 밖 (가운데 띄어쓰기 빠짐)
+        {"genres": ["판타지.무협"]},  # 목록 밖 (가운뎃점이 아님)
+        {"genres": ["가족"]},  # 다른 묶음의 값
+        {"genres": ["로맨스"], "regions": ["한국문학"]},  # 삭제한 묶음 (언어권)
+        {"genres": ["로맨스"], "forms": ["소설"]},  # 삭제한 묶음 (형식)
+        {"genres": ["로맨스"], "story_types": ["성장"]},  # 옛 이름
+        {"genres": ["로맨스"], "length": ["짧은"]},  # 모르는 묶음이 섞임
+        {"genres": ["로맨스"], "moods": ["가족"]},  # 다른 묶음의 값
+        {"genres": ["로맨스"], "moods": ["위로와 공감", "위로와 공감"]},  # 분위기 중복
+        {"genres": "로맨스"},  # 목록이 아님
+        {"genres": [1]},
+        "로맨스",
     ],
 )
 def test_preferences_규칙_위반_422(client, preferences):
     assert _rec(client, query="책", preferences=preferences).status_code == 422
 
 
+@pytest.mark.parametrize("count", [1, 2, 3])
+def test_장르_1개에서_3개는_통과(client, count):
+    assert _rec(client, query="책", preferences={"genres": list(GENRES[:count])}).status_code == 200
+
+
+def test_장르_14개는_글자_그대로_하나씩_통과(client):
+    assert len(GENRES) == 14 and len(set(GENRES)) == 14
+    assert "문학 비평" + chr(0x00B7) + "작법" in GENRES  # 가운뎃점 U+00B7 + 띄어쓰기 1칸
+    # 비슷하게 생긴 다른 점(한글 아래아 ㆍ, 일본어 ・, 글머리 •, 하이픈 점 ‧)이 섞이지 않음
+    assert not any(chr(code) in g for g in GENRES for code in (0x318D, 0x30FB, 0x2022, 0x2027))
+    for genre in GENRES:
+        assert _rec(client, query="책", preferences={"genres": [genre]}).status_code == 200, genre
+
+
 def test_묶음_칸을_생략하면_빈_목록(client):
-    assert _rec(client, query="책", preferences={"topics": ["가족"]}).status_code == 200
+    assert _rec(client, query="책", preferences={"genres": ["로맨스"]}).status_code == 200
 
 
 def test_모든_선택지를_다_골라도_통과(client):
-    from app.preferences import PREFERENCE_GROUPS
-
+    """장르는 최대 3개, 분위기 · 주제는 전부"""
     everything = {key: list(group.options) for key, group in PREFERENCE_GROUPS.items()}
+    everything["genres"] = everything["genres"][:3]
     assert _rec(client, query="책", preferences=everything).status_code == 200
+
+
+def test_장르_오류_메시지에_보낸_값이_없음(client):
+    """422 메시지에 사용자가 보낸 값을 넣지 않는다 (pydantic 의 input 칸은 FastAPI 기본 동작이라 msg 만 확인)"""
+    for prefs, expected in (({"genres": []}, "장르를 하나 이상 골라 주세요"),
+                            ({"genres": ["로맨스", "SF", "모험", "공포·호러"]}, "장르는 3개까지")):
+        r = _rec(client, query="책", preferences=prefs)
+        assert r.status_code == 422
+        msg = r.json()["detail"][0]["msg"]
+        assert expected in msg
+        assert "공포·호러" not in msg and "로맨스" not in msg
 
 
 # ---------- 422: answers (clarify 와 같은 규칙) ----------
@@ -336,8 +341,8 @@ def test_로그에_문장_답_설문이_없음(client, caplog):
     with caplog.at_level(logging.DEBUG):
         client.post("/api/preferences/clarify", json={"query": secret_query, "answers": [_answer("mood", text=secret_text)]})
         _rec(client, query=secret_query, answers=[_answer("mood", ["위로와 공감"], text=secret_text)],
-             preferences=_prefs(regions=["한국문학"], moods=["몰입감 있는"]))
+             preferences=_prefs(genres=["사회·심리"], moods=["몰입감 있는"]))
         # 422 가 나는 요청도 로그에 값을 남기지 않음
-        _rec(client, query=secret_query, preferences={"regions": ["로그확인용틀린값"]})
-    for value in (secret_query, secret_text, "위로와 공감", "몰입감 있는", "로그확인용틀린값"):
+        _rec(client, query=secret_query, preferences={"genres": ["로그확인용틀린값"]})
+    for value in (secret_query, secret_text, "위로와 공감", "몰입감 있는", "사회·심리", "로그확인용틀린값"):
         assert value not in caplog.text

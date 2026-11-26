@@ -37,7 +37,7 @@ class RecommendContext:
     """
     query: str  # 원문 (추가 질문 답을 합치기 전)
     answers: list[dict] = field(default_factory=list)  # [{question_id, choices, text, skipped}]
-    preferences: dict | None = None  # {regions, forms, story_types, moods, topics} 또는 None
+    preferences: dict | None = None  # {genres, moods, topics} 또는 None (genres 순서 = 순위)
 
 
 class Recommender(Protocol):
