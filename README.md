@@ -142,7 +142,7 @@ npm run dev
 | `RECOMMENDER` | `mock` | `mock`(지금까지와 같은 결과) · `ml_mock`(취향 × 가중치 + 수요 × 가중치) |
 | `TASTE_WEIGHT` | `0.8` | 취향 점수 비율 (0~1) |
 | `DEMAND_WEIGHT` | `0.2` | 수요 점수 비율 (0~1, 두 값의 합 = 1) |
-| `GENRE_FILL` | `split` | (L5) 세부 장르 순위로 5권 채우는 방식: `split`(1순위 3 · 2순위 1 · 3순위 1) · `sequential`(1순위부터 차례로). PM 답 전 임시 기본. **지금은 값 검사만 하고 추천에는 아직 안 씀** (책 표에 장르 칸이 생기면 연결) |
+| `GENRE_FILL` | `split` | (L5) 세부 장르 순위로 5권 채우는 방식: `split`(3개 1순위 3 · 2순위 1 · 3순위 1 / 2개 3 · 2 / 1개 5) · `sequential`(1순위부터 차례로). 기본 `split`은 PM 확정(11/26). 다 고른 책은 점수 높은 순으로 나옴. **지금은 값 검사만 하고 추천에는 아직 안 씀** (책 표에 장르 칸이 생기면 연결) |
 
 ```powershell
 cd C:\dev\readable\backend
@@ -200,7 +200,7 @@ docker compose up -d --force-recreate api # backend/.env 만 바꿨을 때
 | 구글 화면에 `redirect_uri_mismatch` | Google 콘솔의 리디렉션 URI와 `.env`의 `GOOGLE_REDIRECT_URI`가 다름 | 두 곳을 `http://localhost:5173/api/auth/google/callback`으로 똑같이 맞추고 `docker compose up -d --force-recreate api` |
 | 검색하면 "일시적인 오류가 생겼어요" | 표와 샘플 데이터를 아직 넣지 않았음 (표가 없어 서버 오류) | 3)의 `docker compose exec api python -m scripts.seed_sample` 실행 |
 | `RECOMMENDER=ml_mock`인데 결과가 하나도 없음 | 수요 점수(`demand_scores`)가 없음 (수요 점수가 없는 책은 추천하지 않음) | 7)의 `seed_literature_sample` 실행 (표가 없다는 오류면 먼저 `create_tables`) |
-| ui-check의 추천 점수 점검이 실패 | 문학 샘플이 남아 있거나 `RECOMMENDER=ml_mock` | `RECOMMENDER`를 `mock`으로 되돌리고 `seed_literature_sample --remove` |
+| ui-check의 `[샘플] 카드 3장 …` 점검이 실패 (L5 보완부터 화면에 추천 점수가 없어 옛 "추천 점수" 점검은 없어짐) | 문학 샘플이 남아 있거나 `RECOMMENDER=ml_mock` (결과 책이 달라짐) | `RECOMMENDER`를 `mock`으로 되돌리고 `seed_literature_sample --remove` |
 | `docker` 명령이 오류 (`cannot connect` / `pipe` / `daemon`) | **Docker Desktop이 꺼져 있음** | Docker Desktop을 실행하고 고래 아이콘이 "running"이 된 뒤 다시 실행 |
 | `port is already allocated` (8000 또는 5432) | 다른 프로그램(PC에 직접 설치한 PostgreSQL, 직접 켠 uvicorn 등)이 그 포트를 사용 중 | `Get-NetTCPConnection -LocalPort 8000` (또는 `5432`)로 사용 중인 프로그램 번호(OwningProcess)를 찾아 그 프로그램을 끄기 |
 | `npm run dev`가 `Port 5173 is already in use` | 다른 창에서 개발 서버가 이미 켜져 있음 | 그 창에서 Ctrl+C. 다른 포트로 바꾸지 마세요. CORS 허용 주소가 5173이라서 다른 포트에서는 연결이 실패합니다 |
@@ -229,7 +229,7 @@ cd C:\dev\readable\backend
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 
-.venv\Scripts\python -m pytest -q     # 843개 passed 면 성공. 메모리 SQLite를 써서 Docker가 꺼져 있어도 되고, 실제 DB·진짜 구글에 접속하지 않음
+.venv\Scripts\python -m pytest -q     # 910개 passed 면 성공. 메모리 SQLite를 써서 Docker가 꺼져 있어도 되고, 실제 DB·진짜 구글에 접속하지 않음
 
 # 프론트엔드
 cd C:\dev\readable\frontend
@@ -237,11 +237,11 @@ npm run lint      # 코드 검사 (oxlint)
 npm run build     # 타입 검사 + 배포용 파일 만들기 (dist/)
 npm run ui-check  # 화면 자동 점검 (개발 서버와 백엔드가 켜져 있어야 함)
 ```
-- `ui-check`는 구글 설정이 없으면 **149개**, 있으면 **146개**를 확인합니다. 설정이 없을 때만 "구글 버튼이 보이는 모양"을 응답 바꿔치기로 확인하는 3개가 더 돕니다 (설정이 있으면 진짜 버튼을 확인).
+- `ui-check`는 구글 설정이 없으면 **151개**, 있으면 **148개**를 확인합니다. 설정이 없을 때만 "구글 버튼이 보이는 모양"을 응답 바꿔치기로 확인하는 3개가 더 돕니다 (설정이 있으면 진짜 버튼을 확인).
   - 5초 지연 안내 등을 기다리느라 한 번 도는 데 몇 분 걸립니다. 백엔드 코드를 바꿨다면 먼저 `docker compose up -d --build`
   - **`RECOMMENDER=mock` + 문학 샘플 없음** 상태에서 돌립니다 (7) 참고)
-  - 백엔드 테스트 843개: L3까지 549 + L4 172(수요 CSV 61 · 취향 모델 46 · ml_mock 49 · 문학 샘플 16) + L5 122(설문 +9 · AI 규격 이름 +37 · 장르 채우기 +76, 언어권·형식 테스트를 지운 뒤의 순증)
-  - 점검 목록: 디자인 v2 48개 + 로그인 L1 30개 + 구글 L2 11개 + 추가 질문·로딩 L3 53개 + 세부 장르 L5 7개 (자세한 내용: frontend/README.md)
+  - 백엔드 테스트 910개: L3까지 549 + L4 172(수요 CSV 61 · 취향 모델 46 · ml_mock 49 · 문학 샘플 16) + L5 122(설문 +9 · AI 규격 이름 +37 · 장르 채우기 +76, 언어권·형식 테스트를 지운 뒤의 순증) + L5 보완 67(장르 2개 3·2 · 점수 순)
+  - 점검 목록: 디자인 v2 48개 + 로그인 L1 30개 + 구글 L2 11개 + 추가 질문·로딩 L3 53개 + 세부 장르 L5 7개 + L5 보완 2개(카드 순서 = 서버 순서 · 화면에 점수 숫자 없음) (자세한 내용: frontend/README.md)
   - ⚠️ `연결 복구 후 "다시 시도" → 카드` 점검이 가끔 실패하는 것으로 의심됩니다 (원인 미확인). 한 번 실패하면 다시 돌려 보세요
 
 ## 문서

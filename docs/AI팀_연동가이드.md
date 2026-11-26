@@ -158,7 +158,7 @@ class AzureTasteModel:
    - 우리 DB(`books`)에 없는 책도 여기서 빠짐
 5. **수요 점수가 없는 책은 제외** — `demand_scores` 표에 그 책의 줄이 없으면 추천하지 않음 (0점으로 넣지 않음)
 6. **최종 점수**로 정렬 → 상위 `top_k`권 (기본 5, 적으면 채우지 않음)
-7. (12월, 아직 연결 안 함) 세부 장르 순위로 5권 채우기 `app/genre_fill.py` — 고른 장르가 하나도 없는 책은 빼고, 모두 가진 책을 맨 앞에, 나머지는 설정 `GENRE_FILL`(`split` 3·1·1 / `sequential` 1순위부터). `books`에 장르 칸이 생기면 붙입니다
+7. (12월, 아직 연결 안 함) 세부 장르 순위로 5권 채우기 `app/genre_fill.py` — 고른 장르가 하나도 없는 책은 빼고, 모두 가진 책을 가장 먼저 뽑고, 나머지는 설정 `GENRE_FILL`(`split` 3개 3·1·1 · 2개 3·2 · 1개 5 / `sequential` 1순위부터). 다 뽑은 5권은 **최종 점수 높은 순, 같으면 isbn 순**으로 돌려줍니다 (L5 보완, PM 확정 11/26). `books`에 장르 칸이 생기면 붙입니다
 
 → **모델이 줄 후보 수 팁**: 4~7에서 꽤 빠질 수 있으니 50권을 꽉 채워 주는 것이 좋습니다.
 
@@ -231,7 +231,7 @@ docker compose exec api python -m scripts.load_demand_csv demand.csv           #
 ## 5. 최종 점수 · 설정 · 시간 제한
 
 - **최종 점수** = `TASTE_WEIGHT × preference_score + DEMAND_WEIGHT × demand_score` (소수 둘째 자리). 정렬은 (최종 ↓, 취향 ↓, isbn ↑)
-- 응답의 `score` 칸에 최종 점수, `reason` 칸에 `[샘플] 취향 키워드 'A · B · C'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)` (`matched_keywords`가 없으면 기본 문장). 진짜 모델이 붙으면 `[샘플]` 문구는 회의에서 다시 정합니다
+- 응답의 `score` 칸에 최종 점수 (L5 보완 11/27: **화면에는 점수 숫자를 보이지 않음**. 칸은 그대로 남아 있고 순서 · 검증용), `reason` 칸에 `[샘플] 취향 키워드 'A · B · C'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)` (`matched_keywords`가 없으면 기본 문장). 진짜 모델이 붙으면 `[샘플]` 문구는 회의에서 다시 정합니다
 - 설정 (`backend/.env`, 바꾸면 `docker compose up -d --force-recreate api`)
 
 | 이름 | 기본 | 규칙 (어기면 서버가 켜지지 않음) |
@@ -239,7 +239,7 @@ docker compose exec api python -m scripts.load_demand_csv demand.csv           #
 | `RECOMMENDER` | `mock` | `mock` · `ml_mock` (+ 새로 추가할 이름) |
 | `TASTE_WEIGHT` | `0.8` | 0~1 숫자 |
 | `DEMAND_WEIGHT` | `0.2` | 0~1 숫자, 두 값의 합 = 1 (±0.001) |
-| `GENRE_FILL` | `split` | `split` · `sequential` (L5, PM 답 전 임시 기본. 지금은 검사만 하고 추천에는 아직 안 씀) |
+| `GENRE_FILL` | `split` | `split` · `sequential` (L5, 기본 `split`은 PM 확정 11/26. 지금은 검사만 하고 추천에는 아직 안 씀) |
 
 - **시간 제한**: 화면이 **10초**를 기다립니다 (넘으면 "시간이 너무 오래 걸렸어요"). 목표는 **P95 5초**. 모델 호출 제한은 10초보다 짧게(예: 8초) 잡으세요
 - Azure ML Online Endpoint는 켜져 있는 동안 비용이 나가므로 시연 기간만 켭니다

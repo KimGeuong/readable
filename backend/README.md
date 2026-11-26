@@ -42,7 +42,7 @@ docker compose up -d db
 - 추천기 선택: `.env`의 `RECOMMENDER` (`mock` · `ml_mock`, 없으면 mock, 모르는 값이면 서버가 켜지지 않음). 서버가 켜질 때 한 번 읽으므로 바꾸면 `docker compose up -d --force-recreate api`.
   - `ml_mock` (L4): 취향(가짜 취향 모델) × `TASTE_WEIGHT` + 수요(`demand_scores` 표) × `DEMAND_WEIGHT`. **수요 점수가 없는 책은 추천하지 않으므로** 기본 샘플 DB만 있으면 결과가 비어 있습니다 (5단계 문학 샘플 스크립트로 채움)
   - `TASTE_WEIGHT`·`DEMAND_WEIGHT` (선택, 기본 0.8 / 0.2): 각각 0~1, 합 = 1. 어기면 `RECOMMENDER`와 상관없이 서버가 켜지지 않음 (`docker compose logs api`에 이유)
-  - `GENRE_FILL` (L5, 선택, 기본 `split`): 세부 장르 순위로 채우는 방식 `split`(3·1·1) · `sequential`. 그 밖의 값이면 서버가 켜지지 않음. **지금은 검사만 하고 추천에는 아직 안 씀** (`app/genre_fill.py`, books에 장르 칸이 오면 연결)
+  - `GENRE_FILL` (L5, 선택, 기본 `split`): 세부 장르 순위로 채우는 방식 `split`(3개 3·1·1 · 2개 3·2 · 1개 전부, PM 확정 11/26) · `sequential`. 다 고른 책은 최종 점수 높은 순 · 같으면 isbn 순. 그 밖의 값이면 서버가 켜지지 않음. **지금은 검사만 하고 추천에는 아직 안 씀** (`app/genre_fill.py`, books에 장르 칸이 오면 연결)
   - L5: 취향 모델 응답이 노션 7번 약속과 다르면 `/api/recommend`가 503 (`ml_mock`에서만 생김)
   - 규칙: [docs/AI연동규약.md](../docs/AI연동규약.md) 10장
 - 추가 질문 판단기 선택 (L3): `.env`의 `CLARIFIER` (지금은 `mock`만, 없거나 비면 mock, 모르는 값이면 서버가 켜지지 않음). `.env`에 넣지 않아도 됩니다.
