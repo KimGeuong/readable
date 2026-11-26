@@ -18,8 +18,10 @@
 //   하나라도 실패하면 종료 코드 1
 //
 // 주의
-//   - 점수(0.90 · 0.82 · 0.58), 설문 "일본문학" → 결과 없음 · "한국문학" → 1권 같은 기대값은 [샘플] 데이터 기준이다. 실제 데이터를 넣으면 고쳐야 한다.
+//   - 점수(0.90 · 0.82 · 0.58), 설문 결과 3권 같은 기대값은 [샘플] 데이터 기준이다. 실제 데이터를 넣으면 고쳐야 한다.
 //     (L3 1단계 허락(11/25): 장르 "종교" 점검이 설문 점검으로 바뀌어 이 설명 줄도 고침)
+//     (L5 허락분(11/26): 설문 언어권·형식 거르기가 없어져 "일본문학 → 결과 없음 · 한국문학 → 1권" 기대값을 바꿈.
+//      설문 결과 없음 화면은 응답을 빈 목록으로 바꿔치기해서 확인한다. 바꾼 줄에는 "L5 허락분" 주석)
 //   - 백엔드와 .env 는 건드리지 않는다.
 //     "서버 연결 실패"는 백엔드를 끄는 대신 브라우저를 오프라인으로 바꿔 확인하고,
 //     가짜(mock) 모드는 .env 를 바꾸지 않고 환경변수로 임시 개발 서버(기본 5175 포트)를 띄워 확인한 뒤 끈다.
@@ -230,10 +232,15 @@ async function search(query, pass) {
   if (pass === 'failed') await clickText('.clarify-error button', '질문 없이 추천받기')
 }
 const hasRetry = `[...document.querySelectorAll('.status-error button')].some(b => b.textContent === '다시 시도')`
-/** L3: 선택 칩(추가 질문·설문의 체크박스) 하나 누르기 */
+/** L3: 선택 칩(추가 질문·설문의 체크박스) 하나 누르기
+ *  L5 허락분(11/26): 장르 칩에 "1순위" 표시가 붙어서, 칩 전체 글자 대신 선택지 글자(input 바로 다음 span)로 찾는다 (찾는 뜻은 그대로) */
+const CHIP_LABEL = `(c) => (c.querySelector('input + span') ?? c).textContent.trim()`
 const pickChip = (label) =>
-  ev(`(() => { const c = [...document.querySelectorAll('.choice-chip')].find(x => x.textContent.trim() === ${JSON.stringify(label)}); if (!c) return false; c.querySelector('input').click(); return true })()`)
-const surveyChecked = () => ev(`[...document.querySelectorAll('.survey-form .choice-chip')].filter(c => c.querySelector('input').checked).map(c => c.textContent.trim())`)
+  ev(`(() => { const label = ${CHIP_LABEL}; const c = [...document.querySelectorAll('.choice-chip')].find(x => label(x) === ${JSON.stringify(label)}); if (!c) return false; c.querySelector('input').click(); return true })()`)
+const surveyChecked = () => ev(`(() => { const label = ${CHIP_LABEL}; return [...document.querySelectorAll('.survey-form .choice-chip')].filter(c => c.querySelector('input').checked).map(label) })()`)
+/** L5: 장르 칩의 순위 표시 [[장르, "1순위"], …] (순위 순) */
+const genreRanks = () =>
+  ev(`[...document.querySelectorAll('.survey-group:first-of-type .choice-chip')].filter(c => c.querySelector('.choice-rank')).map(c => [c.querySelector('input + span').textContent, c.querySelector('.choice-rank').textContent]).sort((a, b) => a[1].localeCompare(b[1]))`)
 const submitSurvey = () => ev(`(() => { const b = [...document.querySelectorAll('.survey-bar button')].find(x => x.textContent === '이 취향으로 추천 보기'); if (!b || b.disabled) return false; b.click(); return true })()`)
 
 try {
@@ -284,21 +291,34 @@ try {
   await clickText('.link-button', '다시 검색')
   ok('"← 다시 검색" → 검색 화면, 문장 유지', await waitFor(`document.querySelector('#query')?.value === '모험'`))
 
-  // L3 1단계 허락(11/25): 장르 "종교" 대신 설문에서 "일본문학"만 골라 결과 없음 ([샘플] DB에 일본문학이 없음)
+  // L3 1단계 허락(11/25): 장르 "종교" 대신 설문으로 결과 없음
+  // L5 허락분(11/26): 설문이 더는 거르지 않아 [샘플] 데이터로는 결과 없음이 안 나옴 → 이 한 번의 추천 응답만 빈 목록으로 바꿔치기 (백엔드는 그대로)
+  //   (개발 서버 StrictMode 로 요청이 두 번 갈 수 있어서, 켜 둔 동안의 추천 POST 는 모두 빈 목록으로)
+  const emptyRecommend = async (m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const { requestId, request, responseHeaders } = m.params
+    if (request.method !== 'POST') return send('Fetch.continueRequest', { requestId })
+    await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders, body: Buffer.from('{"books":[]}', 'utf8').toString('base64') })
+  }
   await clickText('.site-nav-button', '취향으로 찾기')
   await waitFor(`!!document.querySelector('.survey-form')`)
-  await pickChip('일본문학')
+  await pickChip('SF')
+  eventHandlers.push(emptyRecommend)
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/recommend', requestStage: 'Response' }] })
   await submitSurvey()
-  ok('[샘플] 설문 "일본문학"만 → 결과 없음 화면', await waitFor(`!!document.querySelector('.status-empty')`)) // L3 1단계 허락(11/25)
+  ok('[샘플] 설문 "SF" → (응답을 빈 목록으로 바꿔) 결과 없음 화면', await waitFor(`!!document.querySelector('.status-empty')`)) // L5 허락분(11/26)
+  await send('Fetch.disable')
+  eventHandlers.splice(eventHandlers.indexOf(emptyRecommend), 1)
   ok('결과 없음 문구', (await texts('.status-empty .status-title'))[0] === '조건에 맞는 숨은 책을 찾지 못했어요')
   await shot('04_empty_1280')
-  // L3 1단계 허락(11/25): "장르 상관없이 다시 찾기" 대신 "취향 다시 고르기" → 조건을 바꾸면 다시 나온다는 같은 뜻 ([샘플] 한국문학 = 1권)
+  // L3 1단계 허락(11/25): "장르 상관없이 다시 찾기" 대신 "취향 다시 고르기" → 조건을 바꾸면 다시 나온다는 같은 뜻
+  // L5 허락분(11/26): 일본문학 → 한국문학(1권) 대신 SF → 로맨스(바꿔치기 없이 [샘플] 3권)
   await clickText('.status-empty button', '취향 다시 고르기')
-  const keptJapanese = (await waitFor(`!!document.querySelector('.survey-form')`)) && JSON.stringify(await surveyChecked()) === JSON.stringify(['일본문학'])
-  await pickChip('일본문학')
-  await pickChip('한국문학')
+  const keptSf = (await waitFor(`!!document.querySelector('.survey-form')`)) && JSON.stringify(await surveyChecked()) === JSON.stringify(['SF'])
+  await pickChip('SF')
+  await pickChip('로맨스')
   await submitSurvey()
-  ok('"취향 다시 고르기" → 설문(고른 것 유지) → 한국문학으로 바꾸면 카드 1장', keptJapanese && (await waitFor(`document.querySelectorAll('.card').length === 1`))) // L3 1단계 허락(11/25)
+  ok('"취향 다시 고르기" → 설문(고른 것 유지) → 로맨스로 바꾸면 카드 3장', keptSf && (await waitFor(`document.querySelectorAll('.card').length === 3`))) // L5 허락분(11/26)
   await clickText('.site-nav-button', '책 찾기')
   ok('헤더 "책 찾기" → 검색 화면, 문장 "모험" 유지 (설문 문장으로 덮어쓰지 않음)', await waitFor(`document.querySelector('#query')?.value === '모험'`)) // L3 1단계 허락(11/25): 장르 칸 확인만 뺌
 
@@ -681,46 +701,95 @@ try {
     (await waitFor(onSurvey)) &&
       (await ev(`document.querySelector('.survey-desc')?.textContent === '끌리는 것을 골라 주세요. 여러 개 골라도 돼요.' && [...document.querySelectorAll('.site-nav-button')].find(b => b.textContent === '취향으로 찾기')?.getAttribute('aria-current') === 'page'`)),
   )
+  // L5 허락분(11/26): 5묶음 → 3묶음 (언어권 · 형식 삭제, 이야기 유형 6개 → 세부 장르 14개). 묶음 · 개수를 확인하는 뜻은 그대로
   ok(
-    '[L3] 설문: 5묶음 fieldset/legend "01 언어권" ~ "05 관심 주제", 체크박스 4·4·6·8·6개',
-    await ev(`JSON.stringify([...document.querySelectorAll('.survey-group')].map(f => [f.querySelector(':scope > legend')?.textContent, f.querySelectorAll('input[type=checkbox]').length])) === ${JSON.stringify(JSON.stringify([['01 언어권', 4], ['02 형식', 4], ['03 이야기 유형', 6], ['04 글의 분위기', 8], ['05 관심 주제', 6]]))}`),
+    '[L3] 설문: 3묶음 fieldset/legend "01 세부 장르" ~ "03 관심 주제", 체크박스 14·8·6개',
+    await ev(`JSON.stringify([...document.querySelectorAll('.survey-group')].map(f => [f.querySelector(':scope > legend')?.textContent, f.querySelectorAll('input[type=checkbox]').length])) === ${JSON.stringify(JSON.stringify([['01 세부 장르', 14], ['02 글의 분위기', 8], ['03 관심 주제', 6]]))}`),
     JSON.stringify(await ev(`[...document.querySelectorAll('.survey-group legend')].map(l => l.textContent)`)),
   )
+  // L5: 장르 14개가 서버와 글자 하나까지 같은 순서
+  const GENRES_14 = ['로맨스', '판타지·무협', 'SF', '추리·스릴러', '공포·호러', '역사·전쟁', '모험', '성장·가족', '일상·힐링', '사회·심리', '동화·그림책', '에세이·기록', '시·희곡', '문학 비평·작법']
+  const genreLabels = await ev(`[...document.querySelectorAll('.survey-group:first-of-type .choice-chip')].map(c => c.querySelector('input + span').textContent)`)
+  ok('[L5] 세부 장르 14개: 서버와 같은 글자 · 같은 순서', JSON.stringify(genreLabels) === JSON.stringify(GENRES_14), JSON.stringify(genreLabels))
   const bar0 = await surveyBar()
+  // L5 허락분(11/26): 안내 문구 "하나 이상 골라 주세요." → "장르를 하나 이상 골라 주세요." (장르가 필수가 됨)
   ok(
-    '[L3] 아무것도 안 고름 → "0개 골랐어요", 추천 보기·초기화 막힘, "하나 이상 골라 주세요."',
-    bar0.count === '0개 골랐어요' && bar0.submit === true && bar0.reset === true && bar0.hint === '하나 이상 골라 주세요.',
+    '[L3] 아무것도 안 고름 → "0개 골랐어요", 추천 보기·초기화 막힘, "장르를 하나 이상 골라 주세요."',
+    bar0.count === '0개 골랐어요' && bar0.submit === true && bar0.reset === true && bar0.hint === '장르를 하나 이상 골라 주세요.',
     JSON.stringify(bar0),
   )
-  await pickChip('한국문학')
-  await pickChip('소설')
+  // L5 새 점검: 분위기 · 주제만 골라도 장르가 없으면 버튼이 막힘
+  await pickChip('위로와 공감')
+  await pickChip('가족')
+  const barNoGenre = await surveyBar()
+  ok(
+    '[L5] 장르 없이 분위기 · 주제만 2개 → "2개 골랐어요", 추천 보기는 막힘 + "장르를 하나 이상 골라 주세요.", 초기화는 됨',
+    barNoGenre.count === '2개 골랐어요' && barNoGenre.submit === true && barNoGenre.reset === false && barNoGenre.hint === '장르를 하나 이상 골라 주세요.' && (await submitSurvey()) === false,
+    JSON.stringify(barNoGenre),
+  )
+  await clickText('.survey-bar button', '선택 초기화')
+  // L5 허락분(11/26): 한국문학 · 소설 → 로맨스 · SF
+  await pickChip('로맨스')
+  await pickChip('SF')
   const bar2 = await surveyBar()
   ok('[L3] 2개 고름 → "2개 골랐어요", 추천 보기를 누를 수 있음, 안내 사라짐', bar2.count === '2개 골랐어요' && bar2.submit === false && bar2.reset === false && bar2.hint === null, JSON.stringify(bar2))
   await clickText('.survey-bar button', '선택 초기화')
   ok('[L3] "선택 초기화" → 0개, 체크 모두 해제', JSON.stringify(await surveyChecked()) === '[]' && (await surveyBar()).count === '0개 골랐어요')
-  await pickChip('한국문학')
-  await pickChip('소설')
+
+  // ----- L5 새 점검: 장르 순위 · 3개 제한 · 빼면 당겨짐 -----
+  const limitText = () => ev(`document.querySelector('.survey-limit')?.textContent ?? null`)
+  for (const label of ['추리·스릴러', '로맨스', '문학 비평·작법']) await pickChip(label)
+  ok(
+    '[L5] 장르 3개: 누른 순서대로 "1순위 / 2순위 / 3순위" 표시 (화면 순서가 아니라 누른 순서)',
+    JSON.stringify(await genreRanks()) === JSON.stringify([['추리·스릴러', '1순위'], ['로맨스', '2순위'], ['문학 비평·작법', '3순위']]) && (await limitText()) === '',
+    JSON.stringify(await genreRanks()),
+  )
+  await shot('22_survey_genres3_1280')
+  await pickChip('SF')
+  ok(
+    '[L5] 4번째 장르를 누르면 안 골라지고 "장르는 3개까지 고를 수 있어요" (role=status), 순위는 그대로',
+    !(await surveyChecked()).includes('SF') && (await limitText()) === '장르는 3개까지 고를 수 있어요' &&
+      (await ev(`document.querySelector('.survey-limit')?.getAttribute('role') === 'status'`)) &&
+      JSON.stringify(await genreRanks()) === JSON.stringify([['추리·스릴러', '1순위'], ['로맨스', '2순위'], ['문학 비평·작법', '3순위']]),
+    String(await limitText()),
+  )
+  await shot('23_survey_genre_limit_1280')
+  await pickChip('추리·스릴러')
+  ok(
+    '[L5] 1순위를 빼면 뒤 순위가 당겨짐 (로맨스 1순위 · 문학 비평·작법 2순위), 제한 안내 사라짐',
+    JSON.stringify(await genreRanks()) === JSON.stringify([['로맨스', '1순위'], ['문학 비평·작법', '2순위']]) && (await limitText()) === '',
+    JSON.stringify(await genreRanks()),
+  )
+  await pickChip('SF')
+  ok('[L5] 뺀 뒤에는 다시 고를 수 있고 맨 뒤 순위 (SF 3순위)', JSON.stringify(await genreRanks()) === JSON.stringify([['로맨스', '1순위'], ['문학 비평·작법', '2순위'], ['SF', '3순위']]))
+  await clickText('.survey-bar button', '선택 초기화')
+
+  // L5 허락분(11/26): 한국문학 · 소설 → 로맨스 · SF
+  await pickChip('로맨스')
+  await pickChip('SF')
   await clickText('.site-nav-button', '책 찾기')
   await waitFor(`!!document.querySelector('#query')`)
   await clickText('.site-nav-button', '취향으로 찾기')
-  ok('[L3] 다른 화면에 갔다 와도 고른 것 유지 (앱이 켜져 있는 동안)', (await waitFor(onSurvey)) && JSON.stringify(await surveyChecked()) === JSON.stringify(['한국문학', '소설']))
+  ok('[L3] 다른 화면에 갔다 와도 고른 것 유지 (앱이 켜져 있는 동안)', (await waitFor(onSurvey)) && JSON.stringify(await surveyChecked()) === JSON.stringify(['로맨스', 'SF']))
   await go(MOCK) // 새로고침
   await clickText('.site-nav-button', '취향으로 찾기')
   ok('[L3] 새로고침하면 고른 것이 사라짐 (저장하지 않음)', (await waitFor(onSurvey)) && JSON.stringify(await surveyChecked()) === '[]')
-  for (const label of ['한국문학', '소설', '성장', '따뜻하고 잔잔한']) await pickChip(label)
+  // L5 허락분(11/26): 한국문학 · 소설 · 성장 · 따뜻하고 잔잔한(1권) → 성장·가족 · 로맨스(순위) · 따뜻하고 잔잔한([샘플] 3권, 거르지 않음)
+  for (const label of ['성장·가족', '로맨스', '따뜻하고 잔잔한']) await pickChip(label)
   await submitSurvey()
   ok(
-    '[L3] 설문 → 결과 (추가 질문 없음): "고른 취향: 한국문학, 소설, 성장, 따뜻하고 잔잔한" + "취향 다시 고르기", [샘플] 1권',
-    (await waitFor(`document.querySelectorAll('.card').length === 1`)) &&
-      (await preferencesLine()) === '고른 취향: 한국문학, 소설, 성장, 따뜻하고 잔잔한' &&
+    '[L3] 설문 → 결과 (추가 질문 없음): "고른 취향: 성장·가족, 로맨스, 따뜻하고 잔잔한"(장르는 순위 순) + "취향 다시 고르기", [샘플] 3권',
+    (await waitFor(`document.querySelectorAll('.card').length === 3`)) &&
+      (await preferencesLine()) === '고른 취향: 성장·가족, 로맨스, 따뜻하고 잔잔한' &&
       (await ev(`[...document.querySelectorAll('.results-intro button')].some(b => b.textContent === '취향 다시 고르기') && !document.querySelector('.results-answers') && !document.querySelector('.clarify')`)),
     String(await preferencesLine()),
   )
   await shot('18_results_survey_1280')
   await clickText('.results-intro button', '취향 다시 고르기')
   ok(
-    '[L3] 결과의 "취향 다시 고르기" → 설문, 고른 것 그대로',
-    (await waitFor(onSurvey)) && JSON.stringify(await surveyChecked()) === JSON.stringify(['한국문학', '소설', '성장', '따뜻하고 잔잔한']),
+    '[L3] 결과의 "취향 다시 고르기" → 설문, 고른 것 그대로 (장르 순위도)',
+    (await waitFor(onSurvey)) && JSON.stringify(await surveyChecked()) === JSON.stringify(['로맨스', '성장·가족', '따뜻하고 잔잔한']) &&
+      JSON.stringify(await genreRanks()) === JSON.stringify([['성장·가족', '1순위'], ['로맨스', '2순위']]),
   )
 
   // 키보드만으로: 첫 체크박스에서 Space → Tab … "이 취향으로 추천 보기" → Enter
@@ -729,12 +798,12 @@ try {
   await waitFor(onSurvey)
   await ev(`document.querySelector('.survey-form input[type=checkbox]').focus(), true`)
   await press('Space')
-  const kbChecked = JSON.stringify(await surveyChecked()) === JSON.stringify(['한국문학'])
+  const kbChecked = JSON.stringify(await surveyChecked()) === JSON.stringify(['로맨스']) // L5 허락분(11/26): 첫 칩이 한국문학 → 로맨스
   for (let i = 0; i < 40 && !(await ev(`document.activeElement?.textContent === '이 취향으로 추천 보기'`)); i++) await press('Tab')
   await press('Enter')
   ok(
     '[L3] 설문 키보드만으로: Space → 고르기, Tab … "이 취향으로 추천 보기", Enter → 결과',
-    kbChecked && (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await preferencesLine()) === '고른 취향: 한국문학',
+    kbChecked && (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await preferencesLine()) === '고른 취향: 로맨스', // L5 허락분(11/26)
     String(await preferencesLine()),
   )
 
@@ -746,18 +815,28 @@ try {
   await shot('19_survey_375')
   await viewport(1280)
 
-  // 실제 백엔드: 설문 한국문학 + 소설 → [샘플] 바다로 간 고양이 1권
+  // 실제 백엔드: 설문 → 서버가 받아서 추천 (L5 허락분(11/26): 한국문학 + 소설 → 1권 대신, 장르 2개 + 분위기 → 거르지 않아 [샘플] 3권
+  //   = 서버가 새 genres 칸을 422 없이 받는지 확인. 옛 regions 를 보내면 422 인지는 아래 [L5] 점검)
   await go(REAL)
   await clickText('.site-nav-button', '취향으로 찾기')
   await waitFor(onSurvey)
-  await pickChip('한국문학')
-  await pickChip('소설')
+  await pickChip('모험')
+  await pickChip('성장·가족')
+  await pickChip('따뜻하고 잔잔한')
   await submitSurvey()
   ok(
-    '[L3] (real) 설문 한국문학 + 소설 → [샘플] 바다로 간 고양이 1권',
-    (await waitFor(`document.querySelectorAll('.card').length === 1`)) && (await texts('.card-title'))[0] === '[샘플] 바다로 간 고양이',
+    '[L3] (real) 설문 모험 · 성장·가족 + 따뜻하고 잔잔한 → 서버 200, [샘플] 3권 + "고른 취향: 모험, 성장·가족, 따뜻하고 잔잔한"',
+    (await waitFor(`document.querySelectorAll('.card').length === 3`)) && (await preferencesLine()) === '고른 취향: 모험, 성장·가족, 따뜻하고 잔잔한',
     JSON.stringify(await texts('.card-title')),
   )
+  // L5 새 점검: 실제 서버가 옛 묶음 · 장르 4개 · 장르 없음을 422 로 거절 (브라우저에서 직접 보냄, 화면은 거치지 않음)
+  const realStatuses = await ev(`Promise.all([
+    { query: '취향 선택', preferences: { regions: ['한국문학'] } },
+    { query: '취향 선택', preferences: { genres: ['로맨스', 'SF', '모험', '공포·호러'] } },
+    { query: '취향 선택', preferences: { genres: [], moods: ['위로와 공감'] } },
+    { query: '취향 선택', preferences: { genres: ['문학 비평·작법', '로맨스', 'SF'] } },
+  ].map(b => fetch('/api/recommend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.status)))`)
+  ok('[L5] (real) 서버: 옛 regions · 장르 4개 · 장르 없음 → 422, 장르 3개 → 200', JSON.stringify(realStatuses) === JSON.stringify([422, 422, 422, 200]), JSON.stringify(realStatuses))
 
   // 설문 "이 취향으로 추천 보기"를 두 번 눌러도 결과 화면은 한 번만 열림 (실제 백엔드, 추천 요청 수를 셈)
   //   검색 버튼 점검과 같은 방식: 개발 서버는 StrictMode 로 결과 화면 요청이 두 번 갈 수 있어 "한 번 누를 때와 같은 수"로 비교
@@ -771,7 +850,7 @@ try {
     await go(REAL)
     await clickText('.site-nav-button', '취향으로 찾기')
     await waitFor(onSurvey)
-    await pickChip('한국문학')
+    await pickChip('로맨스') // L5 허락분(11/26): 한국문학 → 로맨스
     surveyPosts.length = 0
     eventHandlers.push(countSurveyPosts)
     await ev(`(() => { const b = [...document.querySelectorAll('.survey-bar button')].find(x => x.textContent === '이 취향으로 추천 보기'); for (let i = 0; i < ${clicks}; i++) b.click(); return true })()`)
@@ -1064,10 +1143,11 @@ try {
     (await returnAfterFailedGoogle(savedBase({ screen: 'detail', query: FUNNY, answers: [{ question_id: 'mood', choices: ['위로와 공감'], text: null, skipped: false }] }))) === 'results' &&
       (await waitFor(`document.querySelector('.results-answers')?.textContent === '추가로 고른 취향: 분위기 – 위로와 공감'`)),
   )
+  // L5 허락분(11/26): 저장 값 { regions: ['한국문학'] } → { genres: ['SF', '로맨스'] } (묶음 일부만 저장한 뜻은 그대로, 순위 순서도 확인)
   ok(
-    '[L3][구글 복귀] 설문 결과 저장 값(묶음 일부만) → 결과 화면 "고른 취향: 한국문학"',
-    (await returnAfterFailedGoogle(savedBase({ query: '취향 선택: 한국문학', preferences: { regions: ['한국문학'] } }))) === 'results' &&
-      (await waitFor(`document.querySelector('.results-preferences')?.textContent === '고른 취향: 한국문학'`)),
+    '[L3][구글 복귀] 설문 결과 저장 값(묶음 일부만) → 결과 화면 "고른 취향: SF, 로맨스"',
+    (await returnAfterFailedGoogle(savedBase({ query: '취향 선택: SF, 로맨스', preferences: { genres: ['SF', '로맨스'] } }))) === 'results' &&
+      (await waitFor(`document.querySelector('.results-preferences')?.textContent === '고른 취향: SF, 로맨스'`)),
   )
   const badSaved = [
     ['빈 문장', savedBase({ query: '' })],
@@ -1077,14 +1157,20 @@ try {
     ['모르는 질문 id', savedBase({ answers: [{ question_id: 'genre', choices: [], text: null, skipped: true }] })],
     ['답 3개', savedBase({ answers: ['mood', 'theme', 'mood'].map((q) => ({ question_id: q, choices: [], text: null, skipped: true })) })],
     ['선택지 밖 답', savedBase({ answers: [{ question_id: 'mood', choices: ['가족'], text: null, skipped: false }] })],
-    ['목록 밖 설문 값', savedBase({ preferences: { regions: ['중국문학'] } })],
+    ['목록 밖 설문 값', savedBase({ preferences: { genres: ['판타지'] } })], // L5 허락분(11/26): regions 중국문학 → 옛 이야기 유형 이름
     ['아무것도 안 고른 설문', savedBase({ preferences: {} })],
     ['10분 지남', savedBase({ savedAt: Date.now() - 11 * 60 * 1000 })],
+    // L5 새로: 옛 모양 · 장르 규칙
+    ['옛 모양 (regions)', savedBase({ preferences: { regions: ['한국문학'], forms: [], story_types: [], moods: [], topics: [] } })],
+    ['옛 모양 (story_types)', savedBase({ preferences: { genres: ['로맨스'], story_types: ['성장'] } })],
+    ['장르 4개', savedBase({ preferences: { genres: ['로맨스', 'SF', '모험', '공포·호러'] } })],
+    ['장르 없이 분위기만', savedBase({ preferences: { genres: [], moods: ['위로와 공감'] } })],
+    ['장르 중복', savedBase({ preferences: { genres: ['SF', 'SF'] } })],
   ]
   const badResults = []
   for (const [label, value] of badSaved) badResults.push([label, await returnAfterFailedGoogle(value)])
   ok(
-    '[L3][구글 복귀] 저장 값이 규칙에 안 맞으면 통째로 버리고 검색 화면 (10가지)',
+    '[L3][구글 복귀] 저장 값이 규칙에 안 맞으면 통째로 버리고 검색 화면 (15가지, L5에서 옛 모양 · 장르 규칙 5가지 추가)', // L5 허락분(11/26): 이름의 개수만 바꿈
     badResults.every(([, where]) => where === 'search'),
     JSON.stringify(badResults.filter(([, where]) => where !== 'search')),
   )
@@ -1176,11 +1262,12 @@ try {
   await shot('20_google_return_results_1280')
   await clickText('.site-header button', '구글 독자님')
   ok('[L3][real] 구글 회원의 내 정보: 닉네임 "구글 독자" · 로그인 방식 "구글 로그인"', await waitFor(`document.querySelector('.myinfo-nickname')?.textContent === '구글 독자' && document.querySelector('.myinfo-method')?.textContent === '구글 로그인'`))
-  await setGoogleSaved({ screen: 'results', isbn13: null, query: '취향 선택: 한국문학', answers: [], preferences: { regions: ['한국문학'], forms: [], story_types: [], moods: [], topics: [] }, savedAt: Date.now() })
+  // L5 허락분(11/26): 저장 값을 새 3묶음으로, [샘플] 1권(한국문학 거르기) → 3권(거르지 않음)
+  await setGoogleSaved({ screen: 'results', isbn13: null, query: '취향 선택: 로맨스', answers: [], preferences: { genres: ['로맨스'], moods: [], topics: [] }, savedAt: Date.now() })
   await go(REAL + '?google=ok')
   ok(
-    '[L3][real][구글 복귀] 설문 결과에서 구글 성공 (담을 책 없음) → 결과 "고른 취향: 한국문학" 1권 + "구글로 로그인했어요."',
-    await waitFor(`document.querySelectorAll('.card').length === 1 && document.querySelector('.results-preferences')?.textContent === '고른 취향: 한국문학' && document.querySelector('.app-notice[role=status]')?.textContent === '구글로 로그인했어요.'`),
+    '[L3][real][구글 복귀] 설문 결과에서 구글 성공 (담을 책 없음) → 결과 "고른 취향: 로맨스" 3권 + "구글로 로그인했어요."',
+    await waitFor(`document.querySelectorAll('.card').length === 3 && document.querySelector('.results-preferences')?.textContent === '고른 취향: 로맨스' && document.querySelector('.app-notice[role=status]')?.textContent === '구글로 로그인했어요.'`),
   )
   await send('Fetch.disable')
   eventHandlers.length = 0

@@ -33,14 +33,7 @@ import {
   isValidNickname,
   isValidPassword,
 } from '../utils/authRules.ts'
-import {
-  buildRecommenderQuery,
-  CANDIDATE_LIMIT,
-  isValidAnswers,
-  isValidPreferences,
-  matchesLiterature,
-  nextQuestion,
-} from '../utils/preferenceRules.ts'
+import { buildRecommenderQuery, isValidAnswers, isValidPreferences, nextQuestion } from '../utils/preferenceRules.ts'
 import { MAX_QUESTIONS } from '../constants/preferences.ts'
 import { ApiError } from './errors.ts'
 import { currentMockOptions, failureFor, type MockOperation } from './mockOptions.ts'
@@ -138,9 +131,7 @@ export async function recommend(req: RecommendRequest): Promise<RecommendRespons
     throw new ApiError('validation', 422, '[mock] preferences 규칙 위반')
   }
   const topK = req.top_k ?? 5
-  const regions = req.preferences?.regions ?? []
-  const forms = req.preferences?.forms ?? []
-  const filterLiterature = regions.length > 0 || forms.length > 0
+  // L5: 설문(장르 · 분위기 · 주제)은 거르지 않는다 (백엔드 mock 추천기와 같음. 장르 채우기는 실데이터 때)
   // 추천기에 넘기는 문장 = 원문 + 답 (답이 없으면 원문 그대로 → 점수가 전과 같음)
   const scoreQuery = buildRecommenderQuery(req.query, answers)
 
@@ -154,14 +145,9 @@ export async function recommend(req: RecommendRequest): Promise<RecommendRespons
       // 기본 이유는 원문으로 (백엔드와 같음)
       reason: `[샘플] '${req.query}' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)`,
       holdings: holdingsOf(b.isbn13, req.lib_codes),
-      kdc: b.kdc,
     }))
     .sort((a, b) => b.score - a.score || a.isbn13.localeCompare(b.isbn13))
-    // L3: 언어권·형식을 골랐으면 후보 50권 → kdc 임시 규칙으로 거르기 → top_k (백엔드 router 와 같은 순서)
-    .slice(0, filterLiterature ? CANDIDATE_LIMIT : topK)
-    .filter((b) => !filterLiterature || matchesLiterature(b.kdc, regions, forms))
     .slice(0, topK)
-    .map(({ kdc: _kdc, ...book }) => book) // 응답에는 kdc 를 넣지 않음
 
   return { books }
 }

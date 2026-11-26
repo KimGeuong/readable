@@ -95,7 +95,8 @@ function readRequest(data: Record<string, unknown>): GoogleReturnRequest | null 
   return {
     query: q,
     answers,
-    // 묶음 칸을 빼고 저장된 값도 다섯 묶음을 모두 채워서 쓴다 (서버도 빠진 묶음 = 빈 목록)
+    // 묶음 칸을 빼고 저장된 값도 세 묶음을 모두 채워서 쓴다 (서버도 빠진 묶음 = 빈 목록)
+    // L5: 옛 모양(regions · forms · story_types)이 남아 있으면 isValidPreferences 가 거절 → 통째로 버리고 검색 화면
     preferences: preferences ? { ...emptyPreferences(), ...(preferences as Partial<Preferences>) } : null,
   }
 }

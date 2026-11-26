@@ -10,11 +10,23 @@ export interface PreferenceGroup {
   options: readonly string[]
 }
 
-/** 설문 5묶음 (순서 = 화면 순서 01~05). 모두 여러 개 선택 */
+/**
+ * 세부 장르 14개 (L5 11/26): 실제 CSV detailed_genres 값 그대로, 순서 = 화면 순서.
+ * "·"은 가운뎃점(U+00B7), "문학 비평·작법"은 가운데 띄어쓰기 1칸. backend/app/preferences.py GENRES 와 같아야 한다.
+ */
+export const GENRES: readonly string[] = [
+  '로맨스', '판타지·무협', 'SF', '추리·스릴러', '공포·호러', '역사·전쟁', '모험',
+  '성장·가족', '일상·힐링', '사회·심리', '동화·그림책', '에세이·기록', '시·희곡', '문학 비평·작법',
+]
+/** 장르는 최대 3개 (고른 순서 = 순위 1·2·3) */
+export const GENRE_MAX = 3
+
+/**
+ * 설문 3묶음 (순서 = 화면 순서 01~03, L5에서 언어권 · 형식 삭제)
+ *   genres: 1~3개, 고른 순서 = 순위, 1개 이상 필수 / moods · topics: 여러 개, 선택
+ */
 export const PREFERENCE_GROUPS: readonly PreferenceGroup[] = [
-  { key: 'regions', title: '언어권', options: ['한국문학', '일본문학', '영미문학', '기타 외국문학'] },
-  { key: 'forms', title: '형식', options: ['소설', '시', '수필·에세이', '동화'] },
-  { key: 'story_types', title: '이야기 유형', options: ['로맨스', '판타지', '추리', '성장', '힐링', '미스터리'] },
+  { key: 'genres', title: '세부 장르', options: GENRES },
   {
     key: 'moods',
     title: '글의 분위기',
@@ -70,7 +82,7 @@ export const ANSWER_TEXT_MAX = 100
 
 /** 아무것도 고르지 않은 설문 */
 export function emptyPreferences(): Preferences {
-  return { regions: [], forms: [], story_types: [], moods: [], topics: [] }
+  return { genres: [], moods: [], topics: [] }
 }
 
 /** 고른 개수 (모든 묶음 합) */
@@ -78,14 +90,19 @@ export function countSelected(preferences: Preferences): number {
   return PREFERENCE_GROUPS.reduce((n, g) => n + preferences[g.key].length, 0)
 }
 
-/** 고른 값들을 화면 순서대로 한 줄로 (예: ["한국문학", "소설", "성장"]) */
+/**
+ * 고른 값들을 한 줄로: 장르는 **순위 순서**(고른 순서), 분위기 · 주제는 화면 순서
+ *   예) ["성장·가족", "로맨스", "따뜻하고 잔잔한"]
+ */
 export function selectedValues(preferences: Preferences): string[] {
-  return PREFERENCE_GROUPS.flatMap((g) => g.options.filter((o) => preferences[g.key].includes(o)))
+  return PREFERENCE_GROUPS.flatMap((g) =>
+    g.key === 'genres' ? [...preferences.genres] : g.options.filter((o) => preferences[g.key].includes(o)),
+  )
 }
 
 /**
  * 설문 → 검색 문장 (작업지시서 3-3): "취향 선택: " + 고른 값들을 ", "로
- *   예) "취향 선택: 한국문학, 소설, 성장, 따뜻하고 잔잔한"
+ *   예) "취향 선택: 성장·가족, 로맨스, 따뜻하고 잔잔한"
  * 모든 선택지를 다 골라도 500자보다 훨씬 짧아서, 기존 "문장 1~500자" 검사를 바꾸지 않아도 된다.
  */
 export function buildSurveyQuery(preferences: Preferences): string {

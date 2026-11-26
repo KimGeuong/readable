@@ -146,10 +146,10 @@ export interface ClarifyAnswer {
   skipped: boolean
 }
 
-/** 설문 묶음 이름 (schemas.Preferences 의 칸 이름) */
-export type PreferenceKey = 'regions' | 'forms' | 'story_types' | 'moods' | 'topics'
+/** 설문 묶음 이름 (schemas.Preferences 의 칸 이름, L5: 언어권 · 형식 삭제, story_types → genres) */
+export type PreferenceKey = 'genres' | 'moods' | 'topics'
 
-/** schemas.Preferences: 취향 설문에서 고른 값 (보낼 거면 전체에서 1개 이상) */
+/** schemas.Preferences: 취향 설문에서 고른 값 (genres 1~3개 필수 · 순서 = 순위, moods · topics 선택) */
 export type Preferences = Record<PreferenceKey, string[]>
 
 /** schemas.ClarifyRequest: POST /api/preferences/clarify 요청 본문 */

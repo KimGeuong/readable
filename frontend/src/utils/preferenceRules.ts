@@ -3,10 +3,11 @@
 //   - 답 · 설문 검사       ↔ backend/app/schemas.py (ClarifyAnswer · AnswerList · Preferences)
 //   - 추가 질문 판단(Mock) ↔ backend/app/clarifier.py (MockClarifier)
 //   - 합친 문장            ↔ backend/app/routers/recommend.py (build_recommender_query)
-//   - 언어권 · 형식 kdc    ↔ backend/app/literature_rules.py (실데이터 칸이 오면 교체)
+//   L5(11/26): 언어권 · 형식 kdc 규칙 사본은 서버에서 지워져 여기서도 지움
 import {
   ANSWER_TEXT_MAX,
   CLARIFY_QUESTIONS,
+  GENRE_MAX,
   MAX_QUESTIONS,
   PREFERENCE_GROUPS,
   questionOf,
@@ -63,20 +64,23 @@ export function isValidAnswers(answers: unknown): answers is ClarifyAnswer[] {
   return noDuplicates(answers.map((a) => a.question_id))
 }
 
-/** 설문 값이 규칙에 맞는지 (모르는 묶음 없음, 목록 안 값만, 중복 없음, 전체 1개 이상). 묶음 생략은 빈 목록 */
+/**
+ * 설문 값이 규칙에 맞는지 (서버 schemas.Preferences 와 같음, L5)
+ *   모르는 묶음 없음(옛 regions · forms · story_types 도 모르는 묶음), 목록 안 값만, 중복 없음,
+ *   장르는 1~3개 필수. 분위기 · 주제는 생략하면 빈 목록
+ */
 export function isValidPreferences(value: unknown): value is Partial<Preferences> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const record = value as Record<string, unknown>
   const keys = PREFERENCE_GROUPS.map((g) => g.key as string)
   if (Object.keys(record).some((k) => !keys.includes(k))) return false
-  let total = 0
   for (const group of PREFERENCE_GROUPS) {
     const values = record[group.key] ?? []
     if (!Array.isArray(values) || !values.every((v) => typeof v === 'string')) return false
     if (!noDuplicates(values) || !values.every((v) => group.options.includes(v))) return false
-    total += values.length
   }
-  return total > 0
+  const genres = record.genres as string[] | undefined
+  return Array.isArray(genres) && genres.length >= 1 && genres.length <= GENRE_MAX
 }
 
 // ---------------------------------------------------------------------------
@@ -159,38 +163,4 @@ export function sameAnswer(a: ClarifyAnswer | undefined, b: ClarifyAnswer | unde
 /** 직접 입력에서 쓸 수 없는 문자(줄바꿈·제어·보이지 않는 서식 문자)를 지운다 (입력하는 동안) */
 export function stripForbiddenText(text: string): string {
   return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
-}
-
-// ---------------------------------------------------------------------------
-// [임시] 언어권 · 형식 kdc 규칙 — backend/app/literature_rules.py 와 같음 (가짜 API용)
-// ---------------------------------------------------------------------------
-
-/** 언어권·형식을 골랐을 때 추천기에서 받아 올 후보 수 */
-export const CANDIDATE_LIMIT = 50
-
-const REGION_BY_DIGIT: Record<string, string> = { '1': '한국문학', '3': '일본문학', '4': '영미문학' }
-const FORM_BY_DIGIT: Record<string, string> = { '1': '시', '3': '소설', '4': '수필·에세이' }
-
-/** kdc → 언어권 (문학이 아니거나 모르면 null). 둘째 자리가 그 밖의 숫자면 기타 외국문학 */
-export function regionOf(kdc: string | null | undefined): string | null {
-  const k = (kdc ?? '').trim()
-  const digit = k[1] ?? ''
-  if (!k.startsWith('8') || !/^[0-9]$/.test(digit)) return null
-  return REGION_BY_DIGIT[digit] ?? '기타 외국문학'
-}
-
-/** kdc → 형식 (문학이 아니거나 모르면 null). 813.8 로 시작하면 동화 */
-export function formOf(kdc: string | null | undefined): string | null {
-  const k = (kdc ?? '').trim()
-  if (!k.startsWith('8')) return null
-  if (k.startsWith('813.8')) return '동화'
-  return FORM_BY_DIGIT[k[2] ?? ''] ?? null
-}
-
-/** 고른 언어권·형식에 맞는 책인지 (같은 묶음 안 OR, 묶음끼리 AND, 빈 묶음은 조건 없음, 문학만) */
-export function matchesLiterature(kdc: string | null | undefined, regions: readonly string[], forms: readonly string[]): boolean {
-  if (!(kdc ?? '').trim().startsWith('8')) return false
-  if (regions.length > 0 && !regions.includes(regionOf(kdc) ?? '')) return false
-  if (forms.length > 0 && !forms.includes(formOf(kdc) ?? '')) return false
-  return true
 }

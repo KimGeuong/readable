@@ -1106,6 +1106,27 @@ button.secondary:hover {
   text-align: right;
 }
 
+/* L5: 세부 장르 순위 표시 · 3개 제한 안내 */
+.survey-group-help {
+  margin: -4px 0 10px;
+}
+
+.choice-rank {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.survey-limit {
+  min-height: 1.2em;
+  margin: 8px 0 0;
+  color: #8a4b12;
+  font-weight: 700;
+}
+
 /* 검색 화면의 설문 버튼 (장르 드롭다운 자리) */
 .survey-entry {
   font-size: 0.88rem;
