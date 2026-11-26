@@ -1,5 +1,6 @@
 # AI 추천 모델 연동 규약 (초안)
 
+> **11/26 노션 초안 이름으로 변경 (L5)**: 취향 모델 요청 · 응답 이름을 PM 노션 7번 "API 입출력 명세(협의용 초안)"에 맞춤 (10-2), 설문은 세부 장르 14개(1~3개, 순위) · 분위기 · 주제 3묶음, 언어권 · 형식 kdc 규칙은 삭제 (9장의 해당 줄은 L3 기록으로 남김).
 > 11/25 팀 회의 공유용 · 작성 2026-11-22
 > **"규약"은 AI팀과 백엔드가 서로 지킬 약속입니다.** 이 약속만 맞으면 양쪽이 따로 작업해도 나중에 바로 연결됩니다.
 > 지금 백엔드는 **Mock 추천기**(가짜 점수로 추천하는 임시 추천기)로 동작합니다. AI 모델이 오면 그 자리를 바꿔 끼웁니다.
@@ -214,10 +215,11 @@ class Clarifier(Protocol):
 - 질문 id·선택지를 바꾸려면 `preferences.py`와 화면 상수를 같이 바꿔야 합니다 (입력 검사가 이 목록을 씀)
 
 ### 9-3. 취향 항목 목록
-- 서버: `backend/app/preferences.py` 한 곳 (`PREFERENCE_GROUPS` 5묶음, `CLARIFY_QUESTIONS` 2개). 목록은 `docs/API명세.md` 10-3
+- 서버: `backend/app/preferences.py` 한 곳 (`PREFERENCE_GROUPS` **L5부터 3묶음**(genres 14 · moods 8 · topics 6, 이전 5묶음), `GENRES`, `GENRE_MAX=3`, `CLARIFY_QUESTIONS` 2개). 목록은 `docs/API명세.md` 10-3
 - 화면: `frontend/src/constants/preferences.ts` (3단계에서 만듦, "백엔드와 같아야 함" 주석)
 
 ### 9-4. 추천기에 넘기는 것 (임시, L3)
+> L5(11/26): 아래 "언어권·형식" 줄은 **삭제된 규칙**입니다 (`literature_rules.py` 삭제, 설문은 거르지 않음). 9-5의 언어권·형식 · 후보 수 줄도 같음 — 후보 수는 `taste_model.MAX_CANDIDATES`(50)
 - **합친 문장**: 원문 + 건너뛰지 않은 답마다 ` / {질문 이름}: {고른 값들}{, 직접 입력}` (`routers/recommend.py`의 `build_recommender_query`). 답이 없으면 원문 그대로
 - **설문**: 화면이 `"취향 선택: " + 고른 값들`을 `query`로 만들어 보내고, 고른 값은 `preferences`에 따로 담김
 - **언어권·형식**: 고르면 router가 추천기에 `top_k=50`으로 후보를 받아 `backend/app/literature_rules.py`(kdc 임시 규칙)로 거른 뒤 앞에서 `top_k`권
@@ -255,36 +257,42 @@ class Clarifier(Protocol):
   - ⚠️ 그래서 ML팀 파일을 한 번 불러오면, 시연용 가짜 수요 점수(L4 5단계 문학 샘플의 `sample-fake-0.1`)도 함께 사라짐
 - 참고: 작업지시서 3-3에는 "같은 isbn은 교체"라고 적혀 있지만, 1단계 질문에서 **표 전체 교체**로 정했습니다 (작업지시서 원문은 그대로 둠)
 
-### 10-2. 취향 모델 약속 `TasteModel` (L4 3단계, `backend/app/taste_model.py`)
-ML팀 Endpoint와 같은 모양입니다. 진짜 모델을 붙일 때는 **이 약속을 지키는 클래스 하나**를 만들면 됩니다.
+### 10-2. 취향 모델 약속 `TasteModel` (L4 3단계 → **L5 3단계 노션 7번 이름**, `backend/app/taste_model.py`)
+PM 노션 "API 입출력 명세(협의용 초안)" 이름 그대로입니다. 진짜 모델을 붙일 때는 **이 약속을 지키는 클래스 하나**를 만들면 됩니다. JSON 예시와 칸별 규칙은 [`docs/AI팀_연동가이드.md`](AI팀_연동가이드.md) 2장.
 
 ```python
-TasteRequest(query, answers, preferences, genre, lib_codes, max_candidates=50)
-  # query: 원문 (추가 질문 답을 합치기 전)
-  # answers: [{question_id, choices, text, skipped}]
-  # preferences: {regions, forms, story_types, moods, topics} 또는 None
-TasteResponse(model_version: str, inference_ms: int, items: [TasteItem(isbn13, taste_score 0~1, keywords [str])])
-  # items: 최대 50개, 점수 높은 순
+TasteRequest(query, genres, moods, keywords, exclude_genres=[], top_k=50)   # .to_json() 이 보내는 JSON
+  # build_taste_request(원문, 답, 설문)이 만든다:
+  #   query = 원문 + 직접 입력 글(띄어쓰기로), genres = 설문 순위 그대로,
+  #   moods = 설문 moods + mood 답, keywords = 설문 topics + theme 답 (중복 제거 · 순서 유지), exclude_genres 항상 []
+  #   genre(KDC) · 도서관은 보내지 않음 (추천기가 받은 뒤 거름)
 class TasteModel(Protocol):
-    def candidates(self, db, request: TasteRequest) -> TasteResponse: ...
+    def candidates(self, db, request: TasteRequest) -> dict: ...   # 모델이 준 JSON 그대로
+check_taste_output(raw) -> TasteResponse(status, model_version, dataset_version, candidate_count,
+                                         candidates=[TasteCandidate(isbn13, preference_score, rank, matched_keywords)])
+  # 하나라도 어기면 TasteOutputError (메시지는 검사 이름만) → /api/recommend 503
 ```
 
-**모델 출력 검사 `check_taste_output` (백엔드 안전장치)** — 진짜 모델이 이상한 값을 줘도 화면까지 가지 않게
+**응답 검사 `check_taste_output` (백엔드 안전장치, L5부터 전체 거절)**
 | 경우 | 처리 |
 |---|---|
-| isbn13이 13자리 숫자 글자가 아님 (숫자형 `9790000000001`, `9.79E+12`, 공백 포함 등) | 그 줄 버림 |
-| taste_score가 숫자가 아님 · 0~1 밖 · nan · inf · true/false | 그 줄 버림 |
-| 앞에서 이미 나온 isbn13 | 뒤의 줄 버림 (처음 것만) |
-| 검사를 통과한 줄이 50개 넘음 | 앞 50개만 |
-| keywords | 문자열 · 1~20자만, 앞에서 5개만. 목록이 아니면 빈 목록 |
-- 로그에는 **개수만** (받은 줄 · 버린 줄 · 자른 줄). isbn · 점수 · 키워드 값은 남기지 않음
+| 객체가 아님 · `status` ≠ `"success"` · `model_version` / `dataset_version`이 비었거나 없음 | 전체 거절 |
+| `candidates`가 목록이 아님 · 50개 넘음 · `candidate_count`(정수)가 실제 개수와 다름 | 전체 거절 |
+| `isbn13`이 13자리 숫자 글자가 아님 (숫자형 `9790000000001`, `9.79E+12`, 공백 포함 등) · 같은 isbn13 두 번 | 전체 거절 |
+| `preference_score`가 숫자가 아님 · 0~1 밖 · nan · inf · true/false | 전체 거절 |
+| `rank`가 1부터 빠짐없이 1씩 증가하는 정수가 아님 · 일부 후보에만 있음 | 전체 거절. **모두 없으면 받은 순서가 순위 (임시, AI팀 확인 대기)** |
+| `matched_keywords` (선택 칸, 노션에 없음 — 우리가 제안) | 없거나 `null`이면 `[]`, 글자 목록이 아니면 전체 거절. 빈 글자 · 20자 넘는 것은 빼고 앞 5개 |
+| 모르는 칸 | 무시 |
+- 로그에는 **거절한 검사 이름만** (`ml_mock` 추천기가 남김). isbn · 점수 · 키워드 값은 남기지 않음
+- 걸린 시간(`inference_ms`)은 받지 않고 백엔드가 직접 잼
 
-**가짜 취향 모델 `MockTasteModel` (지금 쓰는 것, `model_version="mock-taste-0.1"`)**
-- 후보: 소장 + 인기 제외 + 장르(`filter_candidates`) → 언어권·형식을 골랐으면 kdc 임시 규칙(`literature_rules.matches`)
-- 물어본 단어: 원문 + 건너뛰지 않은 답(선택·직접 입력) + 설문의 이야기 유형·분위기·주제에 들어 있는 **키워드 사전(`MOCK_KEYWORDS` 25개)** 단어 (부분 글자, 예: "따뜻하고 잔잔한" → 따뜻·잔잔)
-- 책의 키워드: 물어본 단어 중 책 제목 + 소개에 있는 것 (사전 순서, 최대 5개)
-- 취향 점수: `0.30 + SHA-256("taste|원문|isbn13") 첫 바이트/255 × 0.40` + 키워드 하나당 0.15, 최대 1.0, 소수 둘째 자리 → 같은 입력이면 항상 같음
-- 점수 높은 순(같으면 isbn 순), 최대 50개. `inference_ms`는 실제 걸린 시간
+**가짜 취향 모델 `MockTasteModel` (지금 쓰는 것, `model_version="mock-taste-0.1"`, `dataset_version="mock"`)**
+- 노션 7번 JSON 모양으로 돌려줌 → 진짜 모델과 같은 검사를 거침
+- 후보: 소장 + 인기 제외만 (`filter_candidates`; genre · 도서관은 요청에 없으므로 추천기가 거름)
+- 물어본 단어: `query`(원문 + 직접 입력) + `genres` · `moods` · `keywords`에 들어 있는 **키워드 사전(`MOCK_KEYWORDS` 25개)** 단어 (부분 글자, 예: "따뜻하고 잔잔한" → 따뜻·잔잔, "판타지·무협" → 판타지)
+- 책의 `matched_keywords`: 물어본 단어 중 책 제목 + 소개에 있는 것 (사전 순서, 최대 5개)
+- `preference_score`: `0.30 + SHA-256("taste|query|isbn13") 첫 바이트/255 × 0.40` + 키워드 하나당 0.15, 최대 1.0, 소수 둘째 자리 → 같은 입력이면 항상 같음
+- 점수 높은 순(같으면 isbn 순), 최대 50개, `rank` 1부터
 
 ### 10-3. 추천기 `ml_mock` (L4 4단계, `backend/app/ml_mock_recommender.py`)
 켜는 법: `backend/.env`에 `RECOMMENDER=ml_mock` → `docker compose up -d --force-recreate api`. 없거나 `mock`이면 **지금과 완전히 같음**.
@@ -293,30 +301,32 @@ class TasteModel(Protocol):
 router (/api/recommend)
   └ recommender.recommend(db, 합친 문장, genre, lib_codes, top_k, context=RecommendContext(원문, 답, 설문))
        MlMockRecommender
-         1) TasteModel.candidates(TasteRequest)   ← 지금은 MockTasteModel
-         2) check_taste_output (이상한 줄 버림, 50개)
-         3) filter_candidates (소장 · 인기 제외 · 장르 · 도서관) — 진짜 모델 대비 한 번 더
+         0) build_taste_request(원문, 답, 설문) → 노션 6칸 (L5)
+         1) TasteModel.candidates(TasteRequest) → JSON   ← 지금은 MockTasteModel
+         2) check_taste_output (하나라도 틀리면 전체 거절 → router 503, L5)
+         3) filter_candidates (소장 · 인기 제외 · 장르 · 도서관) — 모델에 안 보낸 조건 + 진짜 모델 대비 한 번 더
          4) demand_scores 와 합치기 (한 번에 조회) → 수요 점수 없는 책은 뺌
-         5) 최종 = TASTE_WEIGHT × 취향 + DEMAND_WEIGHT × 수요 (소수 둘째 자리)
+         5) 최종 = TASTE_WEIGHT × preference_score + DEMAND_WEIGHT × 수요 (소수 둘째 자리)
          6) (최종 ↓, 취향 ↓, isbn ↑) → top_k (적으면 채우지 않음)
-  └ (L3 그대로) 언어권·형식을 골랐으면 router 가 50권을 받아 kdc 규칙으로 한 번 더 거름
+  (L5: router 의 언어권·형식 50권 거르기는 삭제 — 항상 한 번 호출)
 ```
 
-- **추천기 약속 확장 (선택 인자)**: `recommend(db, query, genre, lib_codes, top_k, *, context=None)`. `RecommendContext(query=원문, answers=[{question_id, choices, text, skipped}], preferences={5묶음} 또는 None)`. router는 두 호출(일반 · 50권) 모두 넘김. `MockRecommender`는 받기만 하고 쓰지 않음
+- **추천기 약속 확장 (선택 인자)**: `recommend(db, query, genre, lib_codes, top_k, *, context=None)`. `RecommendContext(query=원문, answers=[{question_id, choices, text, skipped}], preferences={genres, moods, topics} 또는 None)` (L5: 3묶음). `MockRecommender`는 받기만 하고 쓰지 않음
 - **설정** (`backend/.env`, 모두 선택. 어기면 서버 시작 실패 — `RECOMMENDER`와 상관없이 항상 검사)
   | 이름 | 기본 | 규칙 |
   |---|---|---|
   | `RECOMMENDER` | `mock` | `mock` · `ml_mock` |
   | `TASTE_WEIGHT` | `0.8` | 0~1 숫자 |
   | `DEMAND_WEIGHT` | `0.2` | 0~1 숫자, 두 값의 합 = 1 (±0.001) |
-- **추천 이유**: 키워드가 있으면 `[샘플] 취향 키워드 '성장 · 가족'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)` (최대 3개, " · "로). 숫자 · 퍼센트가 들어간 키워드는 이유에 넣지 않음(PM 6.2). 키워드가 없으면 router의 기본 문장
-- **로그**: `ml_mock 추천: 모델 <버전>, 모델 후보 n권, 검사·규칙 통과 n권, 수요 있음 n권, 모델 n ms, 전체 n ms` — 검색 문장 · 답 · 설문 · 키워드 값은 남기지 않음
+  | `GENRE_FILL` (L5) | `split` | `split` · `sequential` — 세부 장르 순위 채우기 방식 (`app/genre_fill.py`, 아직 추천 흐름에 연결 안 함) |
+- **추천 이유**: `matched_keywords`가 있으면 `[샘플] 취향 키워드 '성장 · 가족'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)` (최대 3개, " · "로). 숫자 · 퍼센트가 들어간 키워드는 이유에 넣지 않음(PM 6.2). 키워드가 없으면 router의 기본 문장
+- **로그**: `ml_mock 추천: 모델 <버전>, 데이터 <버전>, 모델 후보 n권, 규칙 통과 n권, 수요 있음 n권, 모델 n ms, 전체 n ms` / 거절이면 `ml_mock 추천: 취향 모델 응답 거절 (<검사 이름>)` — 검색 문장 · 답 · 설문 · 키워드 값은 남기지 않음 (L5)
 - 응답 모양(`/api/recommend`)은 그대로. `score`·`reason`의 뜻만 달라짐 (`docs/API명세.md`)
 
 **ML팀이 바꿀 곳 (12월)**
 | 바꿀 것 | 파일 | 무엇을 |
 |---|---|---|
-| 진짜 취향 모델 | 새 파일 (예: `app/azure_taste_model.py`) | `TasteModel` 약속(`candidates(db, request) -> TasteResponse`)을 지키는 클래스. Endpoint 주소 · 키는 `backend/.env`에만, 10초 제한 안에서 |
+| 진짜 취향 모델 | 새 파일 (예: `app/azure_taste_model.py`) | `TasteModel` 약속(`candidates(db, request) -> dict`, L5)을 지키는 클래스. Endpoint 주소 · 키는 `backend/.env`에만, 10초 제한 안에서 |
 | 추천기 이름 | `app/recommender.py`의 `build_recommender` | 예: `"azure_ml"` → `MlMockRecommender(AzureTasteModel(...), 가중치)` 한 줄. 검사 · 거르기 · 수요 합치기 · 이유는 그대로 재사용 |
 | 수요 점수 | `scripts/load_demand_csv.py` | ML팀 CSV를 불러오기 (10-1) |
 
@@ -326,4 +336,4 @@ router (/api/recommend)
 - 가짜 수요: 이 15권 + 기존 샘플 5권 = 20줄 (`model_version="sample-fake-0.1"`, SHA-256 고정값). 이미 있는 줄(예: ML팀 CSV)은 덮어쓰지 않음
 - `--remove`: `sample-fake-0.1` 수요 줄 + 201~215번의 소장 · 책만. 내 책장에 담긴 책은 책을 남기고 소장만 지움 → 기본 추천 결과는 원래대로 (테스트로 확인)
 - ⚠️ 들어 있으면 기본 추천기(`mock`) 결과도 바뀝니다 → **시연 전 넣기 / ui-check 전 `--remove`**
-- 시연 예: "가족 이야기가 있는 따뜻한 성장 소설" → 5권, 이유 `[샘플] 취향 키워드 '…'` / 설문 한국문학 + 소설 → 여러 권 / 일본문학 → 일본 소설 2권
+- 시연 예: "가족 이야기가 있는 따뜻한 성장 소설" → 5권, 이유 `[샘플] 취향 키워드 '…'` / 설문 세부 장르 "성장·가족" + 분위기 "따뜻하고 잔잔한" → 키워드 이유가 붙은 여러 권 (L5: 언어권 · 형식 설문 예시는 삭제)
