@@ -1,78 +1,135 @@
-"""취향 모델 약속(TasteModel) + 가짜 취향 모델(MockTasteModel) + 모델 출력 검사 (L4 3단계, 작업지시서 3-4 · 3-5)
+"""취향 모델 약속(TasteModel) + 가짜 취향 모델(MockTasteModel) + 모델 응답 검사 (L4 3단계 → L5 3단계)
 
-ML팀 Endpoint와 같은 모양으로 약속을 정해 둔다.
-  요청 TasteRequest  → 취향 모델 → 응답 TasteResponse (후보 최대 50권: isbn13 · 취향 점수 0~1 · 일치 키워드)
-나중에 진짜 모델(Azure ML Online Endpoint 또는 FastAPI 추천 서버)을 붙일 때는
-  TasteModel 약속을 지키는 클래스(candidates 메서드)를 하나 만들면 된다 (이번에는 만들지 않음).
+L5(11/26): 이름을 PM 노션 "API 입출력 명세(협의용 초안)" 7번에 맞췄다 (AI팀이 이 이름으로 개발).
+  요청 TasteRequest → 취향 모델 → 응답(JSON 모양 dict) → check_taste_output() → TasteResponse
 
-check_taste_output(): 모델이 준 결과를 믿지 않고 한 번 더 보는 안전장치 (진짜 모델 대비).
-  이상한 줄은 버리고, 버린 줄 "수"만 로그에 남긴다. 추천기(ml_mock, 4단계)가 부른다.
+  요청: {query, genres, moods, keywords, exclude_genres(항상 []), top_k(50)}
+  응답: {status, model_version, dataset_version, candidate_count,
+         candidates: [{isbn13, preference_score, rank, matched_keywords(선택)}]}
 
-⚠️ 검색 문장 · 답 · 설문 값은 로그에 남기지 않는다 (작업지시서 1장 4번).
+  - genre(KDC) · 도서관(lib_codes)은 AI에 보내지 않는다. 추천기(ml_mock)가 받은 뒤 우리 규칙으로 거른다.
+  - 걸린 시간(inference_ms)은 받지 않는다. 백엔드가 직접 잰다.
+
+check_taste_output(): 모델 응답을 믿지 않고 한 번 더 보는 안전장치.
+  하나라도 어기면 응답 **전체를 버리고** TasteOutputError 를 낸다 → router 가 503 (결정기록 L5 ③).
+  오류에는 "어느 검사에 걸렸는지" 이름만 담는다 (받은 값은 담지 않음).
+
+나중에 진짜 모델(Azure ML 등)을 붙일 때는 TasteModel 약속(candidates 메서드)을 지키는 클래스를 하나 만들면 된다.
+
+⚠️ 검색 문장 · 답 · 설문 값은 로그에 남기지 않는다.
 """
 import hashlib
-import logging
 import math
 import re
-import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
 from sqlalchemy.orm import Session
 
 from app import crud
-from app.literature_rules import matches
 from app.recommender import filter_candidates
 
-logger = logging.getLogger(__name__)
-
-MAX_CANDIDATES = 50  # 후보는 최대 50권 (ML팀 규격)
-KEYWORD_MAX_LENGTH = 20  # 키워드 한 개 최대 글자 수
-KEYWORD_MAX_COUNT = 5  # 책 한 권의 키워드 최대 개수
+MAX_CANDIDATES = 50  # 후보는 최대 50권 (AI 규격 top_k)
+KEYWORD_MAX_LENGTH = 20  # 일치 키워드 한 개 최대 글자 수 (넘으면 그 키워드만 뺌)
+KEYWORD_MAX_COUNT = 5  # 책 한 권의 일치 키워드 최대 개수 (넘으면 앞 5개만)
 ISBN_PATTERN = re.compile(r"[0-9]{13}")
+STATUS_SUCCESS = "success"
 
 
 # ---------------------------------------------------------------------------
-# 약속 (ML팀 Endpoint 요청 · 응답 모양)
+# 약속 (노션 7번 요청 · 응답 모양)
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class TasteRequest:
-    """취향 모델에 보내는 것"""
-    query: str  # 사용자가 쓴 원문 (추가 질문 답을 합치기 전)
-    answers: list[dict] = field(default_factory=list)  # [{question_id, choices, text, skipped}]
-    preferences: dict | None = None  # {regions, forms, story_types, moods, topics} 또는 None
-    genre: str | None = None
-    lib_codes: list[str] | None = None
-    max_candidates: int = MAX_CANDIDATES
+    """취향 모델에 보내는 것 (노션 7번 요청 그대로, to_json() 이 보내는 JSON)"""
+    query: str  # 사용자가 쓴 원문 + 추가 질문의 직접 입력 글
+    genres: list[str] = field(default_factory=list)  # 세부 장르, 순서 = 순위
+    moods: list[str] = field(default_factory=list)  # 설문 분위기 + 추가 질문 mood 답
+    keywords: list[str] = field(default_factory=list)  # 설문 주제 + 추가 질문 theme 답
+    exclude_genres: list[str] = field(default_factory=list)  # 이번엔 기능 없음 → 항상 [] (칸은 보냄)
+    top_k: int = MAX_CANDIDATES
+
+    def to_json(self) -> dict:
+        return asdict(self)
 
 
 @dataclass
-class TasteItem:
-    """후보 책 한 권. 진짜 모델은 JSON으로 주므로, 검사 전에는 칸의 모양을 믿지 않는다 (Any)"""
-    isbn13: Any
-    taste_score: Any  # 0~1
-    keywords: Any = field(default_factory=list)  # 일치 키워드 [str]
+class TasteCandidate:
+    """검사를 통과한 후보 책 한 권"""
+    isbn13: str
+    preference_score: float  # 0~1
+    rank: int  # 1부터
+    matched_keywords: list[str] = field(default_factory=list)  # 선택 칸 (노션에 없음, 우리가 제안)
 
 
 @dataclass
 class TasteResponse:
-    """취향 모델이 돌려주는 것"""
+    """검사를 통과한 모델 응답"""
+    status: str
     model_version: str
-    inference_ms: int  # 모델이 계산하는 데 걸린 시간 (밀리초)
-    items: list[TasteItem]  # 최대 50개, 점수 높은 순
+    dataset_version: str
+    candidate_count: int
+    candidates: list[TasteCandidate]  # rank 순서
 
 
 class TasteModel(Protocol):
-    """취향 모델이 지켜야 할 약속. Mock이든 진짜 모델이든 candidates()만 있으면 된다"""
+    """취향 모델이 지켜야 할 약속. 응답은 JSON 모양 dict (진짜 모델은 받은 JSON 을 그대로 돌려줌)"""
 
-    def candidates(self, db: Session, request: TasteRequest) -> TasteResponse: ...
+    def candidates(self, db: Session, request: TasteRequest) -> dict: ...
+
+
+def _unique(values) -> list[str]:
+    """중복 제거, 처음 나온 순서 유지"""
+    return list(dict.fromkeys(values))
+
+
+def build_taste_request(query: str, answers: list[dict] | None = None, preferences: dict | None = None) -> TasteRequest:
+    """설문 + 추가 질문 답 → 취향 모델 요청 (작업지시서 1-3)
+
+    - query: 원문 뒤에 건너뛰지 않은 답의 직접 입력 글을 띄어쓰기로 붙임
+    - genres: 설문 순위 그대로
+    - moods: 설문 moods + 추가 질문 mood 답(선택지), 중복 제거 · 순서 유지
+    - keywords: 설문 topics + 추가 질문 theme 답(선택지), 중복 제거 · 순서 유지
+    - exclude_genres: 항상 [] / top_k: 50
+    """
+    prefs = preferences or {}
+    texts: list[str] = []
+    mood_answers: list[str] = []
+    theme_answers: list[str] = []
+    for answer in answers or []:
+        if answer.get("skipped"):
+            continue
+        choices = list(answer.get("choices") or [])
+        if answer.get("question_id") == "mood":
+            mood_answers.extend(choices)
+        elif answer.get("question_id") == "theme":
+            theme_answers.extend(choices)
+        if answer.get("text"):
+            texts.append(answer["text"])
+    return TasteRequest(
+        query=" ".join([query, *texts]),
+        genres=list(prefs.get("genres") or []),
+        moods=_unique([*(prefs.get("moods") or []), *mood_answers]),
+        keywords=_unique([*(prefs.get("topics") or []), *theme_answers]),
+        exclude_genres=[],
+        top_k=MAX_CANDIDATES,
+    )
 
 
 # ---------------------------------------------------------------------------
-# 모델 출력 검사 (진짜 모델 대비 안전장치)
+# 모델 응답 검사 (하나라도 어기면 전체 거절)
 # ---------------------------------------------------------------------------
+
+
+class TasteOutputError(Exception):
+    """모델 응답이 약속과 다름. 메시지는 걸린 검사 이름만 (받은 값은 넣지 않음)"""
+
+
+def _is_int(value: Any) -> bool:
+    # bool 은 파이썬에서 int 의 한 종류라서 따로 막는다 (True 가 1이 되지 않게)
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _valid_isbn(value: Any) -> bool:
@@ -80,80 +137,113 @@ def _valid_isbn(value: Any) -> bool:
 
 
 def _valid_score(value: Any) -> bool:
-    # bool 은 파이썬에서 int 의 한 종류라서 따로 막는다 (True 가 1점이 되지 않게)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
     return math.isfinite(value) and 0 <= value <= 1
 
 
+def _non_empty_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _clean_keywords(value: Any) -> list[str]:
-    """키워드는 문자열 · 20자 이하 · 앞에서 5개만 남긴다 (목록이 아니면 빈 목록)"""
-    if not isinstance(value, (list, tuple)):
+    """matched_keywords: 없거나 null 이면 [], 글자 목록이 아니면 거절, 빈 글자 · 20자 넘는 것은 빼고 앞 5개"""
+    if value is None:
         return []
-    kept = [k for k in value if isinstance(k, str) and k.strip() and len(k) <= KEYWORD_MAX_LENGTH]
+    if not isinstance(value, list) or not all(isinstance(k, str) for k in value):
+        raise TasteOutputError("matched_keywords 가 글자 목록이 아님")
+    kept = [k for k in value if k.strip() and len(k) <= KEYWORD_MAX_LENGTH]
     return kept[:KEYWORD_MAX_COUNT]
 
 
-def check_taste_output(items: list[TasteItem], limit: int = MAX_CANDIDATES) -> list[TasteItem]:
-    """모델이 준 후보를 검사해서 쓸 수 있는 줄만 돌려준다 (작업지시서 3-4)
+def check_taste_output(raw: Any, limit: int = MAX_CANDIDATES) -> TasteResponse:
+    """모델 응답(JSON 모양 dict)을 검사해서 TasteResponse 로 돌려준다. 하나라도 어기면 TasteOutputError
 
-    - 버리는 줄: isbn13이 13자리 숫자 글자가 아님 · 점수가 숫자가 아니거나 0~1 밖 · 앞에서 이미 나온 isbn13
-    - 앞에서부터 limit(50)개만 (검사를 통과한 줄 기준)
-    - 키워드: 문자열 · 20자 이하 · 최대 5개만 남김
-    - 로그에는 개수만 (isbn · 점수 · 키워드 값은 남기지 않음)
+    - status == "success", model_version · dataset_version 은 빈 글자 아님
+    - candidates 는 목록, 최대 limit(50)개, candidate_count == 실제 개수
+    - isbn13: 13자리 숫자 글자, 중복 금지 / preference_score: 0~1 숫자 (bool · NaN · 무한대 거절)
+    - rank: 모두 있으면 1부터 빠짐없이 1씩 증가하는 정수, 모두 없으면 받은 순서를 순위로 (임시, 결정기록 L5 ④)
+      일부만 있으면 거절
+    - matched_keywords: 선택 칸
+    - 모르는 칸은 무시 (AI팀이 칸을 추가해도 안 깨지게)
     """
-    kept: list[TasteItem] = []
-    seen: set[str] = set()
-    dropped = 0
-    for item in items:
-        if not _valid_isbn(item.isbn13) or not _valid_score(item.taste_score) or item.isbn13 in seen:
-            dropped += 1
-            continue
-        seen.add(item.isbn13)
-        kept.append(TasteItem(item.isbn13, float(item.taste_score), _clean_keywords(item.keywords)))
+    if not isinstance(raw, dict):
+        raise TasteOutputError("응답이 객체가 아님")
+    if raw.get("status") != STATUS_SUCCESS:
+        raise TasteOutputError("status 가 success 가 아님")
+    if not _non_empty_text(raw.get("model_version")):
+        raise TasteOutputError("model_version 이 없음")
+    if not _non_empty_text(raw.get("dataset_version")):
+        raise TasteOutputError("dataset_version 이 없음")
 
-    cut = max(len(kept) - limit, 0)
-    if dropped or cut:
-        logger.warning("취향 모델 출력 검사: 받은 %d줄 중 버린 줄 %d개, %d개를 넘어 자른 줄 %d개",
-                       len(items), dropped, limit, cut)
-    return kept[:limit]
+    candidates = raw.get("candidates")
+    if not isinstance(candidates, list):
+        raise TasteOutputError("candidates 가 목록이 아님")
+    if len(candidates) > limit:
+        raise TasteOutputError("candidates 가 최대 개수를 넘음")
+    count = raw.get("candidate_count")
+    if not _is_int(count) or count != len(candidates):
+        raise TasteOutputError("candidate_count 가 실제 개수와 다름")
+
+    if any(not isinstance(c, dict) for c in candidates):
+        raise TasteOutputError("후보가 객체가 아님")
+    with_rank = sum(1 for c in candidates if "rank" in c)
+    if 0 < with_rank < len(candidates):
+        raise TasteOutputError("rank 가 일부 후보에만 있음")
+
+    kept: list[TasteCandidate] = []
+    seen: set[str] = set()
+    for position, c in enumerate(candidates, start=1):
+        isbn13 = c.get("isbn13")
+        if not _valid_isbn(isbn13):
+            raise TasteOutputError("isbn13 이 13자리 숫자 글자가 아님")
+        if isbn13 in seen:
+            raise TasteOutputError("isbn13 이 중복됨")
+        seen.add(isbn13)
+        score = c.get("preference_score")
+        if not _valid_score(score):
+            raise TasteOutputError("preference_score 가 0~1 숫자가 아님")
+        rank = c.get("rank", position)
+        if not _is_int(rank) or rank != position:
+            raise TasteOutputError("rank 가 1부터 빠짐없이 증가하지 않음")
+        kept.append(TasteCandidate(isbn13, float(score), rank, _clean_keywords(c.get("matched_keywords"))))
+
+    return TasteResponse(
+        status=STATUS_SUCCESS,
+        model_version=raw["model_version"],
+        dataset_version=raw["dataset_version"],
+        candidate_count=count,
+        candidates=kept,
+    )
 
 
 # ---------------------------------------------------------------------------
-# 가짜 취향 모델 (정해진 규칙, 작업지시서 3-5)
+# 가짜 취향 모델 (정해진 규칙)
 # ---------------------------------------------------------------------------
 
 # 키워드 사전: 한 곳에만 둔다. 책의 키워드는 이 순서로 정렬된다
+# (장르 이름이 아니라 키워드 단어라서 L5에서 바꾸지 않음. "판타지" ⊂ "판타지·무협"처럼 부분 글자로 찾음)
 MOCK_KEYWORDS = (
     "성장", "위로", "따뜻", "잔잔", "힐링", "가족", "우정", "사랑", "이별", "추리",
     "미스터리", "판타지", "모험", "일상", "여행", "바다", "고양이", "역사", "긴장", "유쾌",
     "희망", "상처", "회복", "관계", "꿈",
 )
 MOCK_MODEL_VERSION = "mock-taste-0.1"
+MOCK_DATASET_VERSION = "mock"
 KEYWORD_BONUS = 0.15  # 키워드 하나당 더하는 점수
 
 
 def asked_words(request: TasteRequest) -> list[str]:
-    """물어본 단어: 원문 + 건너뛰지 않은 답(선택 · 직접 입력) + 설문의 이야기 유형 · 분위기 · 주제에 들어 있는 사전 단어
+    """물어본 단어: query(원문 + 직접 입력) · genres · moods · keywords 에 들어 있는 사전 단어
 
-    언어권 · 형식은 단어가 아니라 거르기 조건이라 넣지 않는다. 부분 글자로 찾는다 ("따뜻" ⊂ "따뜻하고 잔잔한")
+    부분 글자로 찾는다 ("따뜻" ⊂ "따뜻하고 잔잔한", "성장" ⊂ "성장·가족")
     """
-    parts = [request.query]
-    for answer in request.answers:
-        if answer.get("skipped"):
-            continue
-        parts.extend(answer.get("choices") or [])
-        if answer.get("text"):
-            parts.append(answer["text"])
-    prefs = request.preferences or {}
-    for group in ("story_types", "moods", "topics"):
-        parts.extend(prefs.get(group) or [])
-    text = " ".join(parts)
+    text = " ".join([request.query, *request.genres, *request.moods, *request.keywords])
     return [k for k in MOCK_KEYWORDS if k in text]
 
 
 def base_taste_score(query: str, isbn13: str) -> float:
-    """[가짜] 0.30~0.70 고정값: 원문 + isbn13 의 SHA-256 첫 바이트로 만든다 (같은 입력이면 항상 같은 값)
+    """[가짜] 0.30~0.70 고정값: query + isbn13 의 SHA-256 첫 바이트로 만든다 (같은 입력이면 항상 같은 값)
 
     앞에 "taste|"를 붙여 mock 추천기의 fake_score 와 같은 값이 나오지 않게 한다 (결정기록 11/26 L4 1단계)
     """
@@ -162,34 +252,37 @@ def base_taste_score(query: str, isbn13: str) -> float:
 
 
 class MockTasteModel:
-    """규칙 기반 가짜 취향 모델 (진짜 모델이 오기 전까지, 같은 입력이면 항상 같은 결과)"""
+    """규칙 기반 가짜 취향 모델 (진짜 모델이 오기 전까지, 같은 입력이면 항상 같은 결과)
 
-    def candidates(self, db: Session, request: TasteRequest) -> TasteResponse:
-        started = time.perf_counter()
+    진짜 모델처럼 노션 7번 JSON 모양 dict 를 돌려준다 → 같은 검사(check_taste_output)를 거친다.
+    """
 
-        # 1) 후보: 소장 + 인기 제외 + 장르 (Mock 추천기와 같은 규칙)
-        isbns = filter_candidates(db, None, request.genre, request.lib_codes)
+    def candidates(self, db: Session, request: TasteRequest) -> dict:
+        # 1) 후보: 소장 + 인기 제외 (genre · 도서관은 AI에 보내지 않으므로 여기서 거르지 않음 → 추천기가 거름)
+        isbns = filter_candidates(db, None, None, None)
         books = crud.get_books(db, isbns)
 
-        # 2) 언어권 · 형식을 골랐으면 kdc 임시 규칙으로 거름
-        prefs = request.preferences or {}
-        regions, forms = prefs.get("regions") or [], prefs.get("forms") or []
-        if regions or forms:
-            isbns = [i for i in isbns if matches(books[i].kdc, regions, forms)]
-
-        # 3) 책마다 키워드 · 점수
+        # 2) 책마다 일치 키워드 · 점수
         words = asked_words(request)
-        items = []
+        scored = []
         for isbn13 in isbns:
             book = books[isbn13]
             book_text = f"{book.title} {book.description}"
             keywords = [w for w in words if w in book_text][:KEYWORD_MAX_COUNT]
             score = min(1.0, base_taste_score(request.query, isbn13) + KEYWORD_BONUS * len(keywords))
-            items.append(TasteItem(isbn13, round(score, 2), keywords))
+            scored.append((round(score, 2), isbn13, keywords))
 
-        # 4) 점수 높은 순 (같으면 isbn 순), 최대 50개
-        items.sort(key=lambda item: (-item.taste_score, item.isbn13))
-        limit = min(max(request.max_candidates, 0), MAX_CANDIDATES)
-
-        elapsed_ms = int((time.perf_counter() - started) * 1000)
-        return TasteResponse(model_version=MOCK_MODEL_VERSION, inference_ms=elapsed_ms, items=items[:limit])
+        # 3) 점수 높은 순 (같으면 isbn 순), 최대 50개, rank 1부터
+        scored.sort(key=lambda row: (-row[0], row[1]))
+        limit = min(max(request.top_k, 0), MAX_CANDIDATES)
+        candidates = [
+            {"isbn13": isbn13, "preference_score": score, "rank": rank, "matched_keywords": keywords}
+            for rank, (score, isbn13, keywords) in enumerate(scored[:limit], start=1)
+        ]
+        return {
+            "status": STATUS_SUCCESS,
+            "model_version": MOCK_MODEL_VERSION,
+            "dataset_version": MOCK_DATASET_VERSION,
+            "candidate_count": len(candidates),
+            "candidates": candidates,
+        }

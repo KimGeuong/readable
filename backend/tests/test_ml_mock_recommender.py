@@ -14,7 +14,7 @@ from app.main import app
 from app.ml_mock_recommender import MlMockRecommender, make_ml_reason
 from app.models import DemandScore
 from app.recommender import MockRecommender, RecommendContext, Recommendation, build_recommender, get_recommender
-from app.taste_model import MockTasteModel, TasteItem, TasteRequest, TasteResponse, base_taste_score
+from app.taste_model import MockTasteModel, TasteOutputError, TasteRequest, base_taste_score
 from tests.conftest import _client_with, _make_session_factory
 
 B1, B2, B3, B4, B5 = (f"979000000000{i}" for i in range(1, 6))
@@ -32,20 +32,33 @@ def add_demand(db, scores: dict[str, float], version="test-demand"):
     db.commit()
 
 
-class FakeTasteModel:
-    """정해 둔 후보를 그대로 돌려주는 취향 모델 (받은 요청을 기록)"""
+def taste_json(candidates: list[dict], **overrides) -> dict:
+    """노션 7번 모양 응답 (candidate_count 는 개수로 자동, overrides 로 칸을 바꿔 볼 수 있음)"""
+    return {"status": "success", "model_version": "fake-0", "dataset_version": "fake-data",
+            "candidate_count": len(candidates), "candidates": candidates, **overrides}
 
-    def __init__(self, items: list[TasteItem]):
+
+class FakeTasteModel:
+    """정해 둔 후보를 노션 7번 JSON 모양으로 돌려주는 취향 모델 (받은 요청을 기록)
+
+    rank 칸은 넣지 않는다 → 받은 순서가 순위 (임시 규칙)
+    """
+
+    def __init__(self, items: list[dict], raw: dict | None = None):
         self.items = items
+        self.raw = raw  # 주면 이 응답을 그대로 돌려줌 (검사 실패 시험용)
         self.requests: list[TasteRequest] = []
 
     def candidates(self, db, request):
         self.requests.append(request)
-        return TasteResponse(model_version="fake-0", inference_ms=1, items=list(self.items))
+        return self.raw if self.raw is not None else taste_json(list(self.items))
 
 
 def item(isbn13, taste, keywords=()):
-    return TasteItem(isbn13, taste, list(keywords))
+    candidate = {"isbn13": isbn13, "preference_score": taste}
+    if keywords:
+        candidate["matched_keywords"] = list(keywords)  # 선택 칸: 키워드가 없으면 칸도 안 보냄
+    return candidate
 
 
 def ml(items, taste_weight=0.8, demand_weight=0.2) -> MlMockRecommender:
@@ -108,7 +121,7 @@ def test_mock은_context를_받아도_결과가_같음(db):
     plain = rec.recommend(db, "모험", None, None, 5)
     ctx = RecommendContext(query="전혀 다른 문장", answers=[{"question_id": "mood", "choices": ["위로와 공감"],
                                                          "text": None, "skipped": False}],
-                           preferences={"regions": ["일본문학"]})
+                           preferences={"genres": ["SF"], "moods": [], "topics": []})
     assert rec.recommend(db, "모험", None, None, 5, context=ctx) == plain
     assert scores(plain) == [(B3, 0.90), (B1, 0.82), (B2, 0.58)]
 
@@ -241,12 +254,35 @@ def test_모델이_장르_도서관_밖의_책을_줘도_빠진다(db):
     assert [r.isbn13 for r in ml(items).recommend(db, "q", None, ["SAMPLE002"], 5)] == [B1, B3]
 
 
-def test_모델_출력_검사를_거친다(db):
+@pytest.mark.parametrize("bad", [
+    [item("9.79E+12", 0.9), item(B2, 0.6)],  # 이상한 isbn 이 한 줄
+    [item(B1, 1.5), item(B2, 0.6)],  # 점수 1.5 가 한 줄
+    [item(B2, 0.6), item(B2, 0.99)],  # 같은 isbn 두 번
+])
+def test_모델_응답이_한_줄이라도_틀리면_전체_거절(db, bad):
+    """L5: 줄 단위로 버리지 않고 응답 전체를 버린다 (좋은 줄 B2 도 쓰지 않음)"""
     add_demand(db, {B1: 0.5, B2: 0.5})
-    items = [item("9.79E+12", 0.9), item(B1, 1.5), item(B2, 0.6), item(B2, 0.99), item(B1, 0.4)]
-    recs = ml(items).recommend(db, "q", None, None, 5)
-    # 이상한 isbn · 점수 1.5 줄은 버림, 같은 isbn 은 처음 것만 (B2 0.6, 그다음 나온 B1 0.4)
-    assert scores(recs) == [(B2, 0.58), (B1, 0.42)]
+    with pytest.raises(TasteOutputError):
+        ml(bad).recommend(db, "q", None, None, 5)
+
+
+def test_모델_응답_거절은_로그에_검사_이름만(db, caplog):
+    add_demand(db, {B1: 0.5})
+    raw = taste_json([item(B1, 0.5, ["비밀키워드"])], dataset_version="")
+    with caplog.at_level(logging.DEBUG), pytest.raises(TasteOutputError):
+        MlMockRecommender(FakeTasteModel([], raw=raw), 0.8, 0.2).recommend(db, "비밀문장", None, None, 5)
+    assert "취향 모델 응답 거절 (dataset_version 이 없음)" in caplog.text
+    for value in ["비밀문장", "비밀키워드", B1]:
+        assert value not in caplog.text
+
+
+def test_API_모델_응답이_틀리면_503_내용은_숨김(client):
+    raw = taste_json([item(B1, 0.5)], candidate_count=2)  # 개수가 다름
+    app.dependency_overrides[get_recommender] = lambda: MlMockRecommender(FakeTasteModel([], raw=raw), 0.8, 0.2)
+    r = client.post(URL, json={"query": "모험"})
+    assert r.status_code == 503
+    assert r.json() == {"detail": "추천을 잠시 사용할 수 없어요. 잠시 후 다시 시도해 주세요."}
+    assert "candidate_count" not in r.text and "Traceback" not in r.text
 
 
 # ---------- 추천 이유 ----------
@@ -280,25 +316,26 @@ def test_추천_결과에_이유가_붙음(db):
 # ---------- 취향 모델에 넘기는 것 ----------
 
 
-def test_취향_모델에_원문_답_설문을_칸으로_넘김(db):
+def test_취향_모델에_노션_6칸으로_넘김(db):
     fake = FakeTasteModel([])
     ctx = RecommendContext(query="원문", answers=[{"question_id": "mood", "choices": ["위로와 공감"],
                                                  "text": None, "skipped": False}],
-                           preferences={"regions": ["한국문학"], "forms": [], "story_types": [], "moods": [],
-                                        "topics": []})
+                           preferences={"genres": ["성장·가족", "일상·힐링"], "moods": [], "topics": ["가족"]})
     MlMockRecommender(fake, 0.8, 0.2).recommend(db, "원문 / 분위기: 위로와 공감", "문학", ["SAMPLE001"], 5, context=ctx)
 
-    request = fake.requests[0]
-    assert request.query == "원문"  # 합친 문장이 아니라 원문
-    assert request.answers == ctx.answers and request.preferences == ctx.preferences
-    assert (request.genre, request.lib_codes, request.max_candidates) == ("문학", ["SAMPLE001"], 50)
+    # 합친 문장이 아니라 원문, genre("문학") · 도서관은 보내지 않음 (추천기가 뒤에서 거름)
+    assert fake.requests[0].to_json() == {
+        "query": "원문", "genres": ["성장·가족", "일상·힐링"], "moods": ["위로와 공감"],
+        "keywords": ["가족"], "exclude_genres": [], "top_k": 50,
+    }
 
 
 def test_context가_없으면_받은_문장으로(db):
     fake = FakeTasteModel([])
     MlMockRecommender(fake, 0.8, 0.2).recommend(db, "그냥 문장", None, None, 5)
-    assert fake.requests[0].query == "그냥 문장"
-    assert fake.requests[0].answers == [] and fake.requests[0].preferences is None
+    assert fake.requests[0].to_json() == {
+        "query": "그냥 문장", "genres": [], "moods": [], "keywords": [], "exclude_genres": [], "top_k": 50,
+    }
 
 
 class SpyRecommender:

@@ -3,7 +3,7 @@
 - 넣기: 15권 · kdc 분포 · 키워드 사전 단어 · 두 도서관 소장 · 가짜 수요 20줄 · 두 번 실행해도 안전
 - 지우기(--remove): 이 스크립트가 넣은 것만, 내 책장에 담긴 책은 남기고 소장만 지움
 - --remove 뒤 기본 추천기(mock) 결과가 원래대로 돌아옴
-- 시연: ml_mock 으로 여러 권 · [샘플] 키워드 이유 · 언어권 거르기
+- 시연: ml_mock 으로 여러 권 · [샘플] 키워드 이유 (언어권 거르기는 L5에서 삭제)
 """
 from collections import Counter
 from datetime import date, datetime, timezone
@@ -11,7 +11,6 @@ from datetime import date, datetime, timezone
 import pytest
 from sqlalchemy import func, select
 
-from app.literature_rules import form_of, region_of
 from app.ml_mock_recommender import MlMockRecommender
 from app.models import Book, BookshelfItem, DemandScore, Holding, Library, PopularitySnapshot, User
 from app.recommender import MockRecommender, RecommendContext
@@ -51,10 +50,12 @@ def mock_results(db) -> dict:
 
 def test_책_15권_번호와_분포():
     assert LITERATURE_SAMPLE_ISBNS == [f"9790000000{n}" for n in range(201, 216)]
-    kinds = Counter((region_of(kdc), form_of(kdc)) for _, kdc, _, _ in LITERATURE_SAMPLE_BOOKS)
+    # L5: 언어권·형식 규칙(literature_rules.py)을 지워서 kdc 값 그대로 센다 (분포는 전과 같음)
+    kinds = Counter(kdc for _, kdc, _, _ in LITERATURE_SAMPLE_BOOKS)
     assert kinds == {
-        ("한국문학", "소설"): 4, ("한국문학", "시"): 2, ("한국문학", "수필·에세이"): 2, ("한국문학", "동화"): 1,
-        ("일본문학", "소설"): 2, ("영미문학", "소설"): 2, ("기타 외국문학", "소설"): 2,
+        "813.6": 2, "813.7": 2,  # 한국 소설 4
+        "811": 2, "814": 2, "813.8": 1,  # 한국 시 2 · 수필 2 · 동화 1
+        "833": 2, "843": 2, "863": 1, "853": 1,  # 일본 · 영미 · 기타 외국 소설 각 2
     }
     assert all(title.startswith("[샘플]") for _, _, title, _ in LITERATURE_SAMPLE_BOOKS)
 

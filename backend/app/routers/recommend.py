@@ -13,7 +13,7 @@ L3(추가 질문·취향 설문)에서 추가한 것 — 선택 칸 answers · p
   - 기본 추천 이유(make_reason)는 원문 query 로 만든다
   ⚠️ 검색 문장·답·설문은 저장하지 않고 로그에도 남기지 않는다
 """
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app import crud
@@ -22,8 +22,12 @@ from app.models import Book
 from app.preferences import CLARIFY_QUESTIONS_BY_ID
 from app.recommender import RecommendContext, Recommender, get_recommender
 from app.schemas import ClarifyAnswer, RecommendedBook, RecommendRequest, RecommendResponse
+from app.taste_model import TasteOutputError
 
 router = APIRouter(prefix="/api")
+
+# 취향 모델 응답을 쓸 수 없을 때 (503). 서버 내부 내용은 넣지 않는다
+SERVICE_UNAVAILABLE_MESSAGE = "추천을 잠시 사용할 수 없어요. 잠시 후 다시 시도해 주세요."
 
 
 def make_reason(query: str, book: Book) -> str:
@@ -68,7 +72,11 @@ def recommend(
         preferences=req.preferences.model_dump() if req.preferences else None,
     )
 
-    recs = recommender.recommend(db, recommender_query, req.genre, req.lib_codes, req.top_k, context=context)
+    try:
+        recs = recommender.recommend(db, recommender_query, req.genre, req.lib_codes, req.top_k, context=context)
+    except TasteOutputError:
+        # L5: 취향 모델 응답이 약속과 다르면 전체를 버리고 503. 어떤 검사에 걸렸는지는 화면에 보이지 않는다
+        raise HTTPException(status_code=503, detail=SERVICE_UNAVAILABLE_MESSAGE) from None
 
     isbns = [r.isbn13 for r in recs]
     books = crud.get_books(db, isbns)

@@ -12,7 +12,6 @@ import logging
 
 import pytest
 
-from app.literature_rules import form_of, matches, region_of
 from app.main import app
 from app.preferences import GENRES, PREFERENCE_GROUPS
 from app.recommender import get_recommender
@@ -197,44 +196,6 @@ def test_장르_순서가_순위_그대로_추천기에_감(client, genres):
     r = _rec(client, query="취향 선택", preferences={"genres": genres})
     assert r.status_code == 200
     assert spy.contexts[0].preferences == {"genres": genres, "moods": [], "topics": []}  # 순서 그대로, 정렬 안 함
-
-
-# ---------- kdc 임시 규칙 (함수) ----------
-
-
-@pytest.mark.parametrize(
-    "kdc, region, form",
-    [
-        ("811", "한국문학", "시"),
-        ("813", "한국문학", "소설"),
-        ("813.6", "한국문학", "소설"),
-        ("813.8", "한국문학", "동화"),
-        ("813.82", "한국문학", "동화"),
-        ("814", "한국문학", "수필·에세이"),
-        ("833", "일본문학", "소설"),
-        ("843", "영미문학", "소설"),
-        ("853", "기타 외국문학", "소설"),
-        ("823", "기타 외국문학", "소설"),
-        ("815", "한국문학", None),
-        ("81", "한국문학", None),
-        ("8", None, None),
-        ("440", None, None),
-        ("911", None, None),
-        ("", None, None),
-        (None, None, None),
-    ],
-)
-def test_kdc_규칙(kdc, region, form):
-    assert region_of(kdc) == region
-    assert form_of(kdc) == form
-
-
-def test_matches_묶음_안은_OR_묶음끼리는_AND():
-    assert matches("813", ["한국문학", "일본문학"], [])
-    assert matches("833", ["한국문학", "일본문학"], ["소설"])
-    assert not matches("811", ["한국문학"], ["소설"])
-    assert not matches("440", [], [])  # 문학만
-    assert matches("811", [], [])
 
 
 # ---------- 422: preferences ----------
