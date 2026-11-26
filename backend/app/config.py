@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 from dotenv import load_dotenv
 from sqlalchemy import URL
 
+from app.genre_fill import DEFAULT_GENRE_FILL, GENRE_FILL_MODES
+
 # backend/.env 를 읽어서 환경변수로 등록 (이미 환경변수가 있으면 그것을 우선)
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
@@ -52,6 +54,21 @@ def get_score_weights() -> tuple[float, float]:
     if abs(taste + demand - 1) > WEIGHT_SUM_TOLERANCE:
         raise ValueError("TASTE_WEIGHT 와 DEMAND_WEIGHT 의 합은 1 이어야 합니다 (예: 0.8 과 0.2).")
     return taste, demand
+
+
+def get_genre_fill() -> str:
+    """장르 순위로 추천을 채우는 방식 GENRE_FILL (L5 4단계, 작업지시서 1-4)
+
+    - split(기본, PM 답 전 임시) 또는 sequential. 없거나 비면 split, 대소문자 · 앞뒤 공백은 무시
+    - 그 밖의 값이면 오류 → 서버가 켜지지 않음 (TASTE_WEIGHT 검사처럼, 넣은 값은 메시지에 넣지 않음)
+    ⚠️ 지금은 검사만 하고 추천 흐름에는 쓰지 않는다 (books 에 장르 칸이 없음, 결정기록 L5 ⑥)
+    """
+    raw = (os.getenv("GENRE_FILL") or "").strip().lower()
+    if not raw:
+        return DEFAULT_GENRE_FILL
+    if raw not in GENRE_FILL_MODES:
+        raise ValueError("GENRE_FILL 은 split 또는 sequential 이어야 합니다.")
+    return raw
 
 
 def get_clarifier_name() -> str:

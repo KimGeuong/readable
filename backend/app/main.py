@@ -9,6 +9,7 @@ from app.config import (
     get_clarifier_name,
     get_cookie_secure,
     get_cors_origins,
+    get_genre_fill,
     get_google_settings,
     get_recommender_name,
     get_score_weights,
@@ -24,6 +25,9 @@ async def lifespan(app: FastAPI):
     # L4: .env 의 TASTE_WEIGHT · DEMAND_WEIGHT 가 0~1 숫자가 아니거나 합이 1 이 아니면 서버가 켜지지 않음
     #   (RECOMMENDER 와 상관없이 항상 검사. 둘 다 없으면 0.8 / 0.2)
     get_score_weights()
+    # L5: .env 의 GENRE_FILL 이 split · sequential 이 아니면 서버가 켜지지 않음 (없으면 split).
+    #   장르 채우기는 아직 추천 흐름에 연결하지 않았지만, 오타는 지금부터 바로 알 수 있게
+    get_genre_fill()
     # 서버가 켜질 때 한 번만 실행: .env 의 RECOMMENDER 값으로 추천기를 만들어 보관 (mock · ml_mock)
     app.state.recommender = build_recommender(get_recommender_name())
     # L3: .env 의 CLARIFIER 값(없으면 mock)으로 추가 질문 판단기를 만들어 보관. 모르는 이름이면 서버가 켜지지 않음
