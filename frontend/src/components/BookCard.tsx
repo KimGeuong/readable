@@ -1,5 +1,7 @@
 // 결과 화면의 책 카드 한 장 (누르면 상세 화면으로)
-// 디자인 v2: [순위 상자] [표지 자리] [제목 · 추천 이유 · 아래 줄(점수 · 소장 수 | 자세히 보기)]
+// 디자인 v2: [순위 상자] [표지 자리] [제목 · 추천 이유 · 아래 줄(소장 수 | 자세히 보기)]
+// L5 보완(PM 확정 11/26): 추천 점수 숫자는 화면에 보이지 않는다. 점수는 서버가 순서를 정할 때만 쓰고,
+//   화면은 서버가 준 순서 그대로 그린다 (화면에서 다시 정렬하지 않음). API 의 score 칸은 그대로 있음.
 //
 // 카드 전체가 버튼 하나다 → 마우스·키보드(Tab, Enter) 모두 카드 어디를 눌러도 상세로 간다.
 // 그래서 "자세히 보기"는 버튼이 아니라 글자 표시로만 둔다 (버튼 안에 버튼을 넣으면 HTML 규칙 위반).
@@ -47,9 +49,7 @@ export function BookCard({ book, rank, onSelect, saved, saving, onToggleSave }: 
           {/* reason 은 글자 그대로 표시 (React가 HTML로 해석하지 않으므로 안전). 비었으면 줄 자체를 그리지 않음 */}
           {reason && <span className="card-reason">{reason}</span>}
           <span className="card-bottom">
-            <span className="card-meta">
-              추천 점수 {book.score.toFixed(2)} · 소장 도서관 {book.holdings.length}곳
-            </span>
+            <span className="card-meta">소장 도서관 {book.holdings.length}곳</span>
             <span className="card-more">
               자세히 보기 <span aria-hidden="true">→</span>
             </span>

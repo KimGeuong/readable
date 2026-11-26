@@ -18,7 +18,8 @@
 //   하나라도 실패하면 종료 코드 1
 //
 // 주의
-//   - 점수(0.90 · 0.82 · 0.58), 설문 결과 3권 같은 기대값은 [샘플] 데이터 기준이다. 실제 데이터를 넣으면 고쳐야 한다.
+//   - 카드 3장, 설문 결과 3권 같은 기대값은 [샘플] 데이터 기준이다. 실제 데이터를 넣으면 고쳐야 한다.
+//     (L5 보완 허락분(11/27): 화면에서 추천 점수를 숨겨서 "점수 0.90 · 0.82 · 0.58" 기대값을 이 줄에서 뺌)
 //     (L3 1단계 허락(11/25): 장르 "종교" 점검이 설문 점검으로 바뀌어 이 설명 줄도 고침)
 //     (L5 허락분(11/26): 설문 언어권·형식 거르기가 없어져 "일본문학 → 결과 없음 · 한국문학 → 1권" 기대값을 바꿈.
 //      설문 결과 없음 화면은 응답을 빈 목록으로 바꿔치기해서 확인한다. 바꾼 줄에는 "L5 허락분" 주석)
@@ -211,7 +212,7 @@ const noHScroll = async (label, w) => {
   ok(`${label}: 가로 스크롤 없음 (${w}px)`, sw <= w, `scrollWidth=${sw}`)
 }
 // L3 1단계 허락(11/25): 검색 뒤 "추가 질문" 단계를 어떻게 지나갈지 부르는 쪽에서 반드시 정한다 (조건부로 넘기지 않음)
-//   pass = 'question' → 질문 화면이 나와야 함 → "지금 바로 추천받기" (답 없이 추천 → 점수·결과는 전과 같음)
+//   pass = 'question' → 질문 화면이 나와야 함 → "지금 바로 추천받기" (답 없이 추천 → 결과는 전과 같음)
 //          'failed'   → 판단 실패 안내가 나와야 함 → "질문 없이 추천받기"
 //          'none'     → 질문 없이 바로 결과 화면이 나와야 함
 //   기대한 화면이 아니면 그 자리에서 FAIL 한 줄을 남긴다 (모두 통과하면 점검 수는 그대로)
@@ -270,10 +271,34 @@ try {
   ok('3단계 안내 03 = 도서관에서 확인하기', (await texts('.home-step strong'))[2] === '도서관에서 확인하기')
   await shot('01_search_1280')
 
-  await search('  모험  ', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천 (답 없이 → 점수 그대로)
+  // L5 보완 허락분(11/27): 서버가 보낸 책 순서를 기억해 두고 카드 순서와 비교한다
+  //   요청을 멈추지 않고(가로채기 없음) 다 받은 응답을 옆에서 읽기만 한다 → 뒤 점검(오프라인 등)에 영향 없음
+  const serverOrders = []
+  const recommendPosts = new Set()
+  const keepServerOrder = async (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && m.params.request.url.endsWith('/api/recommend')) {
+      recommendPosts.add(m.params.requestId)
+    } else if (m.method === 'Network.loadingFinished' && recommendPosts.has(m.params.requestId)) {
+      const body = (await send('Network.getResponseBody', { requestId: m.params.requestId })).result
+      if (!body) return
+      const data = JSON.parse(body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body)
+      serverOrders.push((data.books ?? []).map((b) => b.title.trim()))
+    }
+  }
+  eventHandlers.push(keepServerOrder)
+  await search('  모험  ', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천 (답 없이 → 결과는 전과 같음)
   ok('"모험" 검색 → 카드 표시', await waitFor(`document.querySelectorAll('.card').length > 0`))
+  for (let i = 0; i < 30 && serverOrders.length === 0; i++) await sleep(100) // 응답 읽기가 끝날 때까지 잠깐
+  eventHandlers.splice(eventHandlers.indexOf(keepServerOrder), 1)
   const metas = await texts('.card-meta')
-  ok('[샘플] 카드 3장, 점수 0.90 · 0.82 · 0.58', metas.length === 3 && metas[0].includes('0.90') && metas[1].includes('0.82') && metas[2].includes('0.58'), JSON.stringify(metas))
+  // L5 보완 허락분(11/27): 옛 점검 "[샘플] 카드 3장, 점수 0.90 · 0.82 · 0.58" → 점수 글자 없음 + 카드 순서 = 서버 순서 (PM: 화면에 점수 숨김)
+  ok('[샘플] 카드 3장, "추천 점수" 글자 없음 · "소장 도서관 n곳"은 그대로', metas.length === 3 && metas.every((m) => !m.includes('추천 점수') && /^소장 도서관 \d+곳$/.test(m)), JSON.stringify(metas))
+  const cardTitles = await texts('.card-title')
+  const serverOrder = serverOrders.at(-1) ?? []
+  ok('[L5 보완] 카드 순서 = 서버가 보낸 순서 (화면에서 다시 정렬하지 않음)', serverOrder.length === 3 && JSON.stringify(cardTitles) === JSON.stringify(serverOrder), JSON.stringify({ cardTitles, serverOrder }))
+  // L5 보완 새 점검: 결과 화면 어디에도 "0.xx" 모양 점수 숫자가 없음 (글자 "추천 점수"를 빼고 숫자만 남는 실수도 잡음)
+  const scoreLike = await ev(`document.body.innerText.match(/(^|[^\\d.])0\\.\\d{2}(?!\\d)/g) ?? []`)
+  ok('[L5 보완] 결과 화면 어디에도 0.xx 모양 점수 숫자 없음', scoreLike.length === 0, JSON.stringify(scoreLike))
   ok('검색 문장 앞뒤 공백 제거되어 표시', (await texts('.results-query strong'))[0] === '모험')
   ok('"자세히 보기"는 버튼이 아님 (카드 안에 버튼 없음)', await ev(`document.querySelectorAll('.card button').length === 0 && !!document.querySelector('.card .card-more')`))
   await shot('02_results_1280')
