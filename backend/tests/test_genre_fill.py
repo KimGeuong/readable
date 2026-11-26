@@ -59,7 +59,8 @@ def test_1개_선택은_그_장르_책만_5권(mode):
 
 
 def test_3개_선택_모두_가진_책_0권_split은_3_1_1():
-    assert fill([R, F, T], "split") == [*ROMANCE[:3], FANTASY[0], THRILLER[0]]
+    # L5 보완(허락분): 뽑는 책은 그대로 로맨스 3 · 판타지 1 · 스릴러 1, 순서만 점수 순 (스릴러 0.95가 맨 앞)
+    assert fill([R, F, T], "split") == [THRILLER[0], ROMANCE[0], FANTASY[0], ROMANCE[1], ROMANCE[2]]
 
 
 def test_3개_선택_모두_가진_책_0권_sequential은_로맨스_5권():
@@ -67,10 +68,13 @@ def test_3개_선택_모두_가진_책_0권_sequential은_로맨스_5권():
 
 
 @BOTH_MODES
-def test_2개를_모두_가진_책은_점수가_낮아도_맨_앞(mode):
+def test_2개를_모두_가진_책은_점수가_낮아도_뽑히고_자리는_점수_순(mode):
+    # L5 보완(허락분): 옛 이름 test_2개를_모두_가진_책은_점수가_낮아도_맨_앞
+    # 가장 먼저 뽑히는 것은 그대로, 보여 주는 자리는 점수 순 → 0.10 이라 맨 뒤
     both = (isbn(500), 0.10, [F, R])
     result = fill([R, F], mode, extra=[both])
-    assert result[0] == isbn(500)
+    assert isbn(500) in result
+    assert result[-1] == isbn(500)
     assert len(result) == 5
 
 
@@ -81,19 +85,34 @@ def test_3개_골랐을_때_2개만_가진_책은_맨_앞이_아니고_높은_�
     assert result.count(isbn(501)) == 1
     romance_part = [i for i in result if i in ROMANCE or i == isbn(501)]
     assert romance_part == [*ROMANCE, isbn(501)]  # 로맨스 무리 안에서 점수 순 (0.30 이 마지막)
-    assert result.index(isbn(501)) < result.index(FANTASY[0])
+    # L5 보완(허락분): 옛 줄 "501 이 판타지 1번보다 앞"(무리 순서) → 점수 순이라 0.30 은 맨 뒤
+    assert result[-1] == isbn(501)
+
+
+def test_여러_장르_책은_가장_높은_순위_무리의_몫으로_뽑힘():
+    # 스릴러 1순위 · 판타지 2순위 · 로맨스 3순위. 502 는 로맨스 · 스릴러 → 1순위(스릴러) 무리
+    # 몫 3 · 1 · 1: 스릴러 무리 [0.95, 0.50, 502(0.40)] 3권 모두 → 502 가 뽑힘
+    # (만약 로맨스 무리로 갔다면 로맨스 0.90 에 밀려 빠지고, 빈자리는 판타지 2번이 채웠을 것)
+    result = fill([T, F, R], "split", extra=[(isbn(502), 0.40, [R, T])])
+    assert result == [THRILLER[0], ROMANCE[0], FANTASY[0], THRILLER[1], isbn(502)]
 
 
 def test_2순위_책이_0권이면_빈자리는_1순위_다음_책으로():
-    assert fill([R, S], "split") == ROMANCE[:5]  # 4 · 1 에서 SF 1자리 → 로맨스 5번째
-    assert fill([R, S, T], "split") == [*ROMANCE[:4], THRILLER[0]]  # 3 · 1 · 1 에서 SF 1자리 → 로맨스 4번째
+    assert fill([R, S], "split") == ROMANCE[:5]  # 3 · 2 에서 SF 2자리 → 로맨스 4 · 5번째
+    # 3 · 1 · 1 에서 SF 1자리 → 로맨스 4번째. 순서는 점수 순 (L5 보완 허락분)
+    assert fill([R, S, T], "split") == [THRILLER[0], *ROMANCE[:4]]
 
 
 def test_top_k_10이면_6_2_2_빈자리는_1순위부터_차례로():
-    # 로맨스 · 판타지 · 스릴러 10권: 몫 6 · 2 · 2 / 모두 책이 넉넉 → 그대로
-    assert fill([R, F, T], "split", top_k=10) == [*ROMANCE, *FANTASY[:2], *THRILLER]
+    # 로맨스 · 판타지 · 스릴러 10권: 몫 6 · 2 · 2 / 모두 책이 넉넉 → 그대로 뽑고 점수 순 (L5 보완 허락분)
+    assert fill([R, F, T], "split", top_k=10) == [
+        THRILLER[0], ROMANCE[0], FANTASY[0], *ROMANCE[1:], FANTASY[1], THRILLER[1],
+    ]
     # 스릴러가 1순위 · 판타지 2순위 · 로맨스 3순위: 몫 6 · 2 · 2 → 스릴러 2권뿐 → 빈 4자리는 판타지(남은 1권) → 로맨스
-    assert fill([T, F, R], "split", top_k=10) == [*THRILLER, *FANTASY, *ROMANCE[:5]]
+    # 뽑힌 책: 스릴러 2 · 판타지 3 · 로맨스 5 → 점수 순
+    assert fill([T, F, R], "split", top_k=10) == [
+        THRILLER[0], ROMANCE[0], FANTASY[0], *ROMANCE[1:5], FANTASY[1], FANTASY[2], THRILLER[1],
+    ]
 
 
 @BOTH_MODES
@@ -154,23 +173,61 @@ def test_모두_가진_책이_top_k보다_많으면_top_k까지만():
 
 
 def test_split_몫은_모두_가진_책을_넣고_남은_자리로_나눔():
-    # 모두 가진 책 1권 → 남은 4자리를 4 : 1 비율 → 반올림하면 3 · 1
+    # 모두 가진 책 1권 → 남은 4자리를 3 : 2 비율 → 2순위 1.6 을 버림 → 3 · 1
+    # L5 보완(허락분): 순서는 점수 순 → 모두 가진 책(0.10)이 맨 뒤
     result = fill([R, F], "split", extra=[(isbn(500), 0.10, [R, F])])
-    assert result == [isbn(500), *ROMANCE[:3], FANTASY[0]]
+    assert result == [ROMANCE[0], FANTASY[0], ROMANCE[1], ROMANCE[2], isbn(500)]
 
 
 def test_sequential_은_1순위를_다_쓰고_2순위():
-    assert fill([F, T], "sequential") == [*FANTASY, *THRILLER]
+    # 판타지 3권을 다 쓰고 스릴러 2권. L5 보완(허락분): 순서는 점수 순
+    assert fill([F, T], "sequential") == [THRILLER[0], FANTASY[0], FANTASY[1], FANTASY[2], THRILLER[1]]
 
 
-# ---------- split 몫 (top_k 가 5가 아닐 때, 결정기록 L5 ⑤) ----------
+# ---------- L5 보완: 2개 선택 3 · 2 + 점수 순 (작업지시서 2단계) ----------
+
+
+def test_2개_선택은_3_2():
+    # 로맨스 3 (0.90 · 0.85 · 0.80) + 판타지 2 (0.88 · 0.60) → 점수 순
+    assert fill([R, F], "split") == [ROMANCE[0], FANTASY[0], ROMANCE[1], ROMANCE[2], FANTASY[1]]
+
+
+def test_2순위_책이_1권뿐이면_1순위로_보충해_4_1():
+    # 성장·가족 책은 1권(0.99)뿐 → 몫 3 · 2 중 빈 1자리는 로맨스 4번째
+    assert fill([R, G], "split") == [isbn(400), *ROMANCE[:4]]
+
+
+def test_3순위_책이라도_점수가_높으면_1순위_책보다_앞():
+    result = fill([R, F, T], "split")
+    assert result[0] == THRILLER[0]  # 3순위 스릴러 0.95
+    assert result.index(THRILLER[0]) < result.index(ROMANCE[0])  # 1순위 로맨스 0.90 보다 앞
+
+
+@BOTH_MODES
+@pytest.mark.parametrize("selected", [[R], [R, F], [F, R], [R, F, T], [T, F, R], [R, G], [R, S, T]])
+@pytest.mark.parametrize("top_k", [1, 3, 5, 10])
+def test_결과는_항상_점수_높은_순_같으면_isbn_순(mode, selected, top_k):
+    candidates, genres = data(extra=[(isbn(500), 0.10, [R, F]), (isbn(503), 0.85, [F])])  # 503: 로맨스 1번과 같은 점수
+    result = fill_by_genre(candidates, genres, selected, top_k, mode)
+    assert result == sorted(result, key=lambda c: (-c[1], c[0]))
+
+
+def test_같은_점수면_isbn_작은_책이_앞_무리가_달라도():
+    # 로맨스 2번(0.85, 1순위)과 503(0.85, 2순위 판타지) → isbn 이 작은 로맨스 2번이 앞
+    result = fill([F, R], "split", extra=[(isbn(503), 0.85, [F])])
+    assert result.index(ROMANCE[1]) + 1 == result.index(isbn(503))
+
+
+# ---------- split 몫 (top_k 가 5가 아닐 때, 결정기록 L5 ⑤ · L5 보완 ①) ----------
 
 
 @pytest.mark.parametrize("slots,count,expected", [
-    (5, 3, [3, 1, 1]), (5, 2, [4, 1]), (5, 1, [5]),
+    (5, 3, [3, 1, 1]), (5, 2, [3, 2]), (5, 1, [5]),
     (10, 3, [6, 2, 2]), (50, 3, [30, 10, 10]), (7, 3, [5, 1, 1]), (8, 3, [4, 2, 2]),
     (4, 3, [2, 1, 1]), (3, 3, [1, 1, 1]), (2, 3, [2, 0, 0]), (1, 3, [1, 0, 0]), (0, 3, [0, 0, 0]),
-    (3, 2, [2, 1]), (2, 2, [2, 0]), (1, 2, [1, 0]), (10, 2, [8, 2]),
+    # 2개: 2순위 = 자리 × 2/5 버림 (L5 보완 허락분: 5 → 4·1 은 3·2, 10 → 8·2 는 6·4)
+    (3, 2, [2, 1]), (2, 2, [2, 0]), (1, 2, [1, 0]), (10, 2, [6, 4]),
+    (4, 2, [3, 1]), (7, 2, [5, 2]), (8, 2, [5, 3]), (50, 2, [30, 20]), (0, 2, [0, 0]),
     (1, 1, [1]), (50, 1, [50]),
 ])
 def test_split_몫(slots, count, expected):
@@ -183,6 +240,13 @@ def test_split_몫_합은_항상_자리_수_1순위가_가장_많음(count):
         quota = split_quota(slots, count)
         assert sum(quota) == slots and all(q >= 0 for q in quota)
         assert quota[0] == max(quota)
+
+
+def test_2개_선택_몫은_1순위가_항상_2순위보다_많음():
+    # 버림을 고른 까닭 (반올림이면 4자리 2·2, 2자리 1·1 로 같아짐)
+    for slots in range(1, 61):
+        first, second = split_quota(slots, 2)
+        assert first > second
 
 
 # ---------- 잘못된 입력 ----------
