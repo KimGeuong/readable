@@ -4,14 +4,15 @@
 //   ※ "← 다시 검색", 경로의 "처음", "다른 문장으로 검색" 은 모두 같은 동작(onBack: 검색 화면, 이전 입력 유지)
 //   ※ L3 6단계: 취향 설문에서 왔으면 "다른 문장으로 검색" 자리에 "취향 다시 고르기"(설문 화면, 고른 것 유지)
 //     L6-2 3단계: 설문 화면이 없어져 "취향 다시 고르기" → 홈으로 간 뒤 취향 모달 (고른 것 · 문장 유지, 결정기록 L6-2 ②)
-//     (결과 위 "처음 요청 / 고른 취향"을 둘 다 보여 주는 것은 4단계)
+//     L6-2 4단계 (작업지시서 0-2): 결과 위 요약은 있는 것을 모두 — 문장이 있으면 "처음 요청: “…”"(+ 추가로 고른 취향),
+//       취향이 있으면 "고른 취향: …". 문장 + 취향이면 두 줄 다. 오른쪽 버튼은 취향이 있으면 "취향 다시 고르기"(지금과 같음)
 import { useCallback } from 'react'
 import { recommend } from '../api/index.ts'
 import { BookCard } from '../components/BookCard.tsx'
 import { EmptyState } from '../components/status/EmptyState.tsx'
 import { ErrorState } from '../components/status/ErrorState.tsx'
 import { LoadingState } from '../components/status/LoadingState.tsx'
-import { selectedLabels } from '../constants/preferences.ts'
+import { countSelected, selectedLabels } from '../constants/preferences.ts'
 import { useApi } from '../hooks/useApi.ts'
 import type { RecommendRequest } from '../types/api.ts'
 import { toUserMessage } from '../utils/errorMessage.ts'
@@ -49,8 +50,11 @@ export function ResultsPage({
   savingIsbns,
   onToggleSave,
 }: Props) {
-  // L3: 취향 설문에서 온 결과인지 (설문은 preferences 를 보내고, 문장 검색은 보내지 않음)
-  const fromSurvey = request.preferences != null
+  // L6-2: 문장 · 취향을 각각 보냈는지 (L3 의 fromSurvey 를 둘로 나눔: 이제 둘 다 보낼 수 있음)
+  //   검색 화면은 취향이 0개면 preferences 칸을 빼고 보낸다. 구글 복귀 등으로 빈 묶음만 와도 "취향 없음"으로 본다
+  const query = request.query?.trim() ?? ''
+  const hasQuery = query.length > 0
+  const hasPreferences = request.preferences != null && countSelected(request.preferences) > 0
   // request 가 바뀔 때만 새 요청 함수를 만든다 (useCallback)
   const load = useCallback(() => recommend(request), [request])
   const { state, retry } = useApi(load)
@@ -82,21 +86,21 @@ export function ResultsPage({
           <p className="section-eyebrow">FOR YOU · 책 추천</p>
           <h1>이런 책은 어떠세요?</h1>
           {/* L3 (작업지시서 3-6): 문장 검색이면 "처음 요청: “…”" + 추가로 고른 취향, 설문이면 "고른 취향: …"
-              6단계에서 장르 드롭다운을 없애며 "· 장르" 표시도 뺌 */}
-          {fromSurvey && request.preferences ? (
+              6단계에서 장르 드롭다운을 없애며 "· 장르" 표시도 뺌
+              L6-2 4단계: 둘 중 하나가 아니라 있는 것을 모두 보여 준다 (문장 + 취향이면 두 줄) */}
+          {hasQuery && (
+            <p className="results-query">
+              처음 요청: “<strong>{query}</strong>”
+            </p>
+          )}
+          {answersSummary && <p className="results-query results-answers">추가로 고른 취향: {answersSummary}</p>}
+          {hasPreferences && request.preferences && (
             <p className="results-query results-preferences">
               고른 취향: <strong>{selectedLabels(request.preferences).join(', ')}</strong>
             </p>
-          ) : (
-            <>
-              <p className="results-query">
-                처음 요청: “<strong>{request.query ?? ''}</strong>”
-              </p>
-              {answersSummary && <p className="results-query results-answers">추가로 고른 취향: {answersSummary}</p>}
-            </>
           )}
         </div>
-        {fromSurvey ? (
+        {hasPreferences ? (
           <button type="button" className="secondary" onClick={onReselectPreferences}>
             취향 다시 고르기
           </button>
@@ -131,7 +135,7 @@ export function ResultsPage({
           hasGenre={Boolean(request.genre)}
           onSearchAgain={onBack}
           onSearchAllGenres={onSearchAllGenres}
-          onReselectPreferences={fromSurvey ? onReselectPreferences : undefined}
+          onReselectPreferences={hasPreferences ? onReselectPreferences : undefined}
         />
       )}
 

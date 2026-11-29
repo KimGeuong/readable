@@ -1028,6 +1028,48 @@ try {
   await waitFor(modalClosed)
   await viewport(1280)
 
+  // ----- L6-2 4단계 새 점검: 세 가지 방식 (문장만 / 취향만 / 문장 + 취향) — mock 화면 · 가짜 API (작업지시서 0-1 · 0-3) -----
+  //   추가 질문 화면이 잠깐이라도 나왔는지는 화면 변화를 지켜보는 MutationObserver 로 기록한다 (window.__sawClarify)
+  const watchClarify = () =>
+    ev(`(() => { window.__sawClarify = false; window.__clarifyWatch?.disconnect(); window.__clarifyWatch = new MutationObserver(() => { if (document.querySelector('.clarify')) window.__sawClarify = true }); window.__clarifyWatch.observe(document.body, { childList: true, subtree: true }); return true })()`)
+  const sawClarify = () => ev(`window.__sawClarify === true || !!document.querySelector('.clarify')`)
+  const queryLine = () => ev(`[...document.querySelectorAll('.results-query')].find(p => p.textContent.startsWith('처음 요청'))?.textContent ?? null`)
+
+  await go(MOCK)
+  await setValue('#query', FUNNY)
+  await watchClarify()
+  await submitSearch()
+  ok('[L6-2] 문장만(모호한 "재미있는 책 추천해 줘") → 추가 질문 화면 (지금과 같음)', await waitFor(`!!document.querySelector('.clarify-question')`))
+
+  await go(MOCK)
+  await openPrefs()
+  await pickInTab('세부 장르', ['SF'])
+  await pickInTab('글의 분위기', ['밝고 유쾌한'])
+  await applyPrefs()
+  await watchClarify()
+  await submitSearch()
+  const prefsOnlyShown = await waitFor(`document.querySelectorAll('.card').length > 0`)
+  ok(
+    '[L6-2] 취향만 → 추가 질문 없이 결과: "고른 취향: SF, 밝고 유쾌한" 한 줄, "처음 요청" 줄 없음',
+    prefsOnlyShown && !(await sawClarify()) && (await preferencesLine()) === '고른 취향: SF, 밝고 유쾌한' && (await queryLine()) === null,
+    JSON.stringify([await sawClarify(), await preferencesLine(), await queryLine()]),
+  )
+  await clickText('.link-button', '다시 검색')
+  await waitFor(`!!document.querySelector('#query')`)
+  const homeAfterPrefsOnly = [await ev(`document.querySelector('#query').value`), await homeTags()]
+  await setValue('#query', FUNNY) // 문장만이면 추가 질문이 나오는 모호한 문장
+  await watchClarify()
+  await submitSearch()
+  const bothShown = await waitFor(`document.querySelectorAll('.card').length > 0`)
+  ok(
+    '[L6-2] 문장(모호해도) + 취향 → 추가 질문 없이 결과: "처음 요청: “재미있는 책 추천해 줘”" + "고른 취향: SF, 밝고 유쾌한" 두 줄 + "취향 다시 고르기"',
+    JSON.stringify(homeAfterPrefsOnly) === JSON.stringify(['', ['1순위 · SF', '밝고 유쾌한']]) && // 취향만 보낸 뒤 돌아오면 문장 빈 칸 · 태그 그대로 (결정기록 L6-2 ⑧)
+      bothShown && !(await sawClarify()) && (await queryLine()) === `처음 요청: “${FUNNY}”` && (await preferencesLine()) === '고른 취향: SF, 밝고 유쾌한' &&
+      (await ev(`[...document.querySelectorAll('.results-intro button')].some(b => b.textContent === '취향 다시 고르기')`)),
+    JSON.stringify([homeAfterPrefsOnly, await sawClarify(), await queryLine(), await preferencesLine()]),
+  )
+  await shot('46_results_query_prefs_1280')
+
   // ----- L6-2 3단계 새 점검: 검색 상자 태그 · × · 버튼 켜짐 · 머리말에서 연 모달의 포커스 -----
   await go(MOCK)
   await openPrefs()
@@ -1275,6 +1317,31 @@ try {
     !!sentBody && !('query' in sentBody) && JSON.stringify(sentBody.preferences) === JSON.stringify({ genres: ['모험', '성장·가족'], moods: ['warm_comforting'], topics: [] }) &&
       !JSON.stringify(sentBody).includes('취향 선택'),
     String(surveyBodies[0]),
+  )
+  // L6-2 4단계 새 점검: (real) 문장 + 취향 → 요청 본문에 둘 다, 추가 질문 판단 요청 0번, 결과 위 두 줄 (화면이 보낸 것을 옆에서 읽기만 함)
+  await clickText('.link-button', '다시 검색')
+  await waitFor(`!!document.querySelector('#query')`)
+  await setValue('#query', '  비 오는 날 읽을 책  ')
+  const bothBodies = []
+  const clarifyCalls = []
+  const readBoth = (m) => {
+    if (m.method !== 'Network.requestWillBeSent' || m.params.request.method !== 'POST') return
+    const url = m.params.request.url
+    if (url.endsWith('/api/recommend')) bothBodies.push(m.params.request.postData ?? '')
+    if (url.endsWith('/api/preferences/clarify')) clarifyCalls.push(url)
+  }
+  eventHandlers.push(readBoth)
+  await submitSearch()
+  const realBothShown = await waitFor(`document.querySelectorAll('.card').length > 0`)
+  await sleep(300)
+  eventHandlers.splice(eventHandlers.indexOf(readBoth), 1)
+  const bothBody = (() => { try { return JSON.parse(bothBodies[0] ?? 'null') } catch { return null } })()
+  ok(
+    '[L6-2] (real) 문장 + 취향 → 요청 본문에 query(앞뒤 공백 뺌) · preferences(분위기 ID) 둘 다, 추가 질문 판단 요청 0번, 서버 200, 결과 위 두 줄',
+    realBothShown && clarifyCalls.length === 0 && bothBody?.query === '비 오는 날 읽을 책' &&
+      JSON.stringify(bothBody?.preferences) === JSON.stringify({ genres: ['모험', '성장·가족'], moods: ['warm_comforting'], topics: [] }) &&
+      (await queryLine()) === '처음 요청: “비 오는 날 읽을 책”' && (await preferencesLine()) === '고른 취향: 모험, 성장·가족, 따뜻하고 위로되는',
+    JSON.stringify([bothBodies[0], clarifyCalls.length, await queryLine()]),
   )
   // L5 새 점검 → L6 허락분(11/29, 결정기록 L6 ⑯-3): 예전 "장르 없음 → 422"는 옛 분위기 글자 때문에 422 였음 (이유가 바뀐 통과)
   //   → 새 규칙으로 나눠 확인: 장르 없음 + 새 ID → 200 / 옛 글자 → 422 / 문장 · 취향 둘 다 없음 → 422
