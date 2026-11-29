@@ -21,6 +21,9 @@ export type ApiErrorKind =
   // ---- L3에서 추가 ----
   /** 시간 초과: 10초 안에 응답이 없음 (axios ECONNABORTED / ETIMEDOUT) */
   | 'timeout'
+  // ---- L7에서 추가 (위의 판정·문장은 그대로. 기존 API는 400을 쓰지 않음) ----
+  /** 400: 요청은 맞는 모양이지만 받아들일 수 없음 (현재 비밀번호 틀림, 탈퇴 확인 글자 틀림 등) */
+  | 'bad_request'
 
 export class ApiError extends Error {
   readonly kind: ApiErrorKind

@@ -27,5 +27,9 @@ export const getGoogleEnabled = api.getGoogleEnabled
 export const googleStartUrl = api.googleStartUrl
 // 추가 질문 L3
 export const clarify = api.clarify
+// 회원정보 수정 · 탈퇴 L7
+export const changeNickname = api.changeNickname
+export const changePassword = api.changePassword
+export const withdraw = api.withdraw
 
 export { ApiError, type ApiErrorKind } from './errors.ts'

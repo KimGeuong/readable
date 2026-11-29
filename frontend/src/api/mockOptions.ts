@@ -32,6 +32,10 @@ export type MockOperation =
   | 'removeFromBookshelf'
   // L3에서 추가: 추가 질문 판단
   | 'clarify'
+  // L7에서 추가: 회원정보 수정 · 탈퇴 (?mock_fail=network·server 만 적용, 규칙은 그대로)
+  | 'changeNickname'
+  | 'changePassword'
+  | 'withdraw'
 
 /** ?mock_fail 로 고를 수 있는 실패 종류 (기존 4종 + L3 timeout. 로그인 L1의 3종은 넣지 않음) */
 export type MockFailKind = Extract<ApiErrorKind, 'network' | 'server' | 'validation' | 'not_found' | 'timeout'>

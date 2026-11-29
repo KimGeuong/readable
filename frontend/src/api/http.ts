@@ -14,10 +14,13 @@ import type {
   Library,
   LoginRequest,
   MeResponse,
+  NicknameChangeRequest,
+  PasswordChangeRequest,
   RecommendRequest,
   RecommendResponse,
   SignupRequest,
   User,
+  WithdrawRequest,
 } from '../types/api.ts'
 import { ApiError } from './errors.ts'
 
@@ -43,6 +46,8 @@ export function toApiError(error: unknown): ApiError {
     if (status === 401) return new ApiError('unauthorized', status, error.message)
     if (status === 409) return new ApiError('conflict', status, error.message)
     if (status === 429) return new ApiError('too_many', status, error.message)
+    // L7에서 추가: 현재 비밀번호 틀림 · 탈퇴 확인 틀림 (401이 아니라서 로그아웃으로 처리하지 않음)
+    if (status === 400) return new ApiError('bad_request', status, error.message)
     return new ApiError('server', status, error.message) // 500번대, 그 밖의 상태 코드
   }
   if (error instanceof ApiError) return error
@@ -176,6 +181,27 @@ export function createHttpApi(baseURL: string, timeout: number = REQUEST_TIMEOUT
         'clarify',
       )
       return data
+    },
+
+    // ---------- 회원정보 수정 · 탈퇴 L7 ----------
+    // ⚠️ 비밀번호를 콘솔에 남기지 않는다 (실패해도 ApiError 에는 상태 코드와 axios 문장만)
+
+    /** PATCH /api/auth/me → 바뀐 내 정보 (422 → validation, 401 → unauthorized) */
+    async changeNickname(req: NicknameChangeRequest): Promise<User> {
+      const data = await call(() => client.patch<User>('/api/auth/me', req))
+      // 구글 회원은 login_id 가 null
+      expect(typeof data?.nickname === 'string' && (typeof data.login_id === 'string' || data.login_id === null), 'me.patch')
+      return data
+    },
+
+    /** POST /api/auth/password (400 → bad_request, 429 → too_many, 422 → validation). 성공하면 서버가 새 세션 쿠키를 줌 */
+    async changePassword(req: PasswordChangeRequest): Promise<void> {
+      await call(() => client.post('/api/auth/password', req))
+    },
+
+    /** POST /api/auth/withdraw (400 → bad_request, 429 → too_many). 성공하면 서버가 쿠키를 지움 */
+    async withdraw(req: WithdrawRequest): Promise<void> {
+      await call(() => client.post('/api/auth/withdraw', req))
     },
   }
 }

@@ -394,6 +394,22 @@ function App() {
     }
   }
 
+  /** L7: 내 정보에서 닉네임을 바꿈 → 머리말 "○○님"도 바로 바뀌게 */
+  function handleUserChange(me: User) {
+    authChangedRef.current = true
+    setUser(me)
+  }
+
+  /** L7: 탈퇴 성공 → 서버가 쿠키를 지웠으므로 화면도 로그인을 풀고 홈 + 안내 */
+  function handleWithdrawn() {
+    authChangedRef.current = true
+    setUser(null)
+    setShelfIsbns(null)
+    setSavePrompt(null)
+    go({ name: 'search' })
+    setNotice({ text: '탈퇴했어요. 그동안 읽어볼래를 이용해 주셔서 고마워요.', tone: 'info' })
+  }
+
   function goResults(request: RecommendRequest) {
     // L6-2: 어떤 요청이든 마지막 요청으로 기억 (L3 에서는 설문 결과만 덮어쓰지 않았음 → 이제 문장 없이 보냈으면 빈 칸)
     setLastRequest(request)
@@ -568,7 +584,15 @@ function App() {
         )}
 
         {screen.name === 'myinfo' && (
-          <MyInfoPage user={user} onLogout={handleLogout} onLogin={goLogin} onSignup={goSignup} />
+          <MyInfoPage
+            user={user}
+            onLogout={handleLogout}
+            onLogin={goLogin}
+            onSignup={goSignup}
+            onUserChange={handleUserChange}
+            onSessionExpired={handleSessionExpired}
+            onWithdrawn={handleWithdrawn}
+          />
         )}
 
         {screen.name === 'bookshelf' && (

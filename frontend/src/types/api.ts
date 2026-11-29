@@ -120,6 +120,30 @@ export interface BookshelfResponse {
 }
 
 // ---------------------------------------------------------------------------
+// 회원정보 수정 · 탈퇴 L7 (backend/app/schemas.py 의 L7 구역과 1:1). 회원 번호 칸은 없음 (쿠키의 회원만)
+// ---------------------------------------------------------------------------
+
+/** schemas.NicknameChangeRequest: PATCH /api/auth/me 요청 본문 (응답은 User) */
+export interface NicknameChangeRequest {
+  /** 앞뒤 공백을 뺀 2~20자 (가입과 같은 규칙) */
+  nickname: string
+}
+
+/** schemas.PasswordChangeRequest: POST /api/auth/password 요청 본문 (아이디 회원만, 새 비밀번호 확인 칸은 보내지 않음) */
+export interface PasswordChangeRequest {
+  current_password: string
+  /** 8~64자, 앞뒤 공백도 그대로 */
+  new_password: string
+}
+
+/** schemas.WithdrawRequest: POST /api/auth/withdraw 요청 본문 (아이디 회원은 password, 구글 회원은 confirm_text) */
+export interface WithdrawRequest {
+  password?: string
+  /** 구글 회원: "탈퇴" */
+  confirm_text?: string
+}
+
+// ---------------------------------------------------------------------------
 // 구글 로그인 L2 (backend/app/schemas.py 맨 아래와 1:1)
 // ---------------------------------------------------------------------------
 

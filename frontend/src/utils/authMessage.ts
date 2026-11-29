@@ -34,6 +34,42 @@ export interface SignupFailure {
   text: string
 }
 
+// ---------- L7: 내 정보 화면 (닉네임 · 비밀번호 변경 · 탈퇴) ----------
+//   401(로그인이 끝남)은 화면이 따로 처리한다 (로그인 안 한 내 정보 화면으로). 여기서는 그 밖의 실패 문장만
+
+export const NICKNAME_RULE_TEXT = '2~20자로 입력해 주세요 (줄바꿈·보이지 않는 문자는 쓸 수 없어요)'
+const WRONG_CURRENT_PASSWORD = '현재 비밀번호가 틀렸어요'
+const PASSWORD_LOCKED = '비밀번호를 여러 번 틀렸어요. 10분 뒤에 다시 시도해 주세요.'
+
+/** 공통: 연결 실패 · 시간 초과 · 서버 오류 */
+function commonMessage(kind: ApiErrorKind): string {
+  return kind === 'network' || kind === 'timeout' ? NETWORK : SERVER
+}
+
+/** 닉네임 변경 실패 */
+export function nicknameErrorMessage(error: unknown): string {
+  const kind = kindOf(error)
+  return kind === 'validation' ? NICKNAME_RULE_TEXT : commonMessage(kind)
+}
+
+/** 비밀번호 변경 실패 (400 = 현재 비밀번호 틀림. 같은 비밀번호 · 구글 회원은 화면이 미리 막음) */
+export function passwordChangeErrorMessage(error: unknown): string {
+  const kind = kindOf(error)
+  if (kind === 'bad_request') return WRONG_CURRENT_PASSWORD
+  if (kind === 'too_many') return PASSWORD_LOCKED
+  if (kind === 'validation') return '입력한 내용을 확인해 주세요'
+  return commonMessage(kind)
+}
+
+/** 탈퇴 실패 (400 = 아이디 회원은 비밀번호 틀림, 구글 회원은 확인 글자 틀림) */
+export function withdrawErrorMessage(error: unknown, isGoogleMember: boolean): string {
+  const kind = kindOf(error)
+  if (kind === 'bad_request') return isGoogleMember ? "'탈퇴'를 정확히 입력해 주세요" : WRONG_CURRENT_PASSWORD
+  if (kind === 'too_many') return PASSWORD_LOCKED
+  if (kind === 'validation') return '입력한 내용을 확인해 주세요'
+  return commonMessage(kind)
+}
+
 export function signupErrorMessage(error: unknown): SignupFailure {
   switch (kindOf(error)) {
     case 'conflict':

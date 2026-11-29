@@ -1475,7 +1475,9 @@ try {
     (await waitFor(`document.querySelector('.myinfo h1')?.textContent === '내 정보'`)) &&
       (await ev(`document.querySelector('.myinfo-nickname')?.textContent === '[샘플] 독자' && document.querySelector('.myinfo-method')?.textContent === '아이디 로그인 · 아이디 sample01'
         && document.querySelector('.myinfo-notice')?.textContent === '아이디 계정과 구글 계정은 서로 다른 계정이에요. 내 책장도 따로예요.'
-        && document.querySelector('button.site-user')?.getAttribute('aria-current') === 'page' && !/password|비밀번호|session/i.test(document.querySelector('.myinfo').textContent)`)),
+        && document.querySelector('button.site-user')?.getAttribute('aria-current') === 'page' && !/password|비밀번호|session/i.test(document.querySelector('.myinfo-list').textContent + document.querySelector('.myinfo-notice').textContent)`)),
+    // L7 허락분(11/30): "비밀번호" 단어 검사 범위를 화면 전체 → 정보 목록 · 안내로 좁힘 (L7 에서 "비밀번호 변경" 칸이 생김).
+    //   원래 뜻 "비밀 값이 화면에 없음"은 아래 [L7] 정보 노출 점검이 대신 확인 (비밀번호 칸 type=password · 입력한 비밀번호가 화면 글자에 없음)
   )
   await clickText('.myinfo button', '로그아웃')
   ok(
@@ -1506,6 +1508,125 @@ try {
   await setInput('#login-password', 'sample1234')
   await ev(`document.querySelector('.auth-submit').click(), true`)
   ok('[로그인] 5번 실패 → 맞는 비밀번호도 "10분 뒤에 다시 시도" 안내', await waitFor(`document.querySelector('.auth-error')?.textContent === '로그인 시도가 너무 많아요. 10분 뒤에 다시 시도해 주세요.'`))
+
+  // ===== L7 회원정보 수정 · 탈퇴 (mock, 새로 추가. 위의 기존 점검은 그대로) =====
+  //   페이지를 다시 열면 가짜 계정이 처음으로 돌아오므로 sample01 로 끝까지 (탈퇴까지) 해도 다음 점검에 영향 없음
+  const userButtonIs = (name) => `[...document.querySelectorAll('.site-header button')].some(b => b.textContent === ${JSON.stringify(name + '님')})`
+  const myinfoText = `document.querySelector('.myinfo')?.textContent ?? ''`
+  await go(MOCK)
+  await mockLogin()
+  await waitFor(userButtonIs('[샘플] 독자'))
+  await clickText('.site-header button', '[샘플] 독자님')
+  await waitFor(`!!document.querySelector('.myinfo-nickname-form')`)
+  ok(
+    '[L7] 내 정보(아이디 회원): 닉네임 변경(지금 닉네임이 채워짐) → 비밀번호 변경 → 회원 탈퇴(되돌릴 수 없다는 경고) 순서, 비밀번호 칸 4개 모두 type=password',
+    await ev(`(() => {
+      const titles = [...document.querySelectorAll('.myinfo form h2')].map(h => h.textContent)
+      const types = ['#myinfo-current-password', '#myinfo-new-password', '#myinfo-new-password-confirm', '#myinfo-withdraw-input'].map(s => document.querySelector(s)?.type)
+      return JSON.stringify(titles) === JSON.stringify(['닉네임 변경', '비밀번호 변경', '회원 탈퇴'])
+        && document.querySelector('#myinfo-nickname-input').value === '[샘플] 독자'
+        && types.every(t => t === 'password')
+        && document.querySelector('.myinfo-warning')?.textContent === '탈퇴하면 계정과 내 책장이 모두 지워지고 되돌릴 수 없어요.'
+    })()`),
+  )
+  ok('[L7] 탈퇴 확인(비밀번호)을 입력하기 전에는 "회원 탈퇴" 버튼이 막힘', await ev(`document.querySelector('button.myinfo-withdraw')?.disabled === true`))
+
+  // ----- 닉네임 -----
+  const submitIn = (form) => ev(`document.querySelector('${form} button[type=submit]').click(), true`)
+  await setInput('#myinfo-nickname-input', '책')
+  await submitIn('.myinfo-nickname-form')
+  ok(
+    '[L7] 닉네임 1자 → 칸 오류(가입과 같은 문장) + 커서, 헤더 그대로',
+    (await waitFor(`document.querySelector('#myinfo-nickname-input-error')?.textContent === '2~20자로 입력해 주세요 (줄바꿈·보이지 않는 문자는 쓸 수 없어요)' && document.activeElement?.id === 'myinfo-nickname-input'`)) &&
+      (await ev(userButtonIs('[샘플] 독자'))),
+  )
+  await setInput('#myinfo-nickname-input', '<b>굵게</b>')
+  await submitIn('.myinfo-nickname-form')
+  ok(
+    '[L7] XSS: 닉네임 "<b>굵게</b>" → 태그가 아니라 글자 그대로 (내 정보 · 헤더에 <b> 요소 없음)',
+    (await waitFor(`document.querySelector('.myinfo-nickname')?.textContent === '<b>굵게</b>'`)) &&
+      (await ev(`!document.querySelector('.myinfo-nickname b') && !document.querySelector('.site-header b') && ${userButtonIs('<b>굵게</b>')}`)),
+  )
+  await setInput('#myinfo-nickname-input', '  책 읽는 밤 ')
+  await submitIn('.myinfo-nickname-form')
+  ok(
+    '[L7] 닉네임 저장(앞뒤 공백 뺌) → 헤더 "책 읽는 밤님" · 내 정보 닉네임 바로 반영 + "닉네임을 바꿨어요"(role=status)',
+    await waitFor(`document.querySelector('.myinfo-nickname')?.textContent === '책 읽는 밤' && ${userButtonIs('책 읽는 밤')} && document.querySelector('.myinfo-done[role=status]')?.textContent === '닉네임을 바꿨어요'`),
+  )
+
+  // ----- 비밀번호 -----
+  const setPasswords = async (current, next, confirm) => {
+    await setInput('#myinfo-current-password', current)
+    await setInput('#myinfo-new-password', next)
+    await setInput('#myinfo-new-password-confirm', confirm)
+  }
+  await setPasswords('sample1234', 'new-pass-77', 'new-pass-78')
+  await submitIn('.myinfo-password-form')
+  ok('[L7] 새 비밀번호 확인이 다르면 칸 오류 "비밀번호가 서로 달라요" + 그 칸으로 커서', await waitFor(`document.querySelector('#myinfo-new-password-confirm-error')?.textContent === '비밀번호가 서로 달라요' && document.activeElement?.id === 'myinfo-new-password-confirm'`))
+  await setPasswords('sample1234', 'sample1234', 'sample1234')
+  await submitIn('.myinfo-password-form')
+  ok('[L7] 새 비밀번호가 지금과 같으면 칸 오류 "지금 비밀번호와 다른 비밀번호를 입력해 주세요"', await waitFor(`document.querySelector('#myinfo-new-password-error')?.textContent === '지금 비밀번호와 다른 비밀번호를 입력해 주세요'`))
+  await setPasswords('wrong-pass-1', 'new-pass-77', 'new-pass-77')
+  await submitIn('.myinfo-password-form')
+  ok(
+    '[L7] 현재 비밀번호 틀림 → "현재 비밀번호가 틀렸어요"(role=alert) + 현재 비밀번호 칸 비움 · 커서, 로그아웃되지 않음',
+    (await waitFor(`document.querySelector('.myinfo-password-form .auth-error[role=alert]')?.textContent === '현재 비밀번호가 틀렸어요' && document.querySelector('#myinfo-current-password').value === '' && document.activeElement?.id === 'myinfo-current-password'`)) &&
+      (await ev(userButtonIs('책 읽는 밤'))),
+  )
+  ok(
+    '[L7] 정보 노출: 입력한 비밀번호(맞는 것 · 틀린 것 · 새 것)가 내 정보 화면 글자 어디에도 없음',
+    await ev(`!['sample1234', 'wrong-pass-1', 'new-pass-77', 'new-pass-78'].some(p => (${myinfoText}).includes(p))`),
+  )
+  await setInput('#myinfo-current-password', 'sample1234')
+  await submitIn('.myinfo-password-form')
+  ok(
+    '[L7] 비밀번호 변경 성공 → "비밀번호를 바꿨어요. 다른 기기에서는 모두 로그아웃됐어요." + 칸 3개 비움, 로그인 유지',
+    (await waitFor(`document.querySelector('.myinfo-password-form .myinfo-done[role=status]')?.textContent === '비밀번호를 바꿨어요. 다른 기기에서는 모두 로그아웃됐어요.'`)) &&
+      (await ev(`['#myinfo-current-password', '#myinfo-new-password', '#myinfo-new-password-confirm'].every(s => document.querySelector(s).value === '') && ${userButtonIs('책 읽는 밤')}`)),
+  )
+  await shot('50_myinfo_l7_1280')
+  await clickText('.myinfo button', '로그아웃')
+  await waitFor(headerIs(LOGGED_OUT))
+  await mockLogin('sample01', 'sample1234')
+  const oldPasswordFails = await waitFor(`document.querySelector('.auth-error')?.textContent === '아이디 또는 비밀번호가 틀렸어요'`)
+  await setInput('#login-id', 'sample01')
+  await setInput('#login-password', 'new-pass-77')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  ok('[L7] 바꾼 뒤 옛 비밀번호로는 로그인 실패, 새 비밀번호로 로그인 성공 (닉네임도 "책 읽는 밤")', oldPasswordFails && (await waitFor(userButtonIs('책 읽는 밤'))))
+
+  // ----- 탈퇴 -----
+  await clickText('.site-header button', '책 읽는 밤님')
+  await waitFor(`!!document.querySelector('#myinfo-withdraw-input')`)
+  await setInput('#myinfo-withdraw-input', 'wrong-pass-2')
+  const withdrawEnabled = await ev(`document.querySelector('button.myinfo-withdraw').disabled === false`)
+  await submitIn('.myinfo-withdraw-form')
+  ok(
+    '[L7] 탈퇴: 비밀번호를 넣으면 버튼이 켜지고, 틀리면 "현재 비밀번호가 틀렸어요" + 칸 비움 · 버튼 다시 막힘, 계정 그대로',
+    withdrawEnabled &&
+      (await waitFor(`document.querySelector('.myinfo-withdraw-form .auth-error[role=alert]')?.textContent === '현재 비밀번호가 틀렸어요' && document.querySelector('#myinfo-withdraw-input').value === '' && document.querySelector('button.myinfo-withdraw').disabled`)) &&
+      (await ev(userButtonIs('책 읽는 밤'))),
+  )
+  await setInput('#myinfo-withdraw-input', 'new-pass-77')
+  await submitIn('.myinfo-withdraw-form')
+  ok(
+    '[L7] 탈퇴 성공 → 홈(검색창) + "탈퇴했어요. 그동안 읽어볼래를 이용해 주셔서 고마워요."(role=status) + 로그인 전 헤더',
+    (await waitFor(`!!document.querySelector('#query') && document.querySelector('.app-notice[role=status]')?.textContent === '탈퇴했어요. 그동안 읽어볼래를 이용해 주셔서 고마워요.'`)) &&
+      (await waitFor(headerIs(LOGGED_OUT))),
+  )
+  await shot('51_withdrawn_1280')
+  await mockLogin('sample01', 'new-pass-77')
+  ok('[L7] 탈퇴한 계정으로 로그인 → "아이디 또는 비밀번호가 틀렸어요" (탈퇴했는지도 알려 주지 않음)', await waitFor(`document.querySelector('.auth-error')?.textContent === '아이디 또는 비밀번호가 틀렸어요'`))
+
+  // ----- 375px -----
+  await go(MOCK)
+  await viewport(375, 812)
+  await mockLogin()
+  await waitFor(userButtonIs('[샘플] 독자'))
+  await clickText('.site-header button', '[샘플] 독자님')
+  await waitFor(`!!document.querySelector('.myinfo-withdraw-form')`)
+  await noHScroll('[L7] 내 정보 (닉네임 · 비밀번호 · 탈퇴)', 375)
+  await shot('52_myinfo_l7_375')
+  await viewport(1280)
 
   // ----- 회원가입 -----
   await go(MOCK)
@@ -1738,6 +1859,58 @@ try {
   await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
   ok('[real] 로그인 전 ♡ → 로그인 필요 안내 (검색 결과는 그대로)', await waitFor(`!!document.querySelector('.login-required') && document.querySelectorAll('.card').length === 3`))
 
+  // ----- L7 (real, 새로 추가): 이 점검에서 새로 가입한 계정만 쓰고 끝에 탈퇴로 지운다 -----
+  //   sample01 등 기존 시험 계정은 건드리지 않는다 (작업지시서 2장). 중간에 멈춰도 맨 끝 정리 단계가 그 계정을 지운다
+  const l7Id = 'l7' + Date.now().toString(36) // 예: l7m3x9k2ab (영어 소문자 · 숫자, 4~20자)
+  const l7Pw = ['l7-first-pass', 'l7-second-pass']
+  const serverMe = `fetch('/api/auth/me').then(r => r.json()).then(d => d.user)`
+  await go(REAL)
+  await clickText('.site-header button', '회원가입')
+  await waitFor(`document.querySelector('h1')?.textContent === '회원가입'`)
+  await setInput('#signup-login-id', l7Id)
+  await setInput('#signup-nickname', 'L7 점검')
+  await setInput('#signup-password', l7Pw[0])
+  await setInput('#signup-confirm', l7Pw[0])
+  await ev(`document.querySelector('.checkbox-line input').click(), true`)
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  await waitFor(userButtonIs('L7 점검'))
+  await clickText('.site-header button', 'L7 점검님')
+  await waitFor(`!!document.querySelector('.myinfo-nickname-form')`)
+  await setInput('#myinfo-nickname-input', 'L7 바뀐 이름')
+  await submitIn('.myinfo-nickname-form')
+  const nicknameShown = await waitFor(`${userButtonIs('L7 바뀐 이름')} && document.querySelector('.myinfo-done')?.textContent === '닉네임을 바꿨어요'`)
+  ok('[L7][real] 닉네임 변경 → 서버 200, 헤더 "L7 바뀐 이름님", 서버의 내 정보도 바뀜', nicknameShown && (await ev(`${serverMe}.then(u => u?.nickname === 'L7 바뀐 이름')`)))
+  await setPasswords('wrong-pass-1', l7Pw[1], l7Pw[1])
+  await submitIn('.myinfo-password-form')
+  ok(
+    '[L7][real] 현재 비밀번호 틀림 → 서버 400 → "현재 비밀번호가 틀렸어요", 로그아웃되지 않음 (401 이 아님)',
+    (await waitFor(`document.querySelector('.myinfo-password-form .auth-error')?.textContent === '현재 비밀번호가 틀렸어요'`)) &&
+      (await ev(`${serverMe}.then(u => u?.login_id === ${JSON.stringify(l7Id)})`)) && (await ev(userButtonIs('L7 바뀐 이름'))),
+  )
+  await setInput('#myinfo-current-password', l7Pw[0])
+  await submitIn('.myinfo-password-form')
+  ok(
+    '[L7][real] 비밀번호 변경 성공 → 안내 + 이 기기는 새 세션으로 로그인 유지, 세션 쿠키는 화면 JavaScript 로 읽을 수 없음(HttpOnly)',
+    (await waitFor(`document.querySelector('.myinfo-password-form .myinfo-done')?.textContent === '비밀번호를 바꿨어요. 다른 기기에서는 모두 로그아웃됐어요.'`)) &&
+      (await ev(`${serverMe}.then(u => u?.login_id === ${JSON.stringify(l7Id)})`)) && !(await ev(`document.cookie.includes('readable_session')`)),
+  )
+  await setInput('#myinfo-withdraw-input', l7Pw[1])
+  await submitIn('.myinfo-withdraw-form')
+  const withdrawnShown = (await waitFor(`!!document.querySelector('#query') && document.querySelector('.app-notice[role=status]')?.textContent === '탈퇴했어요. 그동안 읽어볼래를 이용해 주셔서 고마워요.'`)) && (await waitFor(headerIs(LOGGED_OUT)))
+  ok(
+    '[L7][real] 탈퇴 → 홈 + "탈퇴했어요…" + 로그인 전 헤더, 서버의 내 정보는 null, 그 아이디 · 새 비밀번호로 로그인하면 401',
+    withdrawnShown && (await ev(`${serverMe}.then(u => u === null)`)) &&
+      (await ev(`fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login_id: ${JSON.stringify(l7Id)}, password: ${JSON.stringify(l7Pw[1])} }) }).then(r => r.status === 401)`)),
+  )
+  // 정리: 위 점검이 중간에 멈췄어도 이 점검의 계정만 지운다 (이미 탈퇴했으면 401 로 아무 일도 없음). 그다음 로그아웃
+  await ev(`(async () => {
+    for (const password of ${JSON.stringify(l7Pw)}) {
+      await fetch('/api/auth/withdraw', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) })
+    }
+    await fetch('/api/auth/logout', { method: 'POST' })
+    return true
+  })()`)
+
   // ----- 구글 로그인 L2 (real): 버튼은 서버의 사용 여부와 같아야 한다. 누르지는 않음 (구글로 이동하므로) -----
   const googleEnabled = await ev(`fetch('/api/auth/google/enabled').then(r => r.json()).then(d => d.enabled === true)`)
   const googleHref = `document.querySelector('a.google-button')?.getAttribute('href') ?? null`
@@ -1810,6 +1983,21 @@ try {
   await shot('20_google_return_results_1280')
   await clickText('.site-header button', '구글 독자님')
   ok('[L3][real] 구글 회원의 내 정보: 닉네임 "구글 독자" · 로그인 방식 "구글 로그인"', await waitFor(`document.querySelector('.myinfo-nickname')?.textContent === '구글 독자' && document.querySelector('.myinfo-method')?.textContent === '구글 로그인'`))
+  // L7 새로: 구글 회원(가짜 /me 응답)의 수정 · 탈퇴 칸. 버튼은 누르지 않음 (진짜 서버 세션이 없는 가짜 로그인이라서)
+  ok(
+    '[L7][real] 구글 회원의 내 정보: 닉네임 변경 있음 · 비밀번호 변경 칸 없음 · 탈퇴 확인은 글자 칸 + "탈퇴" 입력 안내 + 구글 연결도 지워진다는 경고',
+    await ev(`!!document.querySelector('.myinfo-nickname-form') && !document.querySelector('.myinfo-password-form') && !document.querySelector('input[type=password]')
+      && document.querySelector('#myinfo-withdraw-input')?.type === 'text' && document.querySelector('label[for=myinfo-withdraw-input]')?.textContent === '확인을 위해 "탈퇴"를 입력해 주세요'
+      && document.querySelector('.myinfo-warning')?.textContent.includes('구글 계정 연결도 함께 지워져요')`),
+  )
+  const googleWithdrawOff = await ev(`document.querySelector('button.myinfo-withdraw').disabled`)
+  await setInput('#myinfo-withdraw-input', '탈 퇴')
+  const googleTypoOff = await ev(`document.querySelector('button.myinfo-withdraw').disabled`)
+  await setInput('#myinfo-withdraw-input', ' 탈퇴 ')
+  ok(
+    '[L7][real] 구글 회원 탈퇴 버튼: 입력 전 · "탈 퇴"는 막힘, "탈퇴"(앞뒤 공백은 무시)를 입력하면 켜짐',
+    googleWithdrawOff === true && googleTypoOff === true && (await ev(`document.querySelector('button.myinfo-withdraw').disabled === false`)),
+  )
   // L5 허락분(11/26): 저장 값을 새 3묶음으로, [샘플] 1권(한국문학 거르기) → 3권(거르지 않음)
   // L6 허락분(11/29): 설문 결과는 문장이 없음 → query '취향 선택: 로맨스' → null
   await setGoogleSaved({ screen: 'results', isbn13: null, query: null, answers: [], preferences: { genres: ['로맨스'], moods: [], topics: [] }, savedAt: Date.now() })

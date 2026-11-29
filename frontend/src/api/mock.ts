@@ -21,10 +21,13 @@ import type {
   Holding,
   Library,
   LoginRequest,
+  NicknameChangeRequest,
+  PasswordChangeRequest,
   RecommendRequest,
   RecommendResponse,
   SignupRequest,
   User,
+  WithdrawRequest,
 } from '../types/api.ts'
 import {
   LOGIN_ID_MAX,
@@ -344,6 +347,61 @@ export async function removeFromBookshelf(isbn13: string): Promise<void> {
   await simulate('removeFromBookshelf')
   const loginId = requireLogin()
   bookshelves.set(loginId, (bookshelves.get(loginId) ?? []).filter((i) => i.isbn13 !== isbn13))
+}
+
+// ---------------------------------------------------------------------------
+// 회원정보 수정 · 탈퇴 L7: 진짜 서버(routers/auth.py)와 같은 순서 · 같은 종류의 오류
+//   가짜 모드에는 구글 회원이 없어서 아이디 회원 흐름만 흉내 낸다 (구글 회원 화면은 real 점검에서 확인)
+//   "다른 기기 로그아웃"은 가짜 세션이 하나뿐이라 흉내 낼 것이 없음
+// ---------------------------------------------------------------------------
+
+/** 현재 비밀번호 다시 확인 (진짜 check_current_password 와 같음: 잠김 429 → 틀림 400 + 횟수 → 맞음 초기화) */
+async function checkMockPassword(account: MockAccount, password: string): Promise<void> {
+  if (account.lockedUntil > Date.now()) throw new ApiError('too_many', 429, '[mock] 잠김')
+  if (charCount(password) > PASSWORD_MAX || (await sha256(password)) !== account.passwordHash) {
+    account.failed += 1
+    if (account.failed >= MOCK_MAX_FAILED) {
+      account.lockedUntil = Date.now() + MOCK_LOCK_MS
+      account.failed = 0
+    }
+    throw new ApiError('bad_request', 400, '[mock] 현재 비밀번호가 틀렸어요')
+  }
+  account.failed = 0
+  account.lockedUntil = 0
+}
+
+/** PATCH /api/auth/me 흉내 (가입과 같은 닉네임 규칙) */
+export async function changeNickname(req: NicknameChangeRequest): Promise<User> {
+  await simulate('changeNickname')
+  const loginId = requireLogin()
+  if (!isValidNickname(req.nickname)) throw new ApiError('validation', 422, '[mock] 닉네임 규칙 위반')
+  const account = accounts.get(loginId)
+  if (account) account.nickname = req.nickname.trim()
+  return toUser(loginId)
+}
+
+/** POST /api/auth/password 흉내 (새 비밀번호 규칙 422 → 현재 비밀번호 확인 → 같은 비밀번호 400) */
+export async function changePassword(req: PasswordChangeRequest): Promise<void> {
+  await simulate('changePassword')
+  const loginId = requireLogin()
+  if (!isValidPassword(req.new_password)) throw new ApiError('validation', 422, '[mock] 새 비밀번호 규칙 위반')
+  const account = accounts.get(loginId)
+  if (!account) throw new ApiError('unauthorized', 401, '[mock] 로그인이 필요해요')
+  await checkMockPassword(account, req.current_password)
+  if (req.new_password === req.current_password) throw new ApiError('bad_request', 400, '[mock] 같은 비밀번호')
+  account.passwordHash = await sha256(req.new_password)
+}
+
+/** POST /api/auth/withdraw 흉내 (아이디 회원: 비밀번호 확인 → 계정 · 책장 삭제 → 로그아웃) */
+export async function withdraw(req: WithdrawRequest): Promise<void> {
+  await simulate('withdraw')
+  const loginId = requireLogin()
+  const account = accounts.get(loginId)
+  if (!account) throw new ApiError('unauthorized', 401, '[mock] 로그인이 필요해요')
+  await checkMockPassword(account, req.password ?? '')
+  accounts.delete(loginId)
+  bookshelves.delete(loginId)
+  currentLoginId = null
 }
 
 // ---------------------------------------------------------------------------

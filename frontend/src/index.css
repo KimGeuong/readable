@@ -1339,6 +1339,73 @@ button.secondary.myinfo-logout {
   margin-top: 18px;
 }
 
+/* ---------- L7: 내 정보 — 닉네임 변경 · 비밀번호 변경 · 회원 탈퇴 (지금 디자인의 색 · 칸 모양 그대로) ---------- */
+.myinfo-section {
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.myinfo-section h2 {
+  margin: 0 0 14px;
+  font-size: 1.05rem;
+}
+
+.myinfo-section-desc {
+  margin: -6px 0 16px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+button.secondary.myinfo-submit {
+  width: 100%;
+}
+
+button.secondary.myinfo-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 성공 안내 (role="status") */
+.myinfo-done {
+  margin: 12px 0 0;
+  color: #2f6b4d;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+/* 탈퇴 경고: 되돌릴 수 없다는 것을 먼저 읽게 (색만으로 알리지 않고 문장으로) */
+.myinfo-warning {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid #efc9c4;
+  border-radius: var(--radius-button);
+  background: #fff5f3;
+  color: #8a2a31;
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+
+/* 탈퇴 버튼: 빨간 테두리 (흰 바탕에서 4.5:1 이상). 확인 입력 전에는 막힘 */
+button.danger {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #c86368;
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: #a8323a;
+  font-weight: 800;
+}
+
+button.danger:hover:not(:disabled) {
+  background: #fff5f3;
+}
+
+button.danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* 움직임 줄이기: 로딩바는 멈추고 가운데에 고정된 막대로 보여 준다 */
 @media (prefers-reduced-motion: reduce) {
   .loading-bar-fill {

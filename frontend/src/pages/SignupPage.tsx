@@ -214,8 +214,9 @@ interface FieldProps {
   error: string | null
 }
 
-/** 칸 하나: 이름표 + 입력칸 + 안내 + 오류. 화면 낭독기가 안내·오류도 함께 읽도록 aria-describedby 로 잇는다 */
-function Field({ id, label, type, autoComplete, value, onChange, onBlur, inputRef, hint, error }: FieldProps) {
+/** 칸 하나: 이름표 + 입력칸 + 안내 + 오류. 화면 낭독기가 안내·오류도 함께 읽도록 aria-describedby 로 잇는다
+ *  (L7: 내 정보 화면도 같은 칸 모양을 쓰도록 export 만 추가. 동작은 그대로) */
+export function Field({ id, label, type, autoComplete, value, onChange, onBlur, inputRef, hint, error }: FieldProps) {
   // 오류가 보일 때는 안내(규칙)를 숨긴다: 오류 문장이 규칙을 다시 말해 주므로 같은 말이 두 번 나오지 않게
   const showHint = hint && !error
   const describedBy = [showHint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
