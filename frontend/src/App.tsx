@@ -26,18 +26,21 @@
 //   추가 질문 L3 (5단계): 검색 → 추가 질문(clarify) → 결과
 //     검색 화면의 "책 추천받기" → 추가 질문 화면(서버가 질문할지 판단) → 질문이 없거나 끝나면 결과 화면
 //     첫 질문에서 "이전" → 검색 화면 (문장 유지). 답은 결과 요청(answers)에만 쓰고 저장하지 않는다
-//   취향 설문 L3 (6단계): 검색 화면 버튼 · 머리말 "취향으로 찾기" → 설문(survey) → 결과 (추가 질문 없음)
-//     고른 것(surveyPrefs)은 앱이 켜져 있는 동안만 기억 (새로고침하면 사라짐, 저장하지 않음)
-//     설문 결과는 "마지막 검색 문장"(lastRequest)을 덮어쓰지 않는다 → 검색 화면의 문장이 그대로 남게
-//     L6: 설문은 문장 없이 preferences 만 보낸다 (분위기 · 주제는 ID)
-//   취향 모달 L6-2 (2단계): 검색 화면 검색 상자 안 "취향 선택" → 홈 위에 취향 모달 (components/PreferenceModal.tsx)
-//     "취향 적용하기"를 눌러야 appliedPrefs 가 바뀐다 (× · Esc · 바깥 클릭은 취소). 설문 화면과 같은 값을 쓴다
-//     (3단계에서 설문 화면을 없애고 헤더 · "취향 다시 고르기"도 이 모달로)
+//   취향 모달 L6-2 (작업지시서 0-1 · 0-2 · 0-3): L3 의 설문 화면(survey) 대신 홈 위 취향 모달 (components/PreferenceModal.tsx)
+//     여는 곳: 검색 상자 안 "취향 선택" · 머리말 "취향으로 찾기" · 결과의 "취향 다시 고르기" (홈이 아니면 홈으로 온 뒤 열기)
+//     "취향 적용하기"를 눌러야 appliedPrefs 가 바뀐다 (× · Esc · 바깥 클릭은 취소). 검색 상자 안 태그 × 로 하나씩 빼기
+//     고른 것(appliedPrefs)은 앱이 켜져 있는 동안만 기억 (새로고침하면 사라짐, 저장하지 않음)
+//     "책 추천받기" (3단계, 김경 결정 11/30: 요청 규칙까지 3단계에서)
+//       문장만      → 추가 질문 화면 (지금과 같음)
+//       취향만      → 질문 없이 바로 결과 (preferences 만, 분위기 · 주제는 ID)
+//       문장 + 취향 → 질문 없이 바로 결과 (둘 다 보냄)
+//     마지막으로 보낸 요청(lastRequest)으로 검색 상자 문장을 다시 채운다 → 문장 없이 보냈으면 빈 칸 (결정기록 L6-2 ⑧)
 //
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 // 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → [알림] → 본문(main) → 꼬리말(SiteFooter)
 // 로그인하지 않아도 검색 → 결과 → 상세는 전과 똑같이 동작한다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { countSelected, emptyPreferences } from './constants/preferences.ts'
 import {
   addToBookshelf,
   ApiError,
@@ -60,9 +63,7 @@ import { MyInfoPage } from './pages/MyInfoPage.tsx'
 import { ResultsPage } from './pages/ResultsPage.tsx'
 import { SearchPage } from './pages/SearchPage.tsx'
 import { SignupPage } from './pages/SignupPage.tsx'
-import { SurveyPage } from './pages/SurveyPage.tsx'
-import { countSelected, emptyPreferences } from './constants/preferences.ts'
-import type { BookshelfBook, Preferences, RecommendRequest, User } from './types/api.ts'
+import type { BookshelfBook, PreferenceKey, Preferences, RecommendRequest, User } from './types/api.ts'
 import {
   clearGoogleReturn,
   readGoogleResult,
@@ -74,14 +75,14 @@ import {
   type GoogleResult,
   type GoogleReturn,
 } from './utils/googleReturn.ts'
+import { togglePreference } from './utils/preferenceRules.ts'
 
 /** 로그인·회원가입이 아닌 화면 (로그인에 성공하면 돌아갈 곳) */
 type MainScreen =
   | { name: 'search' }
   // L3: 추가 질문. base = 검색 화면에서 만든 요청 (답은 화면 안에서 모아 결과로 넘김)
   | { name: 'clarify'; base: RecommendRequest }
-  // L3: 취향 설문
-  | { name: 'survey' }
+  // (L3 의 취향 설문 화면 'survey' 는 L6-2 3단계에서 없앰 → 홈 위 취향 모달)
   | { name: 'results'; request: RecommendRequest }
   // reason: 결과 카드에서 넘겨받은 추천 이유 (상세 API에는 없어서 결과 화면에서 같이 가져온다)
   // request: 결과 화면에서 왔으면 그 검색, 내 책장에서 왔으면 null (돌아갈 곳이 내 책장)
@@ -148,27 +149,23 @@ function App() {
       ? { name: 'login', back: returnScreenOf(googleArrival.saved), pendingSave: null }
       : { name: 'search' },
   )
-  // 마지막 검색 내용 (다시 검색할 때 입력칸에 채워 두기)
-  //   L3: 구글에서 돌아와 결과 화면을 다시 만들면, 그 검색 문장도 채워 둔다 (설문 결과는 제외)
+  // 마지막으로 보낸 요청 (다시 검색할 때 입력칸에 문장을 채워 두기)
+  //   L3: 구글에서 돌아와 결과 화면을 다시 만들면, 그 검색 문장도 채워 둔다
+  //   L6-2: 취향만 보낸 요청도 그대로 기억한다 (문장이 없으면 빈 칸, 결정기록 L6-2 ⑧)
   const [lastRequest, setLastRequest] = useState<RecommendRequest | null>(() => {
     const saved = googleArrival.saved?.request
-    return saved && !saved.preferences ? toRecommendRequest(saved) : null
+    return saved ? toRecommendRequest(saved) : null
   })
   // 새 검색마다 1씩 증가 → 결과 화면을 새로 만들어(key) 이전 결과가 잠깐이라도 보이지 않게
   const [searchId, setSearchId] = useState(0)
-  // L3: 취향 설문에서 고른 것 (앱이 켜져 있는 동안만)
-  //   L6-2: 이름 surveyPrefs → appliedPrefs (취향 모달에서 "적용"한 값. 설문 화면도 같은 값)
-  const [appliedPrefs, setAppliedPrefs] = useState<Preferences>(emptyPreferences)
+  // L6-2: 적용한 취향 (L3 의 surveyPrefs. 취향 모달에서 "적용"한 값, 앱이 켜져 있는 동안만)
+  //   구글에서 돌아와 결과 화면을 다시 만들면, 저장해 둔 취향을 검색 상자 태그에도 채운다 (결정기록 L6-2 ④)
+  const [appliedPrefs, setAppliedPrefs] = useState<Preferences>(() => googleArrival.saved?.request?.preferences ?? emptyPreferences())
   // L6-2: 취향 모달이 열려 있는지 (열려 있을 때만 모달을 그림 → 열 때마다 적용된 값에서 새로 시작)
   const [prefsOpen, setPrefsOpen] = useState(false)
-  // L6-2: 모달을 연 버튼 (닫히면 여기로 포커스를 돌려줌)
+  // L6-2: 모달을 연 버튼 (닫히면 여기로 포커스를 돌려줌). 사라진 버튼이면 검색 상자 "취향 선택"으로
   const [prefsOpener, setPrefsOpener] = useState<HTMLElement | null>(null)
-
-  /** L6-2: 취향 모달 열기 */
-  function openPreferences(opener: HTMLElement | null) {
-    setPrefsOpener(opener)
-    setPrefsOpen(true)
-  }
+  const prefsButtonRef = useRef<HTMLButtonElement>(null)
 
   // ---------- 로그인 L1 ----------
   const [user, setUser] = useState<User | null>(null) // 로그인한 사람 (모르거나 안 했으면 null)
@@ -377,7 +374,8 @@ function App() {
       // 내 책장에서 연 상세는 내 책장으로 (결정기록 11/25 L3 Q7)
       saveGoogleReturn({ screen: 'bookshelf', isbn13, request: null })
     } else {
-      // 검색 · 추가 질문 · 설문 · 내 정보 → 검색 화면 (추가 질문·설문은 돌아와서 그대로 만들 수 없음)
+      // 검색 · 추가 질문 · 내 정보 → 검색 화면 (추가 질문은 돌아와서 그대로 만들 수 없음)
+      //   L6-2: 홈에서 적용한 취향 태그는 저장하지 않는다 (취향 저장 안 함, 결정기록 L6-2 ④)
       saveGoogleReturn({ screen: 'search', isbn13, request: null })
     }
   }
@@ -397,27 +395,43 @@ function App() {
   }
 
   function goResults(request: RecommendRequest) {
-    // L3: 설문 결과(preferences 있음)는 검색 문장 기억을 덮어쓰지 않는다
-    if (request.preferences == null) setLastRequest(request)
+    // L6-2: 어떤 요청이든 마지막 요청으로 기억 (L3 에서는 설문 결과만 덮어쓰지 않았음 → 이제 문장 없이 보냈으면 빈 칸)
+    setLastRequest(request)
     setSearchId((n) => n + 1)
     go({ name: 'results', request })
   }
 
-  /** L3: 설문 "이 취향으로 추천 보기" → 결과
-   *  L6: 문장(query)은 보내지 않는다 (예전 "취향 선택: …" 문장 없앰). 고른 값은 preferences 로만 */
-  function submitSurvey(preferences: Preferences) {
-    goResults({ preferences, top_k: 5 })
-  }
-
-  const goSurvey = () => go({ name: 'survey' })
   /** L3: 머리말 "○○님" → 내 정보 */
   const goMyInfo = () => go({ name: 'myinfo' })
 
-  /** L3: 검색 화면에서 "책 추천받기" → 추가 질문 화면 (질문이 없으면 그 화면이 바로 결과로 보냄) */
+  /**
+   * 검색 화면에서 "책 추천받기"
+   *   L3: 문장만 → 추가 질문 화면 (질문이 없으면 그 화면이 바로 결과로 보냄)
+   *   L6-2 (작업지시서 0-3): 취향을 하나라도 골랐으면 추가 질문 없이 바로 결과 (취향만 · 문장 + 취향 모두)
+   */
   function startSearch(request: RecommendRequest) {
+    if (request.preferences && countSelected(request.preferences) > 0) {
+      goResults(request)
+      return
+    }
     setLastRequest(request)
     setSearchId((n) => n + 1)
     go({ name: 'clarify', base: request })
+  }
+
+  /** L6-2: 취향 모달 열기. 홈이 아니면 홈으로 온 뒤 (적용한 취향 · 마지막 문장은 그대로) */
+  function openPreferences(opener: HTMLElement | null) {
+    if (screen.name !== 'search') go({ name: 'search' })
+    setPrefsOpener(opener)
+    setPrefsOpen(true)
+  }
+
+  /** L6-2: 모달이 닫힌 뒤 포커스를 돌려줄 곳 — 연 버튼이 아직 화면에 있으면 그 버튼, 사라졌으면(결과 화면 버튼) 검색 상자 "취향 선택" */
+  const prefsReturnFocus = () => (prefsOpener?.isConnected ? prefsOpener : prefsButtonRef.current)
+
+  /** L6-2: 검색 상자 태그 × → 그 취향 하나 빼기 (장르는 뒤 순위가 당겨짐) */
+  function removePreference(key: PreferenceKey, value: string) {
+    setAppliedPrefs((prev) => (prev[key].includes(value) ? togglePreference(prev, key, value).next : prev))
   }
 
   /** 검색 화면으로 (머리말의 로고·"책 찾기"). 이전 입력(lastRequest)은 지우지 않으므로 그대로 남는다 */
@@ -436,7 +450,6 @@ function App() {
 
   const place: HeaderPlace =
     screen.name === 'search' ||
-    screen.name === 'survey' ||
     screen.name === 'myinfo' ||
     screen.name === 'bookshelf' ||
     screen.name === 'login' ||
@@ -458,7 +471,7 @@ function App() {
         shelfCount={user && shelfIsbns ? shelfIsbns.length : null}
         current={place}
         onGoSearch={goSearch}
-        onGoSurvey={goSurvey}
+        onOpenPreferences={openPreferences}
         onGoMyInfo={goMyInfo}
         onGoBookshelf={goBookshelf}
         onGoLogin={goLogin}
@@ -489,20 +502,17 @@ function App() {
           <SearchPage
             initial={lastRequest}
             onSearch={startSearch}
-            onGoSurvey={goSurvey}
-            preferenceCount={countSelected(appliedPrefs)}
+            preferences={appliedPrefs}
+            onRemovePreference={removePreference}
             onOpenPreferences={openPreferences}
+            prefsButtonRef={prefsButtonRef}
           />
-        )}
-
-        {screen.name === 'survey' && (
-          <SurveyPage value={appliedPrefs} onChange={setAppliedPrefs} onSubmit={submitSurvey} />
         )}
 
         {screen.name === 'clarify' && (
           <ClarifyPage
             key={searchId}
-            query={screen.base.query ?? ''} // 검색 화면에서 온 요청이라 문장이 늘 있음 (L6: 타입만 "없을 수도")
+            query={screen.base.query ?? ''} // 문장만 보낸 요청만 여기로 옴 (취향이 있으면 바로 결과) → 문장이 늘 있음
             onDone={(answers) => goResults({ ...screen.base, answers })}
             onBackToSearch={goSearch}
           />
@@ -515,7 +525,7 @@ function App() {
             onSelect={(isbn13, reason) => go({ name: 'detail', request: screen.request, isbn13, reason })}
             onBack={goSearch}
             onSearchAllGenres={() => goResults({ ...screen.request, genre: null })}
-            onReselectPreferences={goSurvey}
+            onReselectPreferences={() => openPreferences(null)}
             savedIsbns={savedIsbns}
             savingIsbns={savingIsbns}
             onToggleSave={toggleSave}
@@ -583,7 +593,7 @@ function App() {
           value={appliedPrefs}
           onApply={setAppliedPrefs}
           onClose={() => setPrefsOpen(false)}
-          returnFocusTo={prefsOpener}
+          getReturnFocus={prefsReturnFocus}
         />
       )}
     </div>

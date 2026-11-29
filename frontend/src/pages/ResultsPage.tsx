@@ -3,6 +3,8 @@
 // 디자인 v2: 경로(처음 / 추천 결과) → "이런 책은 어떠세요?" + 검색 문장 → 카드 목록
 //   ※ "← 다시 검색", 경로의 "처음", "다른 문장으로 검색" 은 모두 같은 동작(onBack: 검색 화면, 이전 입력 유지)
 //   ※ L3 6단계: 취향 설문에서 왔으면 "다른 문장으로 검색" 자리에 "취향 다시 고르기"(설문 화면, 고른 것 유지)
+//     L6-2 3단계: 설문 화면이 없어져 "취향 다시 고르기" → 홈으로 간 뒤 취향 모달 (고른 것 · 문장 유지, 결정기록 L6-2 ②)
+//     (결과 위 "처음 요청 / 고른 취향"을 둘 다 보여 주는 것은 4단계)
 import { useCallback } from 'react'
 import { recommend } from '../api/index.ts'
 import { BookCard } from '../components/BookCard.tsx'
@@ -27,7 +29,7 @@ interface Props {
   onBack: () => void
   /** 같은 문장으로 장르만 '전체'로 바꿔 다시 검색 */
   onSearchAllGenres: () => void
-  /** L3: 취향 설문 화면으로 (고른 것은 그대로) */
+  /** L3: 취향 다시 고르기 (L6-2: 홈 + 취향 모달, 고른 것은 그대로) */
   onReselectPreferences: () => void
   // ---- 로그인 L1: ♡ 내 책장 ----
   /** 내 책장에 담긴 책 번호들 */

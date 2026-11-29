@@ -292,28 +292,46 @@ a {
   background: #dce8df;
 }
 
-/* 장르 선택 (검색 상자 아래) */
-.search-options {
+/* L6-2 3단계: 검색 상자 안 적용한 취향 태그 (× 로 하나씩 빼기) */
+.pref-tags {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0 4px 4px;
+  list-style: none;
+}
+
+.pref-tag {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 14px;
-}
-
-.search-options label {
+  gap: 2px;
+  padding: 3px 3px 3px 11px;
+  border: 1px solid #d3e1d7;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--outline-text);
+  font-size: 0.8rem;
   font-weight: 700;
-  font-size: 0.9rem;
 }
 
-.search-options select {
-  padding: 8px 12px;
-  border: 1px solid #cbd7d2;
-  border-radius: var(--radius-button);
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.9rem;
+/* × 버튼: 누르기 쉽게 24px 이상 */
+.pref-tag-remove {
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--outline-text);
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.pref-tag-remove:hover {
+  background: #d3e2d7;
 }
 
 /* 예시 문장 칩 */
@@ -1048,95 +1066,7 @@ button.secondary:hover {
   }
 }
 
-/* ---------- L3 취향 설문 화면 (칩은 추가 질문 화면의 .choice-chip 을 같이 씀) ---------- */
-.survey {
-  max-width: 760px;
-  margin: 8px auto 0;
-}
-
-.survey-head h1 {
-  margin: 8px 0 6px;
-  font-size: 1.6rem;
-  letter-spacing: -1px;
-}
-
-.survey-desc {
-  margin: 0 0 20px;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.survey-form {
-  padding: 24px;
-  background: var(--card-bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: 0 13px 37px rgba(26, 43, 45, 0.06);
-}
-
-.survey-group {
-  margin: 0 0 22px;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-
-.survey-group legend {
-  margin-bottom: 10px;
-  padding: 0;
-  color: #355648;
-  font-size: 0.95rem;
-  font-weight: 800;
-}
-
-.survey-no {
-  margin-right: 4px;
-  color: #4f7262;
-  font-size: 0.75rem;
-  font-weight: 900;
-  letter-spacing: 1px;
-}
-
-/* 아래 줄: 고른 개수 · 선택 초기화 · 이 취향으로 추천 보기 */
-.survey-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
-}
-
-.survey-count {
-  margin: 0 auto 0 0;
-  color: var(--text-sub);
-  font-size: 0.9rem;
-  font-weight: 700;
-}
-
-.survey-bar button.primary {
-  margin-top: 0;
-  padding: 12px 20px;
-}
-
-.survey-bar button.secondary {
-  padding: 11px 16px;
-}
-
-.survey-bar button.secondary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.survey-hint {
-  text-align: right;
-}
-
-/* L5: 세부 장르 순위 표시 · 3개 제한 안내 */
-.survey-group-help {
-  margin: -4px 0 10px;
-}
-
+/* 순위 표시 (L5 세부 장르, L6-2 취향 모달에서 씀. L6-2 3단계에서 설문 화면 스타일은 지움) */
 .choice-rank {
   padding: 1px 7px;
   border-radius: 999px;
@@ -1144,18 +1074,6 @@ button.secondary:hover {
   color: #fff;
   font-size: 0.72rem;
   font-weight: 800;
-}
-
-.survey-limit {
-  min-height: 1.2em;
-  margin: 8px 0 0;
-  color: #8a4b12;
-  font-weight: 700;
-}
-
-/* 검색 화면의 설문 버튼 (장르 드롭다운 자리) */
-.survey-entry {
-  font-size: 0.88rem;
 }
 
 /* ---------- L6-2 취향 모달 (HTML 기본 <dialog>. 칩은 .choice-chip · .choice-rank 를 같이 씀) ---------- */
@@ -1374,24 +1292,6 @@ body.modal-open {
   .pref-modal-footer button.primary {
     flex: 1;
     min-width: 0;
-  }
-}
-
-@media (max-width: 550px) {
-  .survey-form {
-    padding: 18px 14px;
-  }
-
-  .survey-bar button {
-    flex: 1 1 100%;
-  }
-
-  .survey-count {
-    width: 100%;
-  }
-
-  .survey-hint {
-    text-align: left;
   }
 }
 
@@ -1651,15 +1551,6 @@ button.secondary.myinfo-logout {
   .searchbox button.primary {
     flex: 1;
     padding: 13px 14px;
-  }
-
-  .search-options {
-    flex-wrap: wrap;
-  }
-
-  .search-options select {
-    flex: 1;
-    min-width: 0;
   }
 
   .example-chips {

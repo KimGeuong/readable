@@ -33,9 +33,10 @@ interface Props {
   onApply: (next: Preferences) => void
   /** 모달이 닫힘 (적용 · × · Esc · 바깥 클릭 모두) */
   onClose: () => void
-  /** 닫힌 뒤 포커스를 돌려줄 버튼 (모달을 연 버튼). 없으면 열 때 포커스가 있던 곳
-   *  ⚠️ "지금 포커스가 있는 곳"만 믿으면 안 된다: Safari 는 버튼을 마우스로 눌러도 그 버튼에 포커스를 주지 않음 */
-  returnFocusTo?: HTMLElement | null
+  /** 닫힌 뒤 포커스를 돌려줄 곳을 **닫힐 때** 알려 주는 함수 (보통 모달을 연 버튼). 없거나 null 이면 열 때 포커스가 있던 곳
+   *  ⚠️ "지금 포커스가 있는 곳"만 믿으면 안 된다: Safari 는 버튼을 마우스로 눌러도 그 버튼에 포커스를 주지 않음
+   *  L6-2 3단계: 함수로 받는 이유 — 결과 화면 "취향 다시 고르기"로 열면 그 버튼은 홈으로 오며 사라지므로, 닫힐 때 다시 골라야 함 */
+  getReturnFocus?: () => HTMLElement | null
 }
 
 /** 화면에 보일 요약 글자: 장르는 "1순위 · ○○", 분위기 · 주제는 표시 글자 (목록 순서) */
@@ -47,11 +48,16 @@ function summaryOf(preferences: Preferences): string[] {
   ]
 }
 
-export function PreferenceModal({ value, onApply, onClose, returnFocusTo }: Props) {
+export function PreferenceModal({ value, onApply, onClose, getReturnFocus }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
-  // 모달을 연 버튼 (닫힐 때 포커스를 돌려줄 곳). 처음 그릴 때 한 번만 정한다
-  const [opener] = useState(() => returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null))
+  // 열 때 포커스가 있던 곳 (getReturnFocus 가 없을 때만 씀). 처음 그릴 때 한 번만 기억한다
+  const [focusedAtOpen] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
+  // 가장 최근 getReturnFocus 를 들고 있는 손잡이 (effect 를 다시 돌리지 않고 닫힐 때 부르려고)
+  const getReturnFocusRef = useRef(getReturnFocus)
+  useEffect(() => {
+    getReturnFocusRef.current = getReturnFocus
+  })
   const [draft, setDraft] = useState<Preferences>(value)
   const [active, setActive] = useState(0) // 지금 탭 번호
   const [limitHit, setLimitHit] = useState<PreferenceKey | null>(null) // 4번째를 눌렀던 묶음
@@ -71,9 +77,9 @@ export function PreferenceModal({ value, onApply, onClose, returnFocusTo }: Prop
     tabRefs.current[0]?.focus()
     return () => {
       document.body.classList.remove('modal-open')
-      opener?.focus()
+      ;(getReturnFocusRef.current?.() ?? focusedAtOpen)?.focus()
     }
-  }, [opener])
+  }, [focusedAtOpen])
 
   /** 닫기 (dialog 가 close 이벤트를 보내면 부모의 onClose 가 불린다) */
   const close = () => dialogRef.current?.close()

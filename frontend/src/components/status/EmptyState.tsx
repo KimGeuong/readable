@@ -8,7 +8,7 @@ interface Props {
   hasGenre: boolean
   onSearchAgain: () => void
   onSearchAllGenres: () => void
-  /** L3: 취향 설문 결과일 때만 → "취향 다시 고르기" 버튼 */
+  /** L3: 취향 설문 결과일 때만 → "취향 다시 고르기" 버튼 (L6-2: 취향을 골라 보낸 결과일 때, 누르면 홈 + 취향 모달) */
   onReselectPreferences?: () => void
 }
 
