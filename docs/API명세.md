@@ -531,15 +531,17 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
 
 ### 흐름
 ```
-[문장 검색] 홈 검색창
+[문장만] 홈 검색창 (취향 0개)
   → POST /api/preferences/clarify {query, answers: []}
      ├ needs_clarification=false → POST /api/recommend {query, answers}
      └ true → 추가 질문 1 → 답/건너뛰기 → clarify 다시
               → (false → 추천) / (true → 추가 질문 2 → 추천)
   어느 질문에서든 "지금 바로 추천받기" → 지금까지의 답으로 추천
 
-[취향 설문] 설문 화면 (L6: 3묶음 각 0~3개, 셋 합 1개 이상) → POST /api/recommend {preferences, top_k}  (문장 없음)
+[취향만] 홈 검색창의 취향 모달 (L6-2, 3묶음 각 0~3개) → POST /api/recommend {preferences, top_k}  (문장 없음, 추가 질문 없음)
+[문장 + 취향] (L6-2)                                    → POST /api/recommend {query, preferences, top_k}  (추가 질문 없음)
 ```
+- L6-2(11/30): 예전 "설문 화면"은 홈 검색창 위 팝업(취향 모달)으로 바뀌었습니다. **요청 · 응답 형식은 그대로**이고, 화면이 문장과 취향을 함께 보낼 수 있게 된 것만 달라졌습니다. 취향을 하나라도 고르면 화면이 clarify 를 부르지 않습니다 (PM 확정).
 - 추가 질문은 **최대 2번**. 할지 말지는 **서버가** 정합니다.
 - 검색 문장·답·설문은 DB·로그 어디에도 **저장하지 않습니다**.
 
