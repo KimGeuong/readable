@@ -318,7 +318,7 @@ def change_password(
     remember = session.remember
     user.password_hash = hash_password(req.new_password)
     auth_crud.delete_user_sessions(db, user.id)
-    token =auth_crud.create_session(db, user, remember=remember)
+    token = auth_crud.create_session(db, user, remember=remember)
     db.commit()
 
     response = Response(status_code=204)
