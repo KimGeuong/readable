@@ -18,7 +18,7 @@
        - 세부 장르를 골랐으면: genre_fill.fill_by_genre (GENRE_FILL, 기본 split: 5 / 3·2 / 3·1·1, 무관한 책으로 채우지 않음)
        - 안 골랐으면: 장르 배분 없이 점수 순 top_k 권
      어느 쪽이든 같은 책은 한 번만, 최종 점수 ↓ → isbn ↑ (L6: 예전의 "취향 ↓" 단계는 뺌, 김경 결정 11/29)
-  이유 = matched_keywords 가 있을 때만
+  이유 = matched_keywords 가 있을 때만. 앞머리는 [샘플] 책 "[샘플]", 실데이터 책 "[시험용]" (L6 7단계)
 
 ⚠️ 로그에는 모델 · 데이터 버전 · 후보 수 · 걸린 시간 · 거절한 검사 이름만. 검색 문장 · 답 · 설문 · 키워드는 남기지 않는다.
 """
@@ -33,7 +33,15 @@ from sqlalchemy.orm import Session
 
 from app.genre_fill import DEFAULT_GENRE_FILL, fill_by_genre
 from app.models import Book, DemandScore, GenreDemandScore
-from app.recommender import SOURCE_GROUP_LOW, Recommendation, RecommendContext, filter_candidates, json_list
+from app.recommender import (
+    SAMPLE_REASON_LABEL,
+    SOURCE_GROUP_LOW,
+    Recommendation,
+    RecommendContext,
+    filter_candidates,
+    json_list,
+    reason_label,
+)
 from app.taste_model import TasteModel, TasteOutputError, TasteRequest, build_taste_request, check_taste_output
 
 logger = logging.getLogger(__name__)
@@ -43,15 +51,16 @@ REASON_KEYWORD_COUNT = 3  # 이유 문장에 넣는 키워드 최대 개수
 NUMBER_LIKE = re.compile(r"[\d%％٪]")
 
 
-def make_ml_reason(keywords: list[str]) -> str | None:
+def make_ml_reason(keywords: list[str], label: str = SAMPLE_REASON_LABEL) -> str | None:
     """[샘플] 추천 이유. 키워드가 없으면 None → router 의 기본 문장
 
     확률 · 퍼센트처럼 보이는 숫자는 넣지 않는다 (진짜 추천처럼 보이지 않게, PM 6.2)
+    label: 앞머리. 기본 [샘플], L6 7단계: 실데이터 책은 [시험용] (reason_label)
     """
     shown = [k for k in keywords if not NUMBER_LIKE.search(k)][:REASON_KEYWORD_COUNT]
     if not shown:
         return None
-    return f"[샘플] 취향 키워드 '{' · '.join(shown)}'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)"
+    return f"{label} 취향 키워드 '{' · '.join(shown)}'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)"
 
 
 def assigned_genre(book_genres: list[str], selected: list[str]) -> str | None:
@@ -84,14 +93,18 @@ class MlMockRecommender:
         self.demand_weight = demand_weight
         self.genre_fill = genre_fill  # GENRE_FILL (split / sequential)
 
-    def _demand_scores(self, db: Session, isbns: list[str], selected: list[str]) -> tuple[dict[str, float], dict[str, list[str]]]:
-        """후보마다 수요 점수 {isbn13: 점수} (없는 책은 빠짐) + 책마다 세부 장르 {isbn13: [장르]}"""
+    def _demand_scores(
+        self, db: Session, isbns: list[str], selected: list[str]
+    ) -> tuple[dict[str, float], dict[str, list[str]], dict[str, str | None]]:
+        """후보마다 수요 점수 {isbn13: 점수} (없는 책은 빠짐) + 책마다 세부 장르 {isbn13: [장르]}
+        + 책마다 source_group {isbn13: LOW / None} (이유 앞머리용)"""
         if not isbns:
-            return {}, {}
+            return {}, {}, {}
         books = db.execute(
             select(Book.isbn13, Book.source_group, Book.detailed_genres_json).where(Book.isbn13.in_(isbns))
         ).all()
         genres_of = {isbn13: json_list(genres_json) for isbn13, _, genres_json in books}
+        source_of = {isbn13: source_group for isbn13, source_group, _ in books}
         real = [isbn13 for isbn13, source_group, _ in books if source_group == SOURCE_GROUP_LOW]
         sample = [isbn13 for isbn13, source_group, _ in books if source_group is None]
 
@@ -113,7 +126,7 @@ class MlMockRecommender:
             demand.update(db.execute(
                 select(DemandScore.isbn13, DemandScore.demand_score).where(DemandScore.isbn13.in_(sample))
             ).all())
-        return demand, genres_of
+        return demand, genres_of, source_of
 
     def recommend(self, db: Session, query, genre, lib_codes, top_k, *, context: RecommendContext | None = None):
         started = time.perf_counter()
@@ -140,7 +153,7 @@ class MlMockRecommender:
         candidates = [c for c in candidates if c.isbn13 in allowed]
 
         # 5) 수요 점수 · 6) 최종 점수 (수요 점수가 없는 책은 뺀다)
-        demand, genres_of = self._demand_scores(db, [c.isbn13 for c in candidates], selected)
+        demand, genres_of, source_of = self._demand_scores(db, [c.isbn13 for c in candidates], selected)
         final_of: dict[str, float] = {}
         by_isbn = {}
         for c in candidates:
@@ -157,7 +170,11 @@ class MlMockRecommender:
         else:
             picked = sorted(scored, key=lambda pair: (-pair[1], pair[0]))[:top_k]
         recs = [
-            Recommendation(isbn13=isbn13, score=final, reason=make_ml_reason(by_isbn[isbn13].matched_keywords))
+            Recommendation(
+                isbn13=isbn13, score=final,
+                # 이유 앞머리: [샘플] 책은 [샘플], 실데이터 책은 [시험용] (L6 7단계)
+                reason=make_ml_reason(by_isbn[isbn13].matched_keywords, reason_label(source_of.get(isbn13))),
+            )
             for isbn13, final in picked
         ]
 

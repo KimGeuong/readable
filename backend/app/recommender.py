@@ -23,6 +23,16 @@ from app.models import Book, Holding, PopularitySnapshot
 SOURCE_GROUP_LOW = "LOW"  # 실데이터 추천 후보
 SOURCE_GROUP_HIGH = "HIGH"  # 실데이터 인기 책 (추천 제외)
 
+# 추천 이유 앞머리 (L6 7단계, 김경 요청 11/30): 가짜 책은 [샘플], 실데이터 책은 [시험용]
+#   실데이터 책은 진짜 책이지만 추천 점수 · 이유는 아직 가짜(Mock)라서 "샘플 책"이 아니라 "시험 중인 추천"임을 보이려고
+SAMPLE_REASON_LABEL = "[샘플]"
+TRIAL_REASON_LABEL = "[시험용]"
+
+
+def reason_label(source_group: str | None) -> str:
+    """책의 source_group 으로 추천 이유 앞머리를 고른다 (없으면 [샘플] 책)"""
+    return SAMPLE_REASON_LABEL if source_group is None else TRIAL_REASON_LABEL
+
 
 def json_list(value: str | None) -> list[str]:
     """books 의 JSON 배열 글자 칸(장르 · 키워드) → 글자 목록. 비었거나(샘플 책) 깨졌으면 빈 목록

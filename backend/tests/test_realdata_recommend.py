@@ -479,7 +479,56 @@ def test_API_ml_mock_취향만으로_실데이터_추천(real_factory, monkeypat
     assert all(set(b) == {"isbn13", "title", "score", "reason", "holdings"} for b in books)  # 응답 모양 그대로
     assert all(b["holdings"] == [{"lib_code": MAPO, "homepage": ""}] for b in books)
     assert [b["score"] for b in books] == sorted((b["score"] for b in books), reverse=True)
+    # L6 7단계: 실데이터 책의 이유는 [시험용] 으로 시작하고 [샘플] 이 없음
+    assert all(b["reason"].startswith("[시험용] ") and "[샘플]" not in b["reason"] for b in books), [b["reason"] for b in books]
     with real_factory() as s:
         assert genre_count(s, [type("R", (), {"isbn13": b["isbn13"]}) for b in books], ["로맨스", "모험"]) == \
             Counter({"로맨스": 3, "모험": 2})
     assert plain.json()["books"]  # 문장만도 실데이터 책이 나옴
+    assert all(b["reason"].startswith("[시험용] ") for b in plain.json()["books"])
+
+
+# ---------- 추천 이유 앞머리 (L6 7단계, 김경 요청 11/30) ----------
+
+
+def test_이유_앞머리는_샘플_책_샘플_실데이터_책_시험용():
+    from app.ml_mock_recommender import make_ml_reason
+    from app.recommender import reason_label
+
+    assert reason_label(None) == "[샘플]" and reason_label("LOW") == "[시험용]"
+    assert make_ml_reason(["가족"]) == "[샘플] 취향 키워드 '가족'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)"  # 기본 그대로
+    assert make_ml_reason(["가족"], "[시험용]") == "[시험용] 취향 키워드 '가족'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)"
+
+
+def test_기본_이유_문장도_책에_따라_앞머리(db):
+    from app.routers.recommend import make_reason
+
+    sample = db.get(Book, "9790000000001")
+    real = db.get(Book, Books(db).add(["SF"]))
+    assert make_reason("모험", sample) == "[샘플] '모험' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
+    assert make_reason("모험", real) == "[시험용] '모험' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
+    assert make_reason("", real) == "[시험용] 고른 취향에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
+
+
+class KeywordTaste:
+    """정해 둔 점수 + 일치 키워드를 돌려주는 가짜 모델"""
+
+    def __init__(self, scores: dict[str, float]):
+        self.scores = scores
+
+    def candidates(self, db, request):
+        cands = [{"isbn13": i, "preference_score": s, "matched_keywords": ["가족"]} for i, s in self.scores.items()]
+        return {"status": "success", "model_version": "fake", "dataset_version": "fake",
+                "candidate_count": len(cands), "candidates": cands}
+
+
+def test_한_결과에_샘플과_실데이터가_섞여도_책마다_앞머리(db):
+    db.add(DemandScore(isbn13="9790000000001", predicted_demand=1, demand_score=0.5, model_version="t",
+                       generated_at=date(2026, 1, 1), prediction_start=date(2026, 1, 1), prediction_end=date(2026, 1, 2)))
+    db.commit()
+    real = Books(db).add(["SF"])
+    recs = MlMockRecommender(KeywordTaste({"9790000000001": 0.9, real: 0.8}), 0.8, 0.2).recommend(
+        db, "", None, None, 5, context=RecommendContext(query="", preferences={"genres": [], "moods": [], "topics": []}))
+    reasons = {r.isbn13: r.reason for r in recs}
+    assert reasons["9790000000001"].startswith("[샘플] 취향 키워드")
+    assert reasons[real].startswith("[시험용] 취향 키워드")

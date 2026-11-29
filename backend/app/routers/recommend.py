@@ -20,7 +20,7 @@ from app import crud
 from app.db import get_db
 from app.models import Book
 from app.preferences import CLARIFY_QUESTIONS_BY_ID, label_of
-from app.recommender import RecommendContext, Recommender, get_recommender
+from app.recommender import RecommendContext, Recommender, get_recommender, reason_label
 from app.schemas import ClarifyAnswer, RecommendedBook, RecommendRequest, RecommendResponse
 from app.taste_model import TasteOutputError
 
@@ -34,10 +34,12 @@ def make_reason(query: str, book: Book) -> str:
     """[임시] 추천 이유 문장. AI가 붙으면 더 구체적인 이유로 바뀔 예정
 
     L6 4단계: 문장 없이 취향만 보낸 요청이면 문장 대신 "고른 취향"으로 (빈 따옴표 '' 가 보이지 않게)
+    L6 7단계: 실데이터 책이면 앞머리가 [샘플] 대신 [시험용] ([샘플] 책은 그대로)
     """
+    label = reason_label(book.source_group)
     if not query:
-        return "[샘플] 고른 취향에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
-    return f"[샘플] '{query}' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
+        return f"{label} 고른 취향에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
+    return f"{label} '{query}' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
 
 
 def has_text(value: str | None) -> bool:

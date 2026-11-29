@@ -40,9 +40,11 @@ docker compose up -d db
 
 ## 설정
 - 추천기 선택: `.env`의 `RECOMMENDER` (`mock` · `ml_mock`, 없으면 mock, 모르는 값이면 서버가 켜지지 않음). 서버가 켜질 때 한 번 읽으므로 바꾸면 `docker compose up -d --force-recreate api`.
-  - `ml_mock` (L4): 취향(가짜 취향 모델) × `TASTE_WEIGHT` + 수요(`demand_scores` 표) × `DEMAND_WEIGHT`. **수요 점수가 없는 책은 추천하지 않으므로** 기본 샘플 DB만 있으면 결과가 비어 있습니다 (5단계 문학 샘플 스크립트로 채움)
+  - `ml_mock` (L4): 취향(가짜 취향 모델) × `TASTE_WEIGHT` + 수요 × `DEMAND_WEIGHT`. **수요 점수가 없는 책은 추천하지 않으므로** 기본 샘플 DB만 있으면 결과가 비어 있습니다 (문학 샘플 스크립트나 L6 실데이터로 채움)
+    - L6: 실데이터 LOW 책은 `genre_demand_scores`(맡는 장르 점수 / 장르 0개면 평균), [샘플] 책은 `demand_scores`. HIGH 책은 제외. 세부 장르를 고르면 취향 모델을 장르마다 따로 부르고 `GENRE_FILL`로 5권 채우기
+  - `mock` (기본): **[샘플] 책만** 후보 (L6). 실데이터를 넣어 둬도 결과 · ui-check가 그대로
   - `TASTE_WEIGHT`·`DEMAND_WEIGHT` (선택, 기본 0.8 / 0.2): 각각 0~1, 합 = 1. 어기면 `RECOMMENDER`와 상관없이 서버가 켜지지 않음 (`docker compose logs api`에 이유)
-  - `GENRE_FILL` (L5, 선택, 기본 `split`): 세부 장르 순위로 채우는 방식 `split`(3개 3·1·1 · 2개 3·2 · 1개 전부, PM 확정 11/26) · `sequential`. 다 고른 책은 최종 점수 높은 순 · 같으면 isbn 순. 그 밖의 값이면 서버가 켜지지 않음. **지금은 검사만 하고 추천에는 아직 안 씀** (`app/genre_fill.py`, books에 장르 칸이 오면 연결)
+  - `GENRE_FILL` (L5, 선택, 기본 `split`): 세부 장르 순위로 채우는 방식 `split`(3개 3·1·1 · 2개 3·2 · 1개 전부, PM 확정 11/26) · `sequential`. 다 고른 책은 최종 점수 높은 순 · 같으면 isbn 순. 그 밖의 값이면 서버가 켜지지 않음. **L6부터 `ml_mock` 추천에 씀** (`app/genre_fill.py`, 기본 `mock` 추천기는 쓰지 않음)
   - L5: 취향 모델 응답이 노션 7번 약속과 다르면 `/api/recommend`가 503 (`ml_mock`에서만 생김)
   - 규칙: [docs/AI연동규약.md](../docs/AI연동규약.md) 10장
 - 추가 질문 판단기 선택 (L3): `.env`의 `CLARIFIER` (지금은 `mock`만, 없거나 비면 mock, 모르는 값이면 서버가 켜지지 않음). `.env`에 넣지 않아도 됩니다.
@@ -101,6 +103,43 @@ docker compose exec api python -m scripts.seed_literature_sample --remove  # 지
 - 누군가의 내 책장에 담긴 책은 지우지 않고 소장만 지운 뒤 개수만 알려 줍니다
 - ML팀 수요 CSV를 불러오면(전체 교체) 가짜 수요 줄도 함께 사라집니다
 
+### L6 실데이터 불러오기 · 시연 · 되돌리기 (내 PC 전용 — **운영 VM에는 넣지 않음**, 수요가 STAGING 파일이라서 PM 확정 전 금지)
+
+데이터 파일은 저장소 밖(`C:\dev\v3\`)에 있습니다. Docker 컨테이너 안에서는 이 폴더가 안 보이므로 **내 PC의 파이썬 환경(.venv)으로** 실행합니다 (`.env`의 DB 정보로 `127.0.0.1:5432`에 접속). 명령은 모두 `backend` 폴더에서.
+
+```powershell
+# 0) 새 코드 반영 + 새 칸 · 새 표 만들기 (처음 한 번. 이걸 안 하면 서버가 책을 읽다가 오류)
+docker compose up -d --build
+.venv\Scripts\python -m scripts.create_tables
+#   → 새로 만든 표: genre_demand_scores / 새로 붙인 칸: books.publication_year_raw, … (8개). 두 번째부터는 "없음"
+
+# 1) 책 8,731권 (검사만 → 불러오기). SHA-256 이 다르면 멈춤
+$books = "C:\dev\v3\01_도서정보\books_catalog_db_proposal.csv"
+.venv\Scripts\python -m scripts.load_books_csv $books --dry-run --expect-sha256 0b766298cc9a2c0dd11dd3c3fee459855d90344350fb83da7fb80bb8b5e6d2dc
+.venv\Scripts\python -m scripts.load_books_csv $books --expect-sha256 0b766298cc9a2c0dd11dd3c3fee459855d90344350fb83da7fb80bb8b5e6d2dc
+#   → 검사 통과: 8731권 (LOW 4088 · HIGH 4643) · 새로 넣을 책 8731 · 마포중앙도서관(MAPO_CENTRAL) 소장 새 연결 8731줄
+#   다시 돌리면 "새로 넣을 책 0 · 바뀔 책 0 · 그대로 8731" (책은 지우지 않음 → 내 책장 안전)
+
+# 2) 장르별 수요 3,886줄 (책을 먼저!)
+$demand = "C:\dev\v3\02_수요예측\demand_scores_LOW_by_genre_STAGING_REVIEW_ONLY.csv"
+.venv\Scripts\python -m scripts.load_genre_demand_csv $demand --dry-run --expect-sha256 ec777063fc6e34b7920efe38f2fca51e9f324722c6fa9646f53a230a719eb1a2
+.venv\Scripts\python -m scripts.load_genre_demand_csv $demand --expect-sha256 ec777063fc6e34b7920efe38f2fca51e9f324722c6fa9646f53a230a719eb1a2
+#   → 검사 1 통과: 3886줄 · 책 3855권 / genre_demand_scores 표를 새 파일로 교체했어요: 3886줄
+
+# 3) 숫자 확인 (추천 후보 = LOW ∩ 소장 ∩ 수요 = 3855권, 수요 없는 LOW = 233권)
+docker exec readable-db psql -U readable -d readable -c "SELECT count(DISTINCT b.isbn13) FROM books b JOIN holdings h ON h.isbn13 = b.isbn13 JOIN genre_demand_scores g ON g.isbn13 = b.isbn13 WHERE b.source_group = 'LOW';"
+```
+- 로더 규칙: 한 줄이라도 오류면 아무것도 안 씀(줄 번호 · 이유만, 값은 안 보임). 책은 추가/갱신만, 수요는 표 전체 교체. 자세히는 [docs/DB구조.md](../docs/DB구조.md) 2장 · 10장
+
+**시연 (실데이터 추천)** — `.env`는 직접 고칩니다
+1. `backend/.env`에 `RECOMMENDER=ml_mock` → `docker compose up -d --force-recreate api` → `docker compose ps`가 (healthy)
+2. 화면에서 ① 문장만 ② 취향만(예: 장르 2개 + 분위기) ③ 문장 + 추가 질문 → 결과 · 상세(소장 "마포중앙도서관 (홈페이지 링크 없음)") 캡처
+3. 로그에 검색 문장이 없는지: `docker compose logs api --since 10m | Select-String "<검색 문장 일부>"` → 아무것도 안 나와야 정상 (남는 것은 `ml_mock 추천: 모델 …, 호출 N번, …권, …ms` 같은 숫자뿐)
+
+**되돌리기 → 점검**
+1. `.env`의 `RECOMMENDER` 줄을 지우거나 `mock` → `docker compose up -d --force-recreate api`
+2. `frontend`에서 `npm run ui-check` → 156개 통과. **실데이터는 DB에 남겨 둬도 됩니다** — 기본 `mock` 추천기는 [샘플] 책만 보기 때문 (결정기록 L6 ⑦). 문학 샘플을 넣었다면 그것만 `--remove`
+
 ### 표 구조가 바뀌었을 때 (예: 인덱스 추가)
 `create_all`은 이미 있는 표를 고치지 않습니다. 둘 중 하나를 실행하세요.
 ```powershell
@@ -124,7 +163,7 @@ backend/
     schemas.py     요청/응답 데이터 모양 (Pydantic)
     config.py      .env 에서 설정 읽기
     db.py          DB 연결 준비
-    models.py      DB 표 정의 (SQLAlchemy). 책·도서관 4개 + 로그인용 3개(users, sessions, bookshelf) + 구글 연결 1개 + 수요 점수 1개(demand_scores, L4)
+    models.py      DB 표 정의 (SQLAlchemy). 책·도서관 4개 + 로그인용 3개(users, sessions, bookshelf) + 구글 연결 1개 + 수요 점수 2개(demand_scores L4, genre_demand_scores L6). L6: books 에 실데이터 칸 8개 추가
     clock.py       시간 도우미 (지금 UTC 시각, DB에서 꺼낸 시각을 UTC로 맞추기)
     security.py    비밀번호 해시(Argon2id), 세션 값 만들기·해시(SHA-256)
     auth_crud.py   로그인용 DB 함수 (사용자, 세션, 실패 횟수·잠금, 내 책장)
@@ -133,17 +172,19 @@ backend/
     google_oauth.py 구글 로그인 계산 (state·PKCE·nonce, 구글 주소, 임시 쿠키, 토큰 교환, id_token 검사, 닉네임 정리)
     crud.py        DB 조회 함수 (책, 소장, 도서관)
     recommender.py 추천 모듈 (isbn13 + score 반환, 나중에 AI로 교체)
-    preferences.py 취향 항목 목록 3묶음(세부 장르 14 · 분위기 · 주제, L5) + 추가 질문 2개 정의 (서버에는 여기 한 곳만, L3)
+    preferences.py 취향 항목 목록 3묶음(세부 장르 14 · 분위기 9 · 주제 16 ID, L6 설문 v3) + 추가 질문 2개 정의 (서버에는 여기 한 곳만, L3)
     clarifier.py   추가 질문 판단 모듈 (Mock 단어 규칙, 나중에 AI로 교체, L3)
-    taste_model.py 취향 모델 약속(PM 노션 7번 이름, L5) + 요청 만들기 + 가짜 취향 모델 + 응답 검사(틀리면 전체 거절) (L4 → L5)
-    genre_fill.py  세부 장르 순위로 N권 채우기 split · sequential (L5, 아직 연결 안 함)
-    ml_mock_recommender.py 추천기 ml_mock: 취향 후보 → 검사 → 한 번 더 거르기 → 수요 합치기 → 최종 점수 · 이유 (L4)
+    taste_model.py 취향 모델 약속(PM 노션 7번 이름, L5) + 요청 만들기 + 가짜 취향 모델(L6: 단서 단어 · 장르) + 응답 검사(틀리면 전체 거절) (L4 → L6)
+    genre_fill.py  세부 장르 순위로 N권 채우기 split · sequential (L5, L6에서 ml_mock 에 연결)
+    ml_mock_recommender.py 추천기 ml_mock: 취향 후보(장르마다) → 검사 → 한 번 더 거르기 → 수요 고르기 → 최종 점수 → 장르 채우기 · 이유 (L4 → L6)
     mock_data.py   [샘플] 가짜 데이터 (seed 스크립트와 테스트만 사용)
     routers/       주소별 기능 (health, recommend, books, libraries, auth, bookshelf, google_auth, preferences)
   scripts/
     seed_sample.py [샘플] 데이터를 DB에 넣는 스크립트
-    create_tables.py 없는 표만 만드는 스크립트 (데이터는 넣지 않음)
+    create_tables.py 없는 표만 만들고, 있는 표에는 없는 칸만 붙이는 스크립트 (데이터는 넣지 않음, L6 칸 붙이기)
     load_demand_csv.py ML팀 수요 예측 CSV 검사 + demand_scores 표 전체 교체 (L4)
+    load_books_csv.py PM v3 책 CSV 검사 + books 추가/갱신(지우지 않음) + MAPO_CENTRAL 소장 (L6)
+    load_genre_demand_csv.py PM v3 장르별 수요 CSV 검사 · 책 표 대조 + genre_demand_scores 표 전체 교체 (L6)
     seed_literature_sample.py [샘플] 문학책 15권 + 가짜 수요 넣기 / --remove (시연용, 따로 실행할 때만, L4)
   tests/
     conftest.py    테스트 준비 (메모리 SQLite + 샘플 데이터)
@@ -164,7 +205,12 @@ backend/
     test_origin_cookie.py 요청 출처 검사와 COOKIE_SECURE 테스트
     test_bookshelf.py 내 책장 API 테스트
     test_clarify.py 추가 질문 판단 API 테스트 (시연 예, 최대 2번, 422 규칙, L3)
-    test_recommend_preferences.py 추천의 answers·preferences 테스트 (전과 같음, 세부 장르 1~3개 · 순서, 로그, L3 → L5)
+    test_recommend_preferences.py 추천의 answers·preferences 테스트 (전과 같음, 묶음마다 0~3개 · 순서, 로그, L3 → L6)
+    test_books_csv.py 책 로더 · books 칸 붙이기 · 빈 홈페이지 도서관 API (L6)
+    test_genre_demand_csv.py 장르별 수요 표 · 수요 로더 (L6)
+    test_survey_v3.py 설문 v3 상수 ↔ PM 원본 JSON 대조(파일 없으면 건너뜀) · 요청 규칙 · 요청 JSON 모양 (L6)
+    test_realdata_recommend.py 실데이터 추천: 수요 고르기 · 장르 채우기 · 장르마다 부르기 · HIGH 제외 (L6)
+    fixtures/      가짜 실데이터 CSV (ISBN 990…, 몇 줄). 실제 데이터 파일은 저장소에 넣지 않음
   Dockerfile          FastAPI 이미지 만드는 방법
   .dockerignore       이미지에서 뺄 파일 (.env, .venv, tests 등)
   docker-compose.yml  DB + API 함께 실행 설정

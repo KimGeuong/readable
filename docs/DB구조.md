@@ -20,7 +20,7 @@
   - **시각(UTC)**: 날짜 + 시간 + 시간대. `2026-11-24 03:00:00+00`. 로그인용 표는 모두 UTC(세계 표준시, 한국 시간 −9시간)로 저장합니다
   - **참/거짓**: `true` 또는 `false`
 
-## 표 9개 한눈에 보기 (책·도서관 4개 + 로그인 3개 + 구글 로그인 1개 + 수요 점수 1개)
+## 표 10개 한눈에 보기 (책·도서관 4개 + 로그인 3개 + 구글 로그인 1개 + 수요 점수 2개)
 
 | 표 | 무엇을 저장 | 줄 하나 = | 기본키 |
 |---|---|---|---|
@@ -32,7 +32,10 @@
 | `sessions` | 로그인 상태 (로그인 L1) | 로그인 1번 | `id` (자동 번호) |
 | `bookshelf` | 내 책장 (로그인 L1) | (회원, 책) 한 쌍 | `user_id` + `isbn13` (둘을 합쳐서) |
 | `oauth_accounts` | 구글 계정 ↔ 우리 회원 연결 (구글 로그인 L2) | 구글 계정 1개 | `id` (자동 번호) |
-| `demand_scores` | 책마다의 수요 예측 점수 (ML 규격 Mock L4) | 책 1권 | `isbn13` |
+| `demand_scores` | 책마다의 수요 예측 점수 (ML 규격 Mock L4, 지금은 [샘플] 책용) | 책 1권 | `isbn13` |
+| `genre_demand_scores` | 실데이터 책 · 장르마다의 수요 점수 (L6) | (책, 장르) 한 쌍 | `isbn13` + `genre` (둘을 합쳐서) |
+
+> **L6(11/29) 실데이터**: PM v3 책 8,731권(LOW 4,088 · HIGH 4,643)은 `books`에 `source_group`(LOW/HIGH)이 붙어 들어가고, 장르별 수요는 새 표 `genre_demand_scores`에 들어갑니다. [샘플] 책은 `source_group`이 비어(NULL) 있어서 구분됩니다. 기존 표는 칸을 **추가만** 했고 지우거나 바꾸지 않았습니다 (결정기록 L6 ②⑥).
 
 ---
 
@@ -44,6 +47,8 @@
 | `name` | 글자(200) | 아니오 | 도서관 이름 | `[샘플] 가나도서관` |
 | `address` | 글자(300) | 빈 글자 `""` 가능 | 주소 | `샘플시 가나구 1` |
 | `homepage` | 글자(300) | 빈 글자 `""` 가능 | 홈페이지 주소 (화면은 `https://`만 링크로 표시) | `https://example.com/lib1` |
+
+- L6: 책 로더가 실데이터 소장 도서관 **`MAPO_CENTRAL` / "마포중앙도서관"**(주소 · 홈페이지 `""`, **임시 코드**)을 한 줄 넣습니다(이미 있으면 그대로). 홈페이지가 빈 글자라 상세 화면에는 링크 없이 "마포중앙도서관 (홈페이지 링크 없음)"으로 보입니다. 정보나루 실제 코드가 정해지면 바꿉니다 (결정기록 L6 ④)
 
 ## 2. `books` — 책
 
@@ -60,6 +65,23 @@
   - `813.6` 같은 소수점 번호가 있습니다.
   - `004`처럼 0으로 시작하는 번호가 있는데, 숫자로 저장하면 앞의 0이 사라집니다.
 - `kdc`가 비어 있는 책은 장르를 고르면 추천에서 빠집니다. 장르를 "전체"로 하면 나옵니다.
+
+**L6에서 추가한 칸 8개** (모두 비어도 됨(NULL) → [샘플] 책 줄은 그대로. 채우는 곳: `scripts.load_books_csv`)
+
+| 칸 | 형식 | 뜻 | 실데이터 예 |
+|---|---|---|---|
+| `publication_year_raw` | 글자(20) | 출판연도 글자 그대로 (`c1989`, `2003(c1976)`, `2012-2016` 같은 값이 있어 숫자로 바꾸지 않음) | `2017` |
+| `cover_image_url` | 글자(500) | 표지 주소 원본 그대로 (http 2,380개도 바꾸지 않음, 빈 값 7개는 NULL). 지금 화면 · API에는 쓰지 않음 | `http://image.aladin.co.kr/…` |
+| `keywords_merged_json` | 긴 글 | 키워드 목록 (JSON 배열 글자) — 취향 모델이 단서 단어를 찾는 곳 | `["가족","우정",…]` |
+| `detailed_genres_json` | 긴 글 | 세부 장르 14개 중 1~2개 (JSON 배열 글자) — 장르 채우기 · 수요 고르기에 씀 | `["로맨스","SF"]` |
+| `detailed_genres_original_json` | 긴 글 | 원래 장르 이름 (보관용) | `["과학 소설"]` |
+| `source_group` | 글자(10) | `LOW`(추천 후보) / `HIGH`(인기, 추천 제외) / 비어 있음 = [샘플] 책 | `LOW` |
+| `genre_group_status` | 글자(30) | 장르 근거 구분 | `best_fit` |
+| `dataset_version` | 글자(50) | 데이터 판 이름 (수요 파일과 같아야 함) | `nlp-master-sha256-5eba60ce8f49` |
+
+- 실데이터의 `title` · `authors` · `publisher` · `description`은 CSV `bookname` · `authors` · `publisher` · `book_introduction`에서. 출판사 빈 값 17개는 `""`(기존 칸이 비울 수 없는 칸이라서, 결정기록 L6 ③). `kdc`는 실데이터에 없어서 `""`
+- JSON을 PostgreSQL JSONB가 아니라 글자(Text)로 둔 이유: 테스트 DB(SQLite)와 같게, 새 패키지 없이 (결정기록 L6 ②)
+- 이미 있는 DB에는 `scripts.create_tables`가 **없는 칸만** `ALTER TABLE … ADD COLUMN`으로 붙입니다 ("새로 붙인 칸: books.publication_year_raw, …"). ⚠️ 코드를 새로 받은 뒤 이 명령을 돌리기 전에는 서버가 책을 읽다가 오류가 납니다
 
 ## 3. `holdings` — 소장 정보 (도서관 ↔ 책 연결)
 
@@ -188,6 +210,34 @@ ML팀이 줄 **수요 예측 CSV와 같은 칸**입니다. 추천기 `ml_mock`�
 - 통과하면 **표 전체를 새 파일 내용으로 교체**합니다 (한 번에, 중간에 실패하면 예전 표 그대로)
 - 단, **쓸 줄(우리 DB에 있는 책)이 0개면 아무것도 쓰지 않고 멈춥니다** (전체 교체라서 실수로 표가 비는 것을 막음)
 
+## 10. `genre_demand_scores` — 실데이터 장르별 수요 점수 (L6)
+
+PM v3 수요 CSV(`demand_scores_LOW_by_genre_STAGING_REVIEW_ONLY.csv`)와 **같은 11칸**입니다. 한 책이 장르를 2개 가지면 장르마다 한 줄씩이라 **(책, 장르) 두 칸이 합쳐서 기본키**입니다. 추천기 `ml_mock`이 실데이터 LOW 책의 수요 점수로 씁니다 (결정기록 L6 ⑥⑨).
+
+| 칸 | 형식 | 비어도 됨? | 뜻 | 예 |
+|---|---|---|---|---|
+| `isbn13` 🔑🔗 | 글자(13) | — | 책 번호 → `books.isbn13` (책을 지우면 같이 삭제) | `9791155400968` |
+| `genre` 🔑 | 글자(20) | — | 세부 장르 (그 책의 장르 중 하나) | `SF` |
+| `demand_percentile_within_genre` | 소수 | 아니오 | 같은 장르 안 상대 수요 위치 0~1 (**확률이 아님**) | `1` |
+| `genre_candidate_count` | 정수 | 아니오 | 순위를 매긴 그 장르 책 수 | `47` |
+| `demand_model_version` · `ranking_population_id` · `normalization_version` | 글자 | 아니오 | 모델 · 모집단 · 0~1로 바꾼 방식 이름 | `all_observed__M2_prior_genre_knn` |
+| `dataset_version` | 글자(50) | 아니오 | 책 표의 판과 같아야 함 | `nlp-master-sha256-5eba60ce8f49` |
+| `as_of_date` | 날짜 | 아니오 | 모델 기준일 | `2025-12-31` |
+| `prediction_period` | 글자(30) | 아니오 | 대상 기간 | `2026-01_to_2026-10` |
+| `score_status` | 글자(40) | 아니오 | 점수 상태 (그대로 보관) | `VERIFIED_RETROSPECTIVE` |
+| `loaded_at` | 시각(UTC) | 아니오 | 불러온 시각 (서버가 넣음) | |
+
+- 기존 `demand_scores`는 [샘플] · 문학 샘플용으로 그대로 둡니다
+- **수요 점수 고르기** (추천할 때): 장르를 골랐으면 그 책이 맡는 장르(고른 장르 중 그 책이 가진 가장 높은 순위)의 점수, 그 장르 점수가 없으면 추천에서 뺌. 장르를 안 골랐으면 그 책이 가진 장르 점수들의 평균. 수요 줄이 없는 LOW 책(실데이터 233권)은 추천에서 빠지지만 `books`에서 지우지 않습니다 → 나중에 줄이 생기면 자동으로 후보
+
+### 실데이터 불러오기 (L6, 책 → 수요 순서)
+- 책: `python -m scripts.load_books_csv <파일> [--dry-run] [--expect-sha256 64글자]`
+  - 13칸 · ISBN 13자리 · 파일 안 중복 · 필수 칸 · 길이 · JSON 배열 · 세부 장르 14개 안 · LOW/HIGH · 판 하나 검사 → 한 줄이라도 오류면 아무것도 안 씀
+  - **추가/갱신만, 지우지 않음** → 내 책장이 가리키는 책 안전, 다시 돌려도 같은 결과("그대로 8731"). `MAPO_CENTRAL` 소장 연결
+- 수요: `python -m scripts.load_genre_demand_csv <파일> [--dry-run] [--expect-sha256 64글자]`
+  - 글자 검사(0~1 · (책, 장르) 중복 · 판 하나) + 책 표와 대조(없는 책 · LOW 아님 · 그 책 장르 아님 · 판 다름 → 오류) → **표 전체 교체**(한 번에), 0줄이면 멈춤
+- 둘 다 파일 SHA-256 과 판 이름을 출력합니다. 사용법 · 시연 순서는 `backend/README.md`
+
 ---
 
 ## 표끼리 연결
@@ -206,6 +256,9 @@ popularity_snapshots (인기 목록)
 demand_scores (수요 점수, L4)
   isbn13 ─────────▶ books.isbn13   (같이 삭제)
 
+genre_demand_scores (장르별 수요 점수, L6)
+  isbn13 + genre ─▶ books.isbn13   (같이 삭제)
+
 users (회원) ◀──── sessions.user_id        (로그인 상태, 같이 삭제)
      ▲ ◀──────── oauth_accounts.user_id  (구글 계정 연결, 같이 삭제)
      ▲
@@ -223,14 +276,17 @@ users (회원) ◀──── sessions.user_id        (로그인 상태, 같이
 | `oauth_accounts.user_id` → `users.id` | 외래키 (같이 삭제) | 구글 계정 1개는 회원 1명에게만 연결된다 |
 | `bookshelf.isbn13` → `books.isbn13` | 외래키 | 책 1권은 여러 회원의 책장에 있을 수 있다 |
 | `demand_scores.isbn13` → `books.isbn13` | 외래키 (같이 삭제) | 책 1권에 수요 점수는 한 줄뿐 (L4) |
+| `genre_demand_scores.isbn13` → `books.isbn13` | 외래키 (같이 삭제) | 책 1권에 장르마다 한 줄 (L6) |
 
 `holdings`가 도서관과 책을 이어주는 "다리" 역할을 합니다. 이런 관계를 다대다(N:M)라고 부릅니다.
 
 **추천할 때 표를 쓰는 순서**
 1. `holdings`에 있는 책 = 소장 중
-2. 그중 `popularity_snapshots`에 없는 책 = 숨은 책
-3. `books.kdc`로 장르 거르기
-4. `books`에서 제목을, `holdings`와 `libraries`에서 도서관 홈페이지를 붙여서 응답
+2. 그중 `popularity_snapshots`에 없고, `source_group`이 `HIGH`가 아닌 책 = 숨은 책 (L6)
+3. `books.kdc`로 장르 거르기 (옛 `genre` 칸을 보냈을 때만)
+4. (`ml_mock`) 수요 점수가 있는 책만: 실데이터 LOW 책은 `genre_demand_scores`, [샘플] 책은 `demand_scores`. 세부 장르를 골랐으면 `books.detailed_genres_json`으로 장르 채우기 (L6)
+5. `books`에서 제목을, `holdings`와 `libraries`에서 도서관 홈페이지를 붙여서 응답
+- 기본 추천기 `mock`은 [샘플] 책(`source_group` 없음)만 봅니다 → 실데이터를 넣어 둬도 시연 · 자동 점검 결과가 그대로 (L6 ⑦)
 
 ---
 

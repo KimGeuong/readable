@@ -1,5 +1,7 @@
 # AI팀 연동 가이드 — 진짜 취향 모델 · 수요 CSV 붙이기
 
+> **11/29 L6 (`realdata-v3`)**: ① 분위기 · 주제는 **ID**로 보냅니다(`warm_comforting`, `family` …) ② 사용자 문장이 없으면(설문만) **`query: ""`** — 만든 문장을 넣지 않음 ③ 세부 장르를 고르면 **장르마다 따로 부름**(최대 3번) ④ 실데이터 수요는 **(책, 장르)마다** 점수 — 백엔드가 고름 ⑤ 실데이터 책 8,731권(추천 후보는 LOW 중 수요가 있는 3,855권). 요청 · 응답 **JSON 모양은 그대로** (2-1 · 3장 · 4-4)
+>
 > **11/26 노션 초안 이름으로 변경** (L5, `genre14` 브랜치): 요청 · 응답 칸 이름을 PM 노션 "취향 기반 도서 추천 AI 개발" 7번 "API 입출력 명세(협의용 초안)"에 맞췄습니다. 옛 이름(`answers` · `preferences` · `max_candidates` / `items` · `taste_score` · `keywords` · `inference_ms`)은 이제 **거절**됩니다.
 >
 > 대상: AI팀(ML팀) 개발자, 또는 이 저장소에서 일하는 AI 코딩 도구. **이 파일 하나만 읽고** 진짜 모델을 붙일 수 있게 정리했습니다.
@@ -17,13 +19,15 @@
 화면 → POST /api/recommend → router → MlMockRecommender
                                          ├ ⓪ build_taste_request (설문 + 추가 질문 답 → 노션 6칸)
                                          ├ ① TasteModel.candidates()   ← 여기만 진짜 모델로 바꿈 (JSON 그대로 돌려줌)
+                                         │    L6: 장르를 골랐으면 장르마다 한 번씩 (genres=[그 장르]) → 같은 ISBN 은 한 번만
                                          ├ ② 응답 검사 (하나라도 틀리면 전체 거절 → 503)
-                                         ├ ③ 소장 · 인기 제외 · 장르 · 도서관 거르기
-                                         ├ ④ demand_scores 표와 합치기 (수요 없는 책 제외)
+                                         ├ ③ 소장 · 인기 제외 · HIGH 제외 · 장르 · 도서관 거르기
+                                         ├ ④ 수요 점수 합치기 (수요 없는 책 제외)
+                                         │    실데이터: genre_demand_scores (맡는 장르 점수 / 장르 0개면 평균), [샘플]: demand_scores
                                          ├ ⑤ 최종 = 0.8 × preference_score + 0.2 × 수요
-                                         └ ⑥ 상위 top_k권 + 추천 이유 (matched_keywords 가 있을 때만)
+                                         └ ⑥ 장르 골랐으면 genre_fill(5 / 3·2 / 3·1·1), 아니면 점수 순 top_k권 + 추천 이유
 ```
-(L5: 언어권 · 형식 kdc 거르기는 삭제. 세부 장르 순위로 5권 채우기 `app/genre_fill.py`는 만들어 두었지만 `books`에 장르 칸이 생기는 12월에 연결)
+(L5: 언어권 · 형식 kdc 거르기는 삭제. L6: 세부 장르 순위로 5권 채우기 `app/genre_fill.py` 연결)
 
 ---
 
@@ -68,32 +72,31 @@ if name == "azure_ml":
 > - 요청 · 응답 **JSON 모양은 그대로**입니다. 모델은 "받은 `genres` 안의 책에서 최대 50권"만 주면 됩니다.
 > - 백엔드는 받은 후보를 합칠 때 **같은 ISBN은 한 번만** 남깁니다(먼저 부른 = 더 높은 순위 장르 쪽 점수). 한 번이라도 응답이 약속과 다르면 전체를 버리고 503입니다.
 > - 이유: 실데이터에서 SF(1순위, LOW 48권) + 동화·그림책(LOW 1,023권)을 **한 번에** 보내면 후보 50권이 **전부 동화·그림책**이라 SF가 0권이 됐습니다. 장르마다 따로 부르면 장르마다 50권까지 받아서 3·2 / 3·1·1 배분이 실제로 됩니다.
-> - 그 밖의 L6 변경(분위기 · 주제는 **ID**로 보냄, 문장이 없으면 `query: ""`, 수요 규칙)은 7단계에서 이 장 전체를 새로 고칩니다. 아래 예시 · 표는 아직 L5 기준입니다.
 
+예 1) 설문만 — 장르 2개 · 분위기 1개 · 주제 1개 → **요청 2번** (장르만 다름)
 ```json
-{
-  "query": "마음이 따뜻해지는 성장 소설",
-  "genres": ["성장·가족", "일상·힐링"],
-  "moods": ["따뜻하고 잔잔한"],
-  "keywords": ["가족", "상처와 회복"],
-  "exclude_genres": [],
-  "top_k": 50
-}
+{"query": "", "genres": ["성장·가족"], "moods": ["warm_comforting"], "keywords": ["family"], "exclude_genres": [], "top_k": 50}
+{"query": "", "genres": ["일상·힐링"], "moods": ["warm_comforting"], "keywords": ["family"], "exclude_genres": [], "top_k": 50}
+```
+예 2) 문장 + 추가 질문 답 (장르 없음) → **요청 1번**
+```json
+{"query": "재미있는 책 비 오는 날", "genres": [], "moods": ["bright_humorous"], "keywords": ["family", "growth_identity"], "exclude_genres": [], "top_k": 50}
 ```
 
 | 칸 | 타입 | 범위 · 규칙 (백엔드가 이미 검사한 값, `build_taste_request`가 만듦) |
 |---|---|---|
-| `query` | 문자열 | 사용자가 쓴 **원문**(1~500자). 추가 질문에 **직접 입력**한 글이 있으면 원문 뒤에 띄어쓰기로 붙임. 설문으로 왔으면 `"취향 선택: 성장·가족, 로맨스, 따뜻하고 잔잔한"` 같은 문장 |
-| `genres` | 문자열 목록 (0~3개) | 세부 장르 **순위 순서** (0번째 = 1순위). 설문을 안 했으면 `[]`. 아래 14개 중에서만 |
-| `moods` | 문자열 목록 | 설문 분위기 + 추가 질문 mood 답(선택지), 중복 제거 · 순서 유지. 아래 8개 중에서만 |
-| `keywords` | 문자열 목록 | 설문 관심 주제 + 추가 질문 theme 답(선택지), 중복 제거 · 순서 유지. 아래 6개 중에서만 |
+| `query` | 문자열 | 사용자가 쓴 **원문**(1~500자). 추가 질문에 **직접 입력**한 글이 있으면 원문 뒤에 띄어쓰기로 붙임. **L6: 문장 없이 설문만 왔으면 빈 글자 `""`** ("취향 선택: …" 같은 만든 문장을 넣지 않음 — 모델이 사용자 말로 착각하지 않게) |
+| `genres` | 문자열 목록 | **L6: 장르를 골랐으면 늘 1개**(장르마다 따로 부름, 순위 순서로), 안 골랐으면 `[]`. 아래 14개 이름 중에서만 |
+| `moods` | 문자열 목록 (ID) | 설문 분위기 + 추가 질문 mood 답, 중복 제거 · 순서 유지. 아래 9개 **ID** 중에서만 |
+| `keywords` | 문자열 목록 (ID) | 설문 관심 주제 + 추가 질문 theme 답, 중복 제거 · 순서 유지. 아래 16개 **ID** 중에서만 |
 | `exclude_genres` | 문자열 목록 | **항상 `[]`** (이번엔 기능 없음, PM 확정). 칸은 보냄 |
-| `top_k` | 정수 | 항상 50 |
+| `top_k` | 정수 | 항상 50 (장르마다 50) |
 
 - **세부 장르 14개** (CSV `detailed_genres` 값 그대로, `·`은 가운뎃점 U+00B7, "문학 비평·작법"은 가운데 띄어쓰기 1칸): `로맨스` · `판타지·무협` · `SF` · `추리·스릴러` · `공포·호러` · `역사·전쟁` · `모험` · `성장·가족` · `일상·힐링` · `사회·심리` · `동화·그림책` · `에세이·기록` · `시·희곡` · `문학 비평·작법`
-- 분위기 8개: `따뜻하고 잔잔한` · `위로와 공감` · `몰입감 있는` · `유쾌하고 가벼운` · `생각할 거리가 있는` · `긴장감과 반전` · `성장과 도전` · `현실적인 이야기`
-- 관심 주제 6개: `관계와 사람` · `가족` · `일상과 휴식` · `상처와 회복` · `희망과 꿈` · `여운이 남는 이야기`
-- **보내지 않는 것**: 옛 `genre`(KDC) 칸 · 도서관(`lib_codes`) — 백엔드가 응답을 받은 뒤 우리 규칙으로 거릅니다 (3장)
+- **분위기 9개 ID** (PM 설문 v3): `warm_comforting` · `bright_humorous` · `calm_lyrical` · `moving` · `romantic` · `tense_immersive` · `dark_heavy` · `mysterious_imaginative` · `thought_provoking`
+- **관심 주제 16개 ID**: `love_romance` · `family` · `friendship_relationships` · `growth_identity` · `mind_emotions` · `everyday_life` · `loss_mortality` · `work_school_career` · `social_issues` · `history` · `travel_adventure` · `nature_animals` · (extra) `science_future` · `crime_mystery` · `magic_imagination` · `literature_arts`
+- 표시 글자 · 단서 단어(`cue_terms`)는 `backend/app/preferences.py`(원본: PM `survey_options_validated_or_draft.json`, SHA-256 `03dbb3ee…8650`). 분위기 · 주제로 후보를 **거르지 말고** 점수에만 반영해 주세요 (PM 규격)
+- **보내지 않는 것**: 옛 `genre`(KDC) 칸 · 도서관(`lib_codes`) · 수요 점수 — 백엔드가 응답을 받은 뒤 우리 규칙으로 거르고 합칩니다 (3장). 모델은 대출 이력 · 수요를 쓰지 않습니다
 
 ### 2-2. 응답 (모델 → 백엔드, 이 모양만 받음)
 
@@ -162,10 +165,13 @@ class AzureTasteModel:
 4. **소장 · 인기 제외 · 장르 · 도서관** (`recommender.filter_candidates`, 모델에는 보내지 않은 조건)
    - 우리 도서관이 **소장 중인 책만** (`lib_codes`가 오면 그 도서관만)
    - **인기 대출 목록(`popularity_snapshots`)에 있는 책은 제외** — "숨은 책" 추천이 서비스 목적
+   - **L6: 실데이터 `source_group = HIGH`(인기) 책은 제외** — 모델이 줘도 빠짐
    - `genre`가 오면 kdc 앞자리로
    - 우리 DB(`books`)에 없는 책도 여기서 빠짐
-5. **수요 점수가 없는 책은 제외** — `demand_scores` 표에 그 책의 줄이 없으면 추천하지 않음 (0점으로 넣지 않음)
-6. **최종 점수**로 정렬 → 상위 `top_k`권 (기본 5, 적으면 채우지 않음)
+5. **수요 점수가 없는 책은 제외** (0점으로 넣지 않음)
+   - 실데이터 LOW 책: `genre_demand_scores` — 장르를 골랐으면 **그 책이 맡는 장르**(고른 장르 중 그 책이 가진 가장 높은 순위)의 점수, 그 장르 점수가 없으면 제외. 장르를 안 골랐으면 그 책이 가진 장르 점수들의 **평균**
+   - [샘플] 책: `demand_scores` 표에 그 책의 줄이 없으면 제외 (L4 그대로)
+6. **최종 점수**로 정렬 → 상위 `top_k`권 (기본 5, 적으면 채우지 않음). L6: 같은 점수면 isbn 순
 7. **(L6 5단계부터 연결됨)** 세부 장르를 골랐으면 장르 순위로 5권 채우기 `app/genre_fill.py` — 고른 장르가 하나도 없는 책은 빼고, 모두 가진 책을 가장 먼저 뽑고, 나머지는 설정 `GENRE_FILL`(`split` 3개 3·1·1 · 2개 3·2 · 1개 5 / `sequential` 1순위부터). 다 뽑은 5권은 **최종 점수 높은 순, 같으면 isbn 순**으로 돌려줍니다 (L5 보완, PM 확정 11/26). 장르를 안 골랐으면 배분 없이 점수 순 5권. 장르마다 따로 부른 후보를 합친 뒤에 적용합니다 (2-1 상자)
 
 → **모델이 줄 후보 수 팁**: 4~7에서 꽤 빠질 수 있으니 50권을 꽉 채워 주는 것이 좋습니다. 장르를 고른 요청에서는 **받은 `genres`(한 장르)의 책만** 주세요 — 다른 장르 책은 그 장르 몫으로 쓰이지 않습니다.
@@ -234,12 +240,31 @@ docker compose exec api python -m scripts.load_demand_csv demand.csv           #
 
 통과하면: `검사 통과: N줄` · `우리 DB에 없는 책이라 건너뛴 줄: N개` · `demand_scores 표를 새 파일로 교체했어요: N줄` (`--dry-run`이면 `[dry-run] 쓸 줄 N개 — 실제로는 쓰지 않았어요.`)
 
+### 4-4. L6 실데이터: 장르별 수요 CSV (`genre_demand_scores`)
+
+위 4-1~4-3은 L4 · [샘플]용 단일 점수 파일입니다. **실데이터 수요는 PM v3 모양**(책 · 장르마다 한 줄)이고 표 · 로더가 따로 있습니다 (`docs/DB구조.md` 10장, 결정기록 L6 ⑥⑧⑫).
+
+```csv
+isbn13,genre,demand_percentile_within_genre,genre_candidate_count,demand_model_version,ranking_population_id,dataset_version,normalization_version,as_of_date,prediction_period,score_status
+9791155400968,SF,1,47,all_observed__M2_prior_genre_knn,retro-2026-01-10-other-prior0to3-c54c9f3e7444,nlp-master-sha256-5eba60ce8f49,method-A-midrank-v1,2025-12-31,2026-01_to_2026-10,VERIFIED_RETROSPECTIVE
+```
+- `demand_percentile_within_genre`: 같은 장르 안 상대 수요 위치 **0~1 (확률 아님)** — 최종 점수의 "수요"로 씀
+- 한 파일 = 한 판: 버전 칸 6개(`demand_model_version` · `ranking_population_id` · `dataset_version` · `normalization_version` · `as_of_date` · `prediction_period`)는 모든 줄이 같은 값. `dataset_version`은 책 표와 같아야 함
+- 책 표에 없는 책 · LOW가 아닌 책 · **그 책의 장르가 아닌** `genre` 는 **오류**(L4 로더처럼 건너뛰지 않음)
+- 명령 (책을 먼저 불러온 뒤):
+  ```powershell
+  cd C:\dev\readable\backend
+  .venv\Scripts\python -m scripts.load_genre_demand_csv "<파일>" --dry-run   # 검사만
+  .venv\Scripts\python -m scripts.load_genre_demand_csv "<파일>"             # 표 전체 교체
+  ```
+- 지금 파일: `demand_scores_LOW_by_genre_STAGING_REVIEW_ONLY.csv` 3,886줄 · 3,855권. **STAGING(검증 전)이라 운영 VM에는 넣지 않음** (PM)
+
 ---
 
 ## 5. 최종 점수 · 설정 · 시간 제한
 
-- **최종 점수** = `TASTE_WEIGHT × preference_score + DEMAND_WEIGHT × demand_score` (소수 둘째 자리). 정렬은 (최종 ↓, 취향 ↓, isbn ↑)
-- 응답의 `score` 칸에 최종 점수 (L5 보완 11/27: **화면에는 점수 숫자를 보이지 않음**. 칸은 그대로 남아 있고 순서 · 검증용), `reason` 칸에 `[샘플] 취향 키워드 'A · B · C'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)` (`matched_keywords`가 없으면 기본 문장). 진짜 모델이 붙으면 `[샘플]` 문구는 회의에서 다시 정합니다
+- **최종 점수** = `TASTE_WEIGHT × preference_score + DEMAND_WEIGHT × 수요` (소수 둘째 자리). 정렬은 (최종 ↓, isbn ↑) — L6에서 "취향 ↓" 단계를 뺌 (genre_fill 과 같은 규칙, 결정기록 L6 ⑨)
+- 응답의 `score` 칸에 최종 점수 (L5 보완 11/27: **화면에는 점수 숫자를 보이지 않음**. 칸은 그대로 남아 있고 순서 · 검증용), `reason` 칸에 `[샘플] 취향 키워드 'A · B · C'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)` (`matched_keywords`가 없으면 기본 문장). L6: 실데이터 책은 앞머리가 `[샘플]` 대신 **`[시험용]`** (결정기록 L6 ㉑). 진짜 모델이 붙으면 이 문구는 회의에서 다시 정합니다
 - 설정 (`backend/.env`, 바꾸면 `docker compose up -d --force-recreate api`)
 
 | 이름 | 기본 | 규칙 (어기면 서버가 켜지지 않음) |
@@ -247,9 +272,9 @@ docker compose exec api python -m scripts.load_demand_csv demand.csv           #
 | `RECOMMENDER` | `mock` | `mock` · `ml_mock` (+ 새로 추가할 이름) |
 | `TASTE_WEIGHT` | `0.8` | 0~1 숫자 |
 | `DEMAND_WEIGHT` | `0.2` | 0~1 숫자, 두 값의 합 = 1 (±0.001) |
-| `GENRE_FILL` | `split` | `split` · `sequential` (L5, 기본 `split`은 PM 확정 11/26. 지금은 검사만 하고 추천에는 아직 안 씀) |
+| `GENRE_FILL` | `split` | `split` · `sequential` (L5, 기본 `split`은 PM 확정 11/26. L6부터 `ml_mock` 추천에 씀) |
 
-- **시간 제한**: 화면이 **10초**를 기다립니다 (넘으면 "시간이 너무 오래 걸렸어요"). 목표는 **P95 5초**. 모델 호출 제한은 10초보다 짧게(예: 8초) 잡으세요
+- **시간 제한**: 화면이 **10초**를 기다립니다 (넘으면 "시간이 너무 오래 걸렸어요"). 목표는 **P95 5초**. L6: 장르를 고르면 모델을 **최대 3번** 부르므로, 세 번을 합친 시간이 이 안에 들어와야 합니다 (한 번에 3초 안쪽을 목표로)
 - Azure ML Online Endpoint는 켜져 있는 동안 비용이 나가므로 시연 기간만 켭니다
 
 ---
@@ -283,7 +308,8 @@ docker compose exec api python -m scripts.load_demand_csv demand.csv           #
 **실제로**
 - [ ] 수요 CSV `--dry-run` → 오류 0 → 불러오기
 - [ ] `backend/.env`에 `RECOMMENDER=<새 이름>` → `docker compose up -d --force-recreate api` → `docker compose ps`가 (healthy)
-- [ ] 화면에서 문장 검색 · 추가 질문 · 취향 설문(세부 장르 1~3개 + 분위기) → 결과 · 이유
+- [ ] 화면에서 문장 검색 · 추가 질문 · 취향 설문(장르 0~3개 + 분위기 · 주제, 설문만 / 문장만 / 둘 다) → 결과 · 이유
+- [ ] 장르 2개 · 3개를 골랐을 때 결과가 3·2 · 3·1·1로 나오는지 (두 장르를 모두 가진 책이 있으면 4·1처럼 1순위가 더 많을 수 있음, L5 보완 규칙)
 - [ ] 응답 시간 측정 (P95 5초, 최대 10초 안)
 - [ ] `docker compose logs api`에 검색 문장 · 답 · 설문 · 키가 없음
 - [ ] 되돌리기: `RECOMMENDER` 줄을 지우거나 `mock` → 다시 켜기 → 예전 결과
@@ -291,12 +317,14 @@ docker compose exec api python -m scripts.load_demand_csv demand.csv           #
 **테스트 명령**
 ```powershell
 cd C:\dev\readable\backend
-.venv\Scripts\python -m pytest -q                                   # 전체 (지금 843개). 메모리 DB, Docker 꺼져 있어도 됨
+.venv\Scripts\python -m pytest -q                                   # 전체 (L6 기준 1118개). 메모리 DB, Docker 꺼져 있어도 됨
 .venv\Scripts\python -m pytest -q tests/test_taste_model.py         # 약속 · 요청 만들기 · 응답 검사
 .venv\Scripts\python -m pytest -q tests/test_ml_mock_recommender.py # 합치기 · 점수 · 설정
-.venv\Scripts\python -m pytest -q tests/test_demand_csv.py          # 수요 CSV
+.venv\Scripts\python -m pytest -q tests/test_realdata_recommend.py  # L6: 실데이터 수요 고르기 · 장르 채우기 · 장르마다 부르기
+.venv\Scripts\python -m pytest -q tests/test_survey_v3.py           # L6: 설문 v3 ID · 요청 규칙 · 요청 JSON 모양
+.venv\Scripts\python -m pytest -q tests/test_demand_csv.py tests/test_genre_demand_csv.py  # 수요 CSV (L4 · L6)
 cd ..\frontend
-npm run ui-check   # 화면 자동 점검. RECOMMENDER=mock + 문학 샘플 없음 기준 146개(구글 설정 있음) / 149개(없음)
+npm run ui-check   # 화면 자동 점검. RECOMMENDER=mock 기준 156개(구글 설정 있음, L6). 실데이터를 넣어 둬도 같음
 ```
 
 ---
@@ -306,4 +334,5 @@ npm run ui-check   # 화면 자동 점검. RECOMMENDER=mock + 문학 샘플 없�
 - `docker compose exec api python -m scripts.seed_literature_sample` — 문학책 15권(9790000000201~215) + 가짜 수요(`sample-fake-0.1`, 기존 샘플 5권 포함 20줄)
 - `... --remove` — 넣은 것만 지움 (내 책장에 담긴 책은 남기고 소장만 지움)
 - ⚠️ 넣으면 기본 추천기(`mock`) 결과도 바뀌므로 **ui-check 전에는 `--remove`**
-- 가짜 취향 모델(`MockTasteModel`)의 규칙: 키워드 사전 25개, 원문 해시 0.30~0.70 + 키워드당 0.15 (`docs/AI연동규약.md` 10-2)
+- 가짜 취향 모델(`MockTasteModel`)의 규칙: 키워드 사전 25개 + **L6: 고른 분위기 · 주제의 단서 단어(cue_terms)**, 책 제목 · 소개 · **키워드**에서 찾음, 원문 해시 0.30~0.70 + 단어당 0.15(최대 5개). 장르를 받으면 그 장르 책만 (`docs/AI연동규약.md` 10-2)
+- L6 실데이터로 장르 조합 10개를 돌린 결과(장르마다 받은 후보 권수 · 결과 권수)는 `docs/작업일지.md` L6 7단계 표
