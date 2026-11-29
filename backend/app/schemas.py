@@ -389,3 +389,14 @@ class PasswordChangeRequest(BaseModel):
     new_password: str = Field(
         ..., min_length=PASSWORD_MIN, max_length=PASSWORD_MAX, description="새 비밀번호 8~64자"
     )
+
+
+class WithdrawRequest(BaseModel):
+    """POST /api/auth/withdraw 요청 본문 (L7 3단계, 결정기록 L7 ③)
+
+    두 칸 모두 선택이고, 어느 칸을 검사할지는 서버가 회원 종류를 보고 정한다 (화면 말을 믿지 않음).
+    - 아이디 회원: password = 지금 비밀번호 (없거나 틀리면 400, 로그인 잠금 횟수에 포함)
+    - 구글 회원: confirm_text = "탈퇴" (비밀번호가 없어서 확인 글자로)
+    """
+    password: str | None = Field(None, description="아이디 회원: 지금 비밀번호")
+    confirm_text: str | None = Field(None, description='구글 회원: "탈퇴" 두 글자')

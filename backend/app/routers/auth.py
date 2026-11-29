@@ -23,6 +23,7 @@ from app.schemas import (
     PasswordChangeRequest,
     SignupRequest,
     UserOut,
+    WithdrawRequest,
 )
 from app.security import hash_password
 
@@ -322,4 +323,50 @@ def change_password(
 
     response = Response(status_code=204)
     set_session_cookie(response, token, remember=remember)
+    return response
+
+
+# ---------- 회원 탈퇴 (L7 3단계) ----------
+
+WITHDRAW_CONFIRM_TEXT = "탈퇴"
+WRONG_CONFIRM_TEXT_DETAIL = "'탈퇴'를 정확히 입력해 주세요"
+
+
+@router.post(
+    "/withdraw",
+    status_code=204,
+    responses={
+        400: _error_doc("아이디 회원: 비밀번호가 없거나 틀림 / 구글 회원: 확인 글자가 '탈퇴'가 아님", WRONG_CURRENT_PASSWORD_DETAIL),
+        401: _LOGIN_REQUIRED_DOC,
+        422: _INVALID_INPUT_RESPONSE,
+        429: _error_doc("아이디 회원이 비밀번호를 연속 5번 틀려서 10분 잠김", PASSWORD_LOCKED_DETAIL),
+    },
+)
+def withdraw(
+    req: WithdrawRequest,
+    session: UserSession = Depends(require_session),
+    db: Session = Depends(get_db),
+):
+    """회원 탈퇴 (아이디 회원 · 구글 회원 모두). 되돌릴 수 없다
+
+    한 번 더 확인 (결정기록 L7 ③)
+      - 아이디 회원: 지금 비밀번호 (세션을 훔친 사람은 모름, 틀리면 잠금 횟수에 포함)
+      - 구글 회원: "탈퇴" 두 글자 (앞뒤 공백은 지움). ⚠️ 훔친 세션으로도 입력할 수 있음 → 결정기록 L7 남은 한계
+    성공하면 회원 줄을 지우고(세션 · 책장 · 구글 연결은 CASCADE로 함께) 쿠키도 지운다.
+    """
+    user = db.get(User, session.user_id)
+
+    if user.password_hash is None:
+        # 구글 회원: 비밀번호가 없으므로 확인 글자
+        if (req.confirm_text or "").strip() != WITHDRAW_CONFIRM_TEXT:
+            raise HTTPException(status_code=400, detail=WRONG_CONFIRM_TEXT_DETAIL)
+    else:
+        # 아이디 회원: 비밀번호 칸이 없으면 빈 글자 = 틀림 ("탈퇴" 글자만으로는 탈퇴할 수 없음)
+        check_current_password(db, user, req.password or "")
+
+    auth_crud.delete_user(db, user.id)
+    db.commit()
+
+    response = Response(status_code=204)
+    clear_session_cookie(response)
     return response

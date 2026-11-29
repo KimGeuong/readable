@@ -100,6 +100,15 @@ def delete_user_sessions(db: Session, user_id: int) -> None:
     db.execute(delete(UserSession).where(UserSession.user_id == user_id))
 
 
+def delete_user(db: Session, user_id: int) -> None:
+    """(L7 3단계 추가) 회원 탈퇴: users 줄 하나를 지운다 (확정은 부른 쪽에서)
+
+    sessions · bookshelf · oauth_accounts 는 user_id 에 ON DELETE CASCADE 가 걸려 있어서
+    DB 가 같이 지운다 (models.py). 책(books) · 다른 회원의 줄은 건드리지 않는다.
+    """
+    db.execute(delete(User).where(User.id == user_id))
+
+
 def delete_expired_sessions(db: Session) -> None:
     """만료 시각이 지난 세션 줄을 모두 지운다 (로그인할 때 정리)"""
     db.execute(delete(UserSession).where(UserSession.expires_at <= clock.utc_now()))
