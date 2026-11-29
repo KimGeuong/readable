@@ -1,0 +1,5 @@
+isbn13,genre,demand_percentile_within_genre,genre_candidate_count,demand_model_version,ranking_population_id,dataset_version,normalization_version,as_of_date,prediction_period,score_status
+9900000000011,SF,0.9,47,fake_demand_model,fake-population-001,fake-v3-test,method-A-midrank-v1,2025-12-31,2026-01_to_2026-10,VERIFIED_RETROSPECTIVE
+9900000000028,로맨스,0.4,90,fake_demand_model,fake-population-001,fake-v3-test,method-A-midrank-v1,2025-12-31,2026-01_to_2026-10,VERIFIED_RETROSPECTIVE
+9900000000028,SF,0.75,47,fake_demand_model,fake-population-001,fake-v3-test,method-A-midrank-v1,2025-12-31,2026-01_to_2026-10,VERIFIED_RETROSPECTIVE
+9900000000035,일상·힐링,0,108,fake_demand_model,fake-population-001,fake-v3-test,method-A-midrank-v1,2025-12-31,2026-01_to_2026-10,REVIEW_PENDING

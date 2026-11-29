@@ -164,3 +164,33 @@ class DemandScore(Base):
     prediction_start: Mapped[date]  # 예측 기간 시작일
     prediction_end: Mapped[date]  # 예측 기간 끝일 (start ≤ end)
     loaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 불러온 시각 (서버가 넣음)
+
+
+# ---------------------------------------------------------------------------
+# 실데이터 장르별 수요 표 1개 (L6 3단계에서 새로 추가. 위의 표 9개는 바꾸지 않는다, 결정기록 L6 ⑥)
+# ---------------------------------------------------------------------------
+
+
+class GenreDemandScore(Base):
+    """책 · 장르마다의 수요 점수 (PM v3 수요 CSV와 같은 11칸, (책, 장르) 1쌍 = 1줄)
+
+    - 한 책이 장르를 여러 개 가지면 장르마다 점수가 따로 있다 (예: SF 0.9 · 로맨스 0.4)
+    - demand_percentile_within_genre = 같은 장르 안에서의 상대 위치 0~1 (확률이 아님)
+    채우는 곳: scripts/load_genre_demand_csv.py (CSV 전체 교체)
+    쓰는 곳: 5단계 추천 연결 (실데이터 LOW 책의 수요 점수)
+    """
+    __tablename__ = "genre_demand_scores"
+
+    # (책, 장르) 쌍이 한 줄을 구분하는 기준 = 복합 기본키. 책이 지워지면 이 줄도 같이 지운다 (demand_scores 와 같은 규칙)
+    isbn13: Mapped[str] = mapped_column(ForeignKey("books.isbn13", ondelete="CASCADE"), primary_key=True)
+    genre: Mapped[str] = mapped_column(String(20), primary_key=True)  # 세부 장르 14개 중 하나 (그 책의 장르)
+    demand_percentile_within_genre: Mapped[float]  # 장르 안 상대 수요 위치 0~1
+    genre_candidate_count: Mapped[int]  # 순위를 매긴 그 장르의 책 수 (분모)
+    demand_model_version: Mapped[str] = mapped_column(String(60))  # 수요 모델 이름
+    ranking_population_id: Mapped[str] = mapped_column(String(80))  # 순위를 매긴 모집단 이름
+    dataset_version: Mapped[str] = mapped_column(String(50))  # 책 표의 dataset_version 과 같아야 함
+    normalization_version: Mapped[str] = mapped_column(String(40))  # 0~1 로 바꾼 방식 이름
+    as_of_date: Mapped[date]  # 모델 기준일
+    prediction_period: Mapped[str] = mapped_column(String(30))  # 대상 기간 글자 (예: 2026-01_to_2026-10)
+    score_status: Mapped[str] = mapped_column(String(40))  # 점수 상태 (예: VERIFIED_RETROSPECTIVE)
+    loaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 불러온 시각 (서버가 넣음)
