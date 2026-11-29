@@ -77,14 +77,14 @@ def test_건너뛴_답만_있으면_전과_같음(client):
 
 def test_답이_있으면_점수가_바뀌고_이유는_원문(client):
     before = _rec(client, query="모험").json()["books"]
-    after = _rec(client, query="모험", answers=[_answer("mood", ["유쾌하고 가벼운"])]).json()["books"]
+    after = _rec(client, query="모험", answers=[_answer("mood", ["bright_humorous"])]).json()["books"]
     assert [b["score"] for b in after] != [b["score"] for b in before]
     assert all("'모험' 요청에 대한" in b["reason"] for b in after)  # 합친 문장이 아니라 원문
     assert all("분위기" not in b["reason"] for b in after)
 
 
 def test_답이_있어도_응답_모양은_그대로(client):
-    r = _rec(client, query="모험", answers=[_answer("theme", ["가족"], text="고양이")])
+    r = _rec(client, query="모험", answers=[_answer("theme", ["family"], text="고양이")])
     assert r.status_code == 200
     assert set(r.json()) == {"books"}
     assert set(r.json()["books"][0]) == {"isbn13", "title", "score", "reason", "holdings"}
@@ -102,12 +102,13 @@ def test_합친_문장_없음():
 
 
 def test_합친_문장_선택과_직접_입력():
+    # L6: 답은 ID 로 받고, 추천기 안에서만 쓰는 합친 문장에는 화면 글자로 넣는다
     answers = [
-        _a(choices=["유쾌하고 가벼운", "몰입감 있는"]),
-        ClarifyAnswer(question_id="theme", choices=["가족"], text="고양이 이야기"),
+        _a(choices=["bright_humorous", "tense_immersive"]),
+        ClarifyAnswer(question_id="theme", choices=["family"], text="고양이 이야기"),
     ]
     assert build_recommender_query("재미있는 책", answers) == (
-        "재미있는 책 / 분위기: 유쾌하고 가벼운, 몰입감 있는 / 이야기: 가족, 고양이 이야기"
+        "재미있는 책 / 분위기: 밝고 유쾌한, 긴장감 있고 몰입되는 / 이야기: 가족과 부모·자녀, 고양이 이야기"
     )
 
 
@@ -116,8 +117,8 @@ def test_합친_문장_직접_입력만():
 
 
 def test_합친_문장_건너뛴_답은_빠짐():
-    answers = [_a(skipped=True), ClarifyAnswer(question_id="theme", choices=["가족"])]
-    assert build_recommender_query("책", answers) == "책 / 이야기: 가족"
+    answers = [_a(skipped=True), ClarifyAnswer(question_id="theme", choices=["family"])]
+    assert build_recommender_query("책", answers) == "책 / 이야기: 가족과 부모·자녀"
 
 
 def test_합친_문장은_원문을_자르지_않음():
@@ -135,7 +136,7 @@ def test_500자_문장_더하기_답도_요청은_성공(client):
 # ---------- 설문 (L5: 세부 장르 · 분위기 · 주제, 거르지 않음) ----------
 
 KOREAN_NOVEL_SAMPLE = "9790000000001"  # mock_data: kdc 813
-PREFS = {"genres": ["성장·가족", "일상·힐링"], "moods": ["위로와 공감"], "topics": ["가족"]}
+PREFS = {"genres": ["성장·가족", "일상·힐링"], "moods": ["warm_comforting"], "topics": ["family"]}  # L6: ID
 
 
 def test_설문을_보내도_mock_결과는_그대로(literature_client):
@@ -160,14 +161,15 @@ def test_답과_설문을_같이_보내면_답은_점수에_반영(literature_cl
     """합친 문장(점수)은 답으로 바뀌고, 설문은 거르지 않으니 책 묶음은 그대로"""
     only_prefs = _rec(literature_client, query="책", top_k=50, preferences=PREFS).json()["books"]
     both = _rec(literature_client, query="책", top_k=50, preferences=PREFS,
-                answers=[_answer("mood", ["위로와 공감"])]).json()["books"]
+                answers=[_answer("mood", ["warm_comforting"])]).json()["books"]
     assert {b["isbn13"] for b in both} == {b["isbn13"] for b in only_prefs}
     assert [b["score"] for b in both] != [b["score"] for b in only_prefs]
 
 
 def test_설문_문장이_query에_들어가도_검사는_그대로(client):
-    q = "취향 선택: 성장·가족, 따뜻하고 잔잔한"
-    r = _rec(client, query=q, preferences=_prefs(genres=["성장·가족"], moods=["따뜻하고 잔잔한"], topics=[]))
+    # L6: 화면은 더 이상 이런 문장을 만들지 않지만(6단계), 다른 프로그램이 보내도 보통 문장으로 받는다
+    q = "취향 선택: 성장·가족, 따뜻하고 위로되는"
+    r = _rec(client, query=q, preferences=_prefs(genres=["성장·가족"], moods=["warm_comforting"], topics=[]))
     assert r.status_code == 200
     assert r.json()["books"]
     assert all(f"'{q}' 요청에 대한" in b["reason"] for b in r.json()["books"])
@@ -204,10 +206,8 @@ def test_장르_순서가_순위_그대로_추천기에_감(client, genres):
 @pytest.mark.parametrize(
     "preferences",
     [
-        {},  # 아무것도 안 고름
-        {"genres": [], "moods": [], "topics": []},  # 전부 빈 목록
-        {"genres": [], "moods": ["위로와 공감"], "topics": ["가족"]},  # 장르 없이 분위기 · 주제만
-        {"moods": ["위로와 공감"]},  # 장르 칸 생략
+        # L6 허락분: 장르 0개는 이제 통과 → 아래 test_L6_장르_없이도_통과 로 옮김
+        #   ({} · 전부 빈 목록 · 장르 없이 분위기 · 주제만 · 장르 칸 생략)
         {"genres": ["로맨스", "SF", "모험", "공포·호러"]},  # 장르 4개
         {"genres": list(GENRES)},  # 장르 14개 전부
         {"genres": ["로맨스", "로맨스"]},  # 장르 중복
@@ -220,8 +220,16 @@ def test_장르_순서가_순위_그대로_추천기에_감(client, genres):
         {"genres": ["로맨스"], "forms": ["소설"]},  # 삭제한 묶음 (형식)
         {"genres": ["로맨스"], "story_types": ["성장"]},  # 옛 이름
         {"genres": ["로맨스"], "length": ["짧은"]},  # 모르는 묶음이 섞임
-        {"genres": ["로맨스"], "moods": ["가족"]},  # 다른 묶음의 값
-        {"genres": ["로맨스"], "moods": ["위로와 공감", "위로와 공감"]},  # 분위기 중복
+        {"genres": ["로맨스"], "moods": ["family"]},  # 다른 묶음의 값 (주제 ID 를 분위기에)
+        {"genres": ["로맨스"], "topics": ["warm_comforting"]},  # 다른 묶음의 값 (분위기 ID 를 주제에)
+        {"genres": ["로맨스"], "moods": ["warm_comforting", "warm_comforting"]},  # 분위기 중복
+        {"topics": ["family", "family"]},  # 주제 중복
+        {"moods": ["따뜻하고 위로되는"]},  # L6: ID 가 아니라 화면 글자
+        {"moods": ["따뜻하고 잔잔한"]},  # L6: 옛(L3~L5) 분위기 글자
+        {"topics": ["가족"]},  # L6: 옛 주제 글자
+        {"moods": ["Warm_Comforting"]},  # L6: 대소문자가 다름
+        {"moods": ["warm_comforting", "moving", "romantic", "dark_heavy"]},  # L6: 분위기 4개
+        {"topics": ["family", "history", "love_romance", "science_future"]},  # L6: 주제 4개
         {"genres": "로맨스"},  # 목록이 아님
         {"genres": [1]},
         "로맨스",
@@ -231,8 +239,23 @@ def test_preferences_규칙_위반_422(client, preferences):
     assert _rec(client, query="책", preferences=preferences).status_code == 422
 
 
-@pytest.mark.parametrize("count", [1, 2, 3])
-def test_장르_1개에서_3개는_통과(client, count):
+@pytest.mark.parametrize(
+    "preferences",
+    [
+        {},  # 아무것도 안 고름 (문장이 있으니 통과)
+        {"genres": [], "moods": [], "topics": []},  # 전부 빈 목록
+        {"genres": [], "moods": ["warm_comforting"], "topics": ["family"]},  # 장르 없이 분위기 · 주제만
+        {"moods": ["warm_comforting"]},  # 장르 칸 생략
+    ],
+)
+def test_L6_장르_없이도_통과(client, preferences):
+    """L6 허락분(작업지시서 2장): 장르 0~3개. 예전에는 422 였던 값 (test_preferences_규칙_위반_422 에서 옮김)"""
+    assert _rec(client, query="책", preferences=preferences).status_code == 200
+
+
+@pytest.mark.parametrize("count", [0, 1, 2, 3])
+def test_장르_0개에서_3개는_통과(client, count):
+    """L6 허락분: 예전 이름 test_장르_1개에서_3개는_통과 (0개 추가)"""
     assert _rec(client, query="책", preferences={"genres": list(GENRES[:count])}).status_code == 200
 
 
@@ -250,21 +273,32 @@ def test_묶음_칸을_생략하면_빈_목록(client):
 
 
 def test_모든_선택지를_다_골라도_통과(client):
-    """장르는 최대 3개, 분위기 · 주제는 전부"""
-    everything = {key: list(group.options) for key, group in PREFERENCE_GROUPS.items()}
-    everything["genres"] = everything["genres"][:3]
-    assert _rec(client, query="책", preferences=everything).status_code == 200
+    """L6 허락분: 묶음마다 최대 3개 → 모든 선택지를 3개씩 나눠 보내 하나도 빠짐없이 통과하는지 (예전: 분위기 · 주제 전부 한 번에)"""
+    for key, group in PREFERENCE_GROUPS.items():
+        options = list(group.options)
+        for start in range(0, len(options), 3):
+            chunk = options[start:start + 3]
+            assert _rec(client, query="책", preferences={key: chunk}).status_code == 200, chunk
+    three_each = {key: list(group.options[:3]) for key, group in PREFERENCE_GROUPS.items()}
+    assert _rec(client, query="책", preferences=three_each).status_code == 200  # 셋 다 3개씩 (합 9개)
 
 
 def test_장르_오류_메시지에_보낸_값이_없음(client):
-    """422 메시지에 사용자가 보낸 값을 넣지 않는다 (pydantic 의 input 칸은 FastAPI 기본 동작이라 msg 만 확인)"""
-    for prefs, expected in (({"genres": []}, "장르를 하나 이상 골라 주세요"),
-                            ({"genres": ["로맨스", "SF", "모험", "공포·호러"]}, "장르는 3개까지")):
+    """422 메시지에 사용자가 보낸 값을 넣지 않는다 (pydantic 의 input 칸은 FastAPI 기본 동작이라 msg 만 확인)
+    L6 허락분: 장르 0개는 이제 오류가 아니라서 그 줄을 "분위기 4개"로 바꿈
+    """
+    for prefs, expected, sent in (
+        ({"genres": ["로맨스", "SF", "모험", "공포·호러"]}, "세부 장르는 3개까지", ["공포·호러", "로맨스"]),
+        ({"moods": ["warm_comforting", "moving", "romantic", "dark_heavy"]}, "글의 분위기는 3개까지",
+         ["warm_comforting", "dark_heavy"]),
+        ({"topics": ["family", "history", "love_romance", "nature_animals"]}, "관심 주제는 3개까지",
+         ["family", "nature_animals"]),
+    ):
         r = _rec(client, query="책", preferences=prefs)
         assert r.status_code == 422
         msg = r.json()["detail"][0]["msg"]
         assert expected in msg
-        assert "공포·호러" not in msg and "로맨스" not in msg
+        assert not any(value in msg for value in sent)
 
 
 # ---------- 422: answers (clarify 와 같은 규칙) ----------
@@ -274,13 +308,14 @@ def test_장르_오류_메시지에_보낸_값이_없음(client):
     "answers",
     [
         [_answer("mood", skipped=True)] * 3,
-        [_answer("mood", ["위로와 공감"]), _answer("mood", skipped=True)],
+        [_answer("mood", ["warm_comforting"]), _answer("mood", skipped=True)],
         [_answer("genre", skipped=True)],
-        [_answer("mood", ["가족"])],
+        [_answer("mood", ["family"])],
+        [_answer("mood", ["위로와 공감"])],  # L6: 옛 선택지 글자
         [_answer("mood", text="가" * 101)],
         [_answer("mood", text="줄" + NEWLINE + "바꿈")],
         [_answer("mood")],
-        [_answer("mood", ["위로와 공감"], skipped=True)],
+        [_answer("mood", ["warm_comforting"], skipped=True)],
     ],
 )
 def test_answers_규칙_위반_422(client, answers):
@@ -301,9 +336,11 @@ def test_로그에_문장_답_설문이_없음(client, caplog):
     secret_text = "로그확인용직접입력abc"
     with caplog.at_level(logging.DEBUG):
         client.post("/api/preferences/clarify", json={"query": secret_query, "answers": [_answer("mood", text=secret_text)]})
-        _rec(client, query=secret_query, answers=[_answer("mood", ["위로와 공감"], text=secret_text)],
-             preferences=_prefs(genres=["사회·심리"], moods=["몰입감 있는"]))
+        ok = _rec(client, query=secret_query, answers=[_answer("mood", ["warm_comforting"], text=secret_text)],
+                  preferences=_prefs(genres=["사회·심리"], moods=["tense_immersive"]))
+        assert ok.status_code == 200  # L6: 값이 옛 글자라 422 로 끝나는 일이 없게 (끝까지 처리된 요청의 로그를 봄)
         # 422 가 나는 요청도 로그에 값을 남기지 않음
         _rec(client, query=secret_query, preferences={"genres": ["로그확인용틀린값"]})
-    for value in (secret_query, secret_text, "위로와 공감", "몰입감 있는", "사회·심리", "로그확인용틀린값"):
+    for value in (secret_query, secret_text, "warm_comforting", "따뜻하고 위로되는", "tense_immersive",
+                  "긴장감 있고 몰입되는", "사회·심리", "로그확인용틀린값"):
         assert value not in caplog.text

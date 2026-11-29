@@ -27,6 +27,7 @@ from typing import Any, Protocol
 from sqlalchemy.orm import Session
 
 from app import crud
+from app.preferences import label_of
 from app.recommender import filter_candidates
 
 MAX_CANDIDATES = 50  # 후보는 최대 50권 (AI 규격 top_k)
@@ -44,10 +45,10 @@ STATUS_SUCCESS = "success"
 @dataclass
 class TasteRequest:
     """취향 모델에 보내는 것 (노션 7번 요청 그대로, to_json() 이 보내는 JSON)"""
-    query: str  # 사용자가 쓴 원문 + 추가 질문의 직접 입력 글
-    genres: list[str] = field(default_factory=list)  # 세부 장르, 순서 = 순위
-    moods: list[str] = field(default_factory=list)  # 설문 분위기 + 추가 질문 mood 답
-    keywords: list[str] = field(default_factory=list)  # 설문 주제 + 추가 질문 theme 답
+    query: str  # 사용자가 쓴 원문 + 추가 질문의 직접 입력 글 (문장이 없으면 빈 글자 "", L6)
+    genres: list[str] = field(default_factory=list)  # 세부 장르 이름, 순서 = 순위
+    moods: list[str] = field(default_factory=list)  # 설문 분위기 ID + 추가 질문 mood 답 ID (L6)
+    keywords: list[str] = field(default_factory=list)  # 설문 주제 ID + 추가 질문 theme 답 ID (L6)
     exclude_genres: list[str] = field(default_factory=list)  # 이번엔 기능 없음 → 항상 [] (칸은 보냄)
     top_k: int = MAX_CANDIDATES
 
@@ -85,13 +86,16 @@ def _unique(values) -> list[str]:
     return list(dict.fromkeys(values))
 
 
-def build_taste_request(query: str, answers: list[dict] | None = None, preferences: dict | None = None) -> TasteRequest:
-    """설문 + 추가 질문 답 → 취향 모델 요청 (작업지시서 1-3)
+def build_taste_request(
+    query: str | None, answers: list[dict] | None = None, preferences: dict | None = None
+) -> TasteRequest:
+    """설문 + 추가 질문 답 → 취향 모델 요청 (작업지시서 1-3 → L6 작업지시서 0-2)
 
-    - query: 원문 뒤에 건너뛰지 않은 답의 직접 입력 글을 띄어쓰기로 붙임
-    - genres: 설문 순위 그대로
-    - moods: 설문 moods + 추가 질문 mood 답(선택지), 중복 제거 · 순서 유지
-    - keywords: 설문 topics + 추가 질문 theme 답(선택지), 중복 제거 · 순서 유지
+    - query: 원문 뒤에 건너뛰지 않은 답의 직접 입력 글을 띄어쓰기로 붙임.
+             문장이 없으면 빈 글자 "" (L6: "취향 선택: …" 같은 만든 문장을 넣지 않는다)
+    - genres: 설문 장르 이름, 순위 그대로
+    - moods: 설문 moods ID + 추가 질문 mood 답(선택지 ID), 중복 제거 · 순서 유지
+    - keywords: 설문 topics ID + 추가 질문 theme 답(선택지 ID), 중복 제거 · 순서 유지
     - exclude_genres: 항상 [] / top_k: 50
     """
     prefs = preferences or {}
@@ -109,7 +113,7 @@ def build_taste_request(query: str, answers: list[dict] | None = None, preferenc
         if answer.get("text"):
             texts.append(answer["text"])
     return TasteRequest(
-        query=" ".join([query, *texts]),
+        query=" ".join(part for part in [query or "", *texts] if part),  # 빈 부분은 빼고 이음 (앞 공백 없음)
         genres=list(prefs.get("genres") or []),
         moods=_unique([*(prefs.get("moods") or []), *mood_answers]),
         keywords=_unique([*(prefs.get("topics") or []), *theme_answers]),
@@ -236,9 +240,11 @@ KEYWORD_BONUS = 0.15  # 키워드 하나당 더하는 점수
 def asked_words(request: TasteRequest) -> list[str]:
     """물어본 단어: query(원문 + 직접 입력) · genres · moods · keywords 에 들어 있는 사전 단어
 
-    부분 글자로 찾는다 ("따뜻" ⊂ "따뜻하고 잔잔한", "성장" ⊂ "성장·가족")
+    부분 글자로 찾는다 ("따뜻" ⊂ "따뜻하고 위로되는", "성장" ⊂ "성장·가족")
+    L6 4단계: moods · keywords 는 ID 라서 화면 글자(label)로 바꿔서 찾는다 (cue_terms 사용은 5단계)
     """
-    text = " ".join([request.query, *request.genres, *request.moods, *request.keywords])
+    labels = [label_of(v) for v in [*request.moods, *request.keywords]]
+    text = " ".join([request.query, *request.genres, *labels])
     return [k for k in MOCK_KEYWORDS if k in text]
 
 

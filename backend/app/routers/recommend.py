@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app import crud
 from app.db import get_db
 from app.models import Book
-from app.preferences import CLARIFY_QUESTIONS_BY_ID
+from app.preferences import CLARIFY_QUESTIONS_BY_ID, label_of
 from app.recommender import RecommendContext, Recommender, get_recommender
 from app.schemas import ClarifyAnswer, RecommendedBook, RecommendRequest, RecommendResponse
 from app.taste_model import TasteOutputError
@@ -31,7 +31,12 @@ SERVICE_UNAVAILABLE_MESSAGE = "추천을 잠시 사용할 수 없어요. 잠시 
 
 
 def make_reason(query: str, book: Book) -> str:
-    """[임시] 추천 이유 문장. AI가 붙으면 더 구체적인 이유로 바뀔 예정"""
+    """[임시] 추천 이유 문장. AI가 붙으면 더 구체적인 이유로 바뀔 예정
+
+    L6 4단계: 문장 없이 취향만 보낸 요청이면 문장 대신 "고른 취향"으로 (빈 따옴표 '' 가 보이지 않게)
+    """
+    if not query:
+        return "[샘플] 고른 취향에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
     return f"[샘플] '{query}' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
 
 
@@ -43,15 +48,16 @@ def has_text(value: str | None) -> bool:
 def build_recommender_query(query: str, answers: list[ClarifyAnswer]) -> str:
     """[임시] 추천기에 넘길 문장 = 원문 + 건너뛰지 않은 답마다 " / {질문 이름}: {고른 값들}, {직접 입력}"
 
-    예) "재미있는 책 / 분위기: 유쾌하고 가벼운 / 이야기: 가족, 고양이 이야기"
+    예) "재미있는 책 / 분위기: 밝고 유쾌한 / 이야기: 가족과 부모·자녀, 고양이 이야기"
     - 원문은 자르지 않는다 (500자를 넘어도 됨, 추천기 안에서만 쓰는 문장)
     - 답이 없거나 모두 건너뛰었으면 원문 그대로 → 추천 결과가 전과 같다
+    - L6 4단계: 답의 선택지는 ID 로 오므로 화면 글자(label)로 바꿔 넣는다 (추천기 안에서만 쓰는 문장)
     """
     parts = [query]
     for answer in answers:
         if answer.skipped:
             continue
-        values = [*answer.choices, *([answer.text] if answer.text else [])]
+        values = [*(label_of(c) for c in answer.choices), *([answer.text] if answer.text else [])]
         parts.append(f"{CLARIFY_QUESTIONS_BY_ID[answer.question_id].name}: {', '.join(values)}")
     return " / ".join(parts)
 
@@ -62,12 +68,14 @@ def recommend(
     db: Session = Depends(get_db),  # 요청마다 DB 세션을 자동으로 받음
     recommender: Recommender = Depends(get_recommender),  # 지금 쓸 추천기를 자동으로 받음
 ):
-    recommender_query = build_recommender_query(req.query, req.answers)
+    # L6 4단계: 문장 없이 취향만 보낸 요청이면 원문은 빈 글자 "" (만든 문장을 넣지 않는다)
+    query = req.query or ""
+    recommender_query = build_recommender_query(query, req.answers)
 
     # L4: 원문 · 답 · 설문을 칸 그대로 추천기에 넘긴다 (mock 은 쓰지 않음 → 결과 그대로, ml_mock 이 씀)
     #     genres 는 받은 순서(= 순위) 그대로 들어간다
     context = RecommendContext(
-        query=req.query,
+        query=query,
         answers=[a.model_dump() for a in req.answers],
         preferences=req.preferences.model_dump() if req.preferences else None,
     )
@@ -93,7 +101,7 @@ def recommend(
                 title=book.title,
                 score=r.score,
                 # 추천기가 이유를 줬으면 그것을 글자 그대로, 없거나 공백뿐이면 기본 문장을 사용 (원문 query)
-                reason=r.reason if has_text(r.reason) else make_reason(req.query, book),
+                reason=r.reason if has_text(r.reason) else make_reason(query, book),
                 holdings=holdings[r.isbn13],
             )
         )

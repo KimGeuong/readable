@@ -64,7 +64,7 @@ def test_가짜_모델_응답은_노션_7번_모양(db):
 
 
 def test_같은_입력이면_항상_같은_결과(db):
-    request = build_taste_request("바다 모험", [answer(choices=["따뜻하고 잔잔한"])], {"moods": ["위로와 공감"]})
+    request = build_taste_request("바다 모험", [answer(choices=["calm_lyrical"])], {"moods": ["warm_comforting"]})
     assert model.candidates(db, request) == model.candidates(db, request)
 
 
@@ -120,30 +120,34 @@ def test_점수는_최대_10_키워드는_최대_5개(db):
 
 
 def test_건너뛰지_않은_답의_선택과_직접입력이_물어본_단어():
-    request = build_taste_request("책", [answer("mood", choices=["따뜻하고 잔잔한"]), answer("theme", text="고양이 이야기")])
-    assert asked_words(request) == ["따뜻", "잔잔", "고양이"]
+    # L6: 선택지는 ID 로 오고, 화면 글자 "따뜻하고 위로되는"에서 사전 단어를 찾는다 (사전 순서: 위로 → 따뜻)
+    request = build_taste_request("책", [answer("mood", choices=["warm_comforting"]), answer("theme", text="고양이 이야기")])
+    assert asked_words(request) == ["위로", "따뜻", "고양이"]
 
 
 def test_건너뛴_답은_물어본_단어가_아님():
     request = build_taste_request("책", [
         answer("mood", skipped=True),
-        {"question_id": "theme", "choices": ["가족"], "text": "바다", "skipped": True},  # 이상한 값이 와도 건너뜀
+        {"question_id": "theme", "choices": ["family"], "text": "바다", "skipped": True},  # 이상한 값이 와도 건너뜀
     ])
     assert asked_words(request) == []
 
 
 def test_설문의_장르_분위기_주제가_물어본_단어():
-    """"판타지" ⊂ "판타지·무협"처럼 장르 이름 안의 사전 단어도 찾는다"""
-    request = build_taste_request("취향 선택", [], {
-        "genres": ["판타지·무협"], "moods": ["유쾌하고 가벼운"], "topics": ["희망과 꿈"],
+    """"판타지" ⊂ "판타지·무협"처럼 장르 이름 안의 사전 단어도 찾는다
+    L6: 문장 없이 설문만 (query ""), 분위기 · 주제 ID 는 화면 글자로 바꿔 찾는다 ("밝고 유쾌한" · "성장과 자아 찾기")
+    """
+    request = build_taste_request(None, [], {
+        "genres": ["판타지·무협"], "moods": ["bright_humorous"], "topics": ["growth_identity"],
     })
-    assert asked_words(request) == ["판타지", "유쾌", "희망", "꿈"]
+    assert request.query == ""
+    assert asked_words(request) == ["성장", "판타지", "유쾌"]
 
 
 def test_기본_점수는_원문으로(db):
     """같은 원문이면 선택지 답이 달라도 키워드 없는 책의 점수는 같다 (원문 + isbn 해시)"""
     plain = by_isbn(check_taste_output(model.candidates(db, build_taste_request("책"))))
-    with_answer = by_isbn(check_taste_output(model.candidates(db, build_taste_request("책", [answer(choices=["위로와 공감"])]))))
+    with_answer = by_isbn(check_taste_output(model.candidates(db, build_taste_request("책", [answer(choices=["warm_comforting"])]))))
     assert plain[B2].preference_score == with_answer[B2].preference_score
 
 
@@ -157,8 +161,8 @@ def test_후보는_최대_50개(db):
 
 def test_가짜_모델은_검색_문장을_로그에_남기지_않음(db, caplog):
     caplog.set_level(logging.DEBUG)
-    model.candidates(db, build_taste_request("아주비밀스러운문장", [answer(text="숨긴직접입력")], {"moods": ["위로와 공감"]}))
-    for value in ["아주비밀스러운문장", "숨긴직접입력", "위로와 공감"]:
+    model.candidates(db, build_taste_request("아주비밀스러운문장", [answer(text="숨긴직접입력")], {"moods": ["warm_comforting"]}))
+    for value in ["아주비밀스러운문장", "숨긴직접입력", "warm_comforting", "따뜻하고 위로되는"]:
         assert value not in caplog.text
 
 
@@ -168,14 +172,14 @@ def test_가짜_모델은_검색_문장을_로그에_남기지_않음(db, caplog
 def test_요청_만들기는_노션_예시와_같음():
     request = build_taste_request(
         "마음이 따뜻해지는 성장 소설",
-        [answer("theme", choices=["상처와 회복"])],
-        {"genres": ["성장·가족", "일상·힐링"], "moods": ["따뜻하고 잔잔한"], "topics": ["가족"]},
+        [answer("theme", choices=["mind_emotions"])],
+        {"genres": ["성장·가족", "일상·힐링"], "moods": ["warm_comforting"], "topics": ["family"]},
     )
-    assert request.to_json() == {
+    assert request.to_json() == {  # L6: 분위기 · 주제는 ID 그대로 (화면 글자로 바꾸지 않음)
         "query": "마음이 따뜻해지는 성장 소설",
         "genres": ["성장·가족", "일상·힐링"],
-        "moods": ["따뜻하고 잔잔한"],
-        "keywords": ["가족", "상처와 회복"],
+        "moods": ["warm_comforting"],
+        "keywords": ["family", "mind_emotions"],
         "exclude_genres": [],
         "top_k": 50,
     }
@@ -183,22 +187,36 @@ def test_요청_만들기는_노션_예시와_같음():
 
 def test_요청_moods_keywords는_합치고_중복_제거_순서_유지():
     request = build_taste_request("책", [
-        answer("mood", choices=["몰입감 있는", "따뜻하고 잔잔한"]),
-        answer("theme", choices=["가족", "희망과 꿈"]),
-    ], {"genres": ["로맨스"], "moods": ["위로와 공감", "몰입감 있는"], "topics": ["희망과 꿈"]})
-    assert request.moods == ["위로와 공감", "몰입감 있는", "따뜻하고 잔잔한"]
-    assert request.keywords == ["희망과 꿈", "가족"]
+        answer("mood", choices=["tense_immersive", "calm_lyrical"]),
+        answer("theme", choices=["family", "growth_identity"]),
+    ], {"genres": ["로맨스"], "moods": ["warm_comforting", "tense_immersive"], "topics": ["growth_identity"]})
+    assert request.moods == ["warm_comforting", "tense_immersive", "calm_lyrical"]
+    assert request.keywords == ["growth_identity", "family"]
 
 
 def test_요청_직접_입력은_query_뒤에_붙고_건너뛴_답은_빠짐():
     request = build_taste_request("재미있는 책", [
-        answer("mood", choices=["유쾌하고 가벼운"], text="비 오는 날"),
+        answer("mood", choices=["bright_humorous"], text="비 오는 날"),
         answer("theme", text="고양이"),
     ])
     assert request.query == "재미있는 책 비 오는 날 고양이"
-    assert request.moods == ["유쾌하고 가벼운"] and request.keywords == []
+    assert request.moods == ["bright_humorous"] and request.keywords == []
     skipped = build_taste_request("책", [answer("mood", skipped=True), answer("theme", skipped=True)])
     assert skipped.to_json() == TasteRequest(query="책").to_json()
+
+
+@pytest.mark.parametrize("query", [None, ""])
+def test_L6_문장이_없으면_query는_빈_글자_만든_문장_없음(query):
+    request = build_taste_request(query, [], {"genres": [], "moods": ["moving"], "topics": []})
+    assert request.to_json() == {
+        "query": "", "genres": [], "moods": ["moving"], "keywords": [], "exclude_genres": [], "top_k": 50,
+    }
+    assert "취향 선택" not in str(request.to_json())
+
+
+def test_L6_문장이_없어도_직접_입력은_query에_앞_공백_없이():
+    request = build_taste_request(None, [answer("mood", text="비 오는 날"), answer("theme", text="고양이")])
+    assert request.query == "비 오는 날 고양이"
 
 
 @pytest.mark.parametrize("genres", [["시·희곡"], ["모험", "로맨스"], ["SF", "공포·호러", "역사·전쟁"]])
@@ -208,7 +226,7 @@ def test_요청_genres는_순위_그대로(genres):
 
 @pytest.mark.parametrize("answers,preferences", [
     ([], None),
-    ([answer("mood", choices=["위로와 공감"])], {"genres": ["로맨스", "SF", "모험"], "moods": [], "topics": ["가족"]}),
+    ([answer("mood", choices=["warm_comforting"])], {"genres": ["로맨스", "SF", "모험"], "moods": [], "topics": ["family"]}),
     ([answer("theme", text="빼고 싶은 장르 공포")], {"genres": ["공포·호러"]}),
 ])
 def test_요청_exclude_genres는_항상_빈_목록(answers, preferences):

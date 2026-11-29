@@ -47,12 +47,12 @@ def test_재미있는_책은_mood_다음_theme_다음_끝(client):
     assert first.json()["needs_clarification"] is True
     assert first.json()["question"]["id"] == "mood"
 
-    second = _ask(client, q, [_answer("mood", ["유쾌하고 가벼운"])]).json()
+    second = _ask(client, q, [_answer("mood", ["bright_humorous"])]).json()
     assert second["needs_clarification"] is True
     assert second["asked"] == 1
     assert second["question"]["id"] == "theme"
 
-    third = _ask(client, q, [_answer("mood", ["유쾌하고 가벼운"]), _answer("theme", ["가족"])]).json()
+    third = _ask(client, q, [_answer("mood", ["bright_humorous"]), _answer("theme", ["family"])]).json()
     assert third == {"needs_clarification": False, "asked": 2, "max_questions": 2, "question": None}
 
 
@@ -65,7 +65,7 @@ def test_긴장감_있는_소설은_theme만(client):
     r = _ask(client, "긴장감 있는 소설").json()
     assert r["needs_clarification"] is True
     assert r["question"]["id"] == "theme"
-    after = _ask(client, "긴장감 있는 소설", [_answer("theme", ["희망과 꿈"])]).json()
+    after = _ask(client, "긴장감 있는 소설", [_answer("theme", ["growth_identity"])]).json()
     assert after["needs_clarification"] is False
 
 
@@ -101,8 +101,9 @@ def test_질문_모양_theme(client):
 
 
 def test_선택지는_설문_목록과_같음():
-    assert len(MOODS) == 8 and len(TOPICS) == 6
-    assert MOODS[0] == "따뜻하고 잔잔한" and TOPICS[-1] == "여운이 남는 이야기"
+    # L6: 설문 v3 — 분위기 9 · 주제 16 (ID). 원본 JSON 과의 대조는 test_survey_v3.py
+    assert len(MOODS) == 9 and len(TOPICS) == 16
+    assert MOODS[0] == "warm_comforting" and TOPICS[-1] == "literature_arts"
 
 
 # ---------- 판단 규칙 ----------
@@ -120,7 +121,7 @@ def test_둘_다_건너뛰면_끝(client):
 
 
 def test_theme_먼저_답해도_mood는_물음(client):
-    r = _ask(client, "재미있는 책", [_answer("theme", ["가족"])]).json()
+    r = _ask(client, "재미있는 책", [_answer("theme", ["family"])]).json()
     assert r["question"]["id"] == "mood"
     assert r["asked"] == 1
 
@@ -131,8 +132,9 @@ def test_직접_입력의_단어도_이미_말한_것으로_봄(client):
 
 
 def test_고른_선택지의_글자는_보지_않음(client):
-    # "성장과 도전"에 theme 단어 "성장"이 들어 있지만, 원문 + 직접 입력만 본다 (결정기록 L3 Q5)
-    r = _ask(client, "재미있는 책", [_answer("mood", ["성장과 도전"])]).json()
+    # 원문 + 직접 입력만 본다 (결정기록 L3 Q5)
+    # L6: 분위기 romantic 의 단서 단어 "달콤한 사랑"에 theme 단어 "사랑"이 들어 있지만, 고른 선택지는 보지 않음
+    r = _ask(client, "재미있는 책", [_answer("mood", ["romantic"])]).json()
     assert r["question"]["id"] == "theme"
 
 
@@ -190,8 +192,9 @@ def test_answers_3개면_422(client):
 
 
 def test_같은_질문_두_번이면_422(client):
-    answers = [_answer("mood", ["위로와 공감"]), _answer("mood", skipped=True)]
+    answers = [_answer("mood", ["warm_comforting"]), _answer("mood", skipped=True)]
     assert _ask(client, "책", answers).status_code == 422
+    assert _ask(client, "책", answers[:1]).status_code == 200  # 한 번만 답하면 통과 (422 이유가 "두 번"임을 확인)
 
 
 @pytest.mark.parametrize("question_id", ["genre", "MOOD", "", None, 1])
@@ -202,11 +205,15 @@ def test_모르는_question_id_422(client, question_id):
 @pytest.mark.parametrize(
     "question_id, choices",
     [
-        ("mood", ["위로와 공감", "위로와 공감"]),  # 중복
+        ("mood", ["warm_comforting", "warm_comforting"]),  # 중복
         ("mood", ["없는 분위기"]),  # 목록 밖
-        ("mood", ["가족"]),  # 다른 질문(theme)의 선택지
-        ("theme", ["따뜻하고 잔잔한"]),  # 다른 질문(mood)의 선택지
-        ("theme", ["가족 "]),  # 글자가 정확히 같아야 함
+        ("mood", ["family"]),  # 다른 질문(theme)의 선택지
+        ("theme", ["warm_comforting"]),  # 다른 질문(mood)의 선택지
+        ("theme", ["family "]),  # 글자가 정확히 같아야 함
+        ("theme", ["Family"]),  # 대소문자도 같아야 함
+        ("mood", ["따뜻하고 위로되는"]),  # L6: ID 가 아니라 화면 글자
+        ("mood", ["따뜻하고 잔잔한"]),  # L6: 옛(L3~L5) 선택지 글자
+        ("theme", ["가족"]),  # L6: 옛 선택지 글자
     ],
 )
 def test_choices_규칙_위반_422(client, question_id, choices):
@@ -214,7 +221,9 @@ def test_choices_규칙_위반_422(client, question_id, choices):
 
 
 def test_choices_여러_개는_통과(client):
-    r = _ask(client, "책", [_answer("mood", ["위로와 공감", "몰입감 있는", "현실적인 이야기"])])
+    r = _ask(client, "책", [_answer("mood", ["warm_comforting", "tense_immersive", "thought_provoking"])])
+    assert r.status_code == 200
+    r = _ask(client, "책", [_answer("theme", ["family", "science_future"])])  # extra 선택지도 됨
     assert r.status_code == 200
 
 
@@ -245,7 +254,7 @@ def test_text_공백뿐이고_선택도_없으면_422(client):
 
 
 def test_text_공백뿐이어도_선택이_있으면_통과(client):
-    assert _ask(client, "책", [_answer("mood", ["위로와 공감"], text="   ")]).status_code == 200
+    assert _ask(client, "책", [_answer("mood", ["warm_comforting"], text="   ")]).status_code == 200
 
 
 def test_text_공백뿐이고_건너뜀이면_통과(client):
@@ -255,7 +264,7 @@ def test_text_공백뿐이고_건너뜀이면_통과(client):
 @pytest.mark.parametrize(
     "answer",
     [
-        _answer("mood", ["위로와 공감"], skipped=True),  # 건너뛰었는데 선택 있음
+        _answer("mood", ["warm_comforting"], skipped=True),  # 건너뛰었는데 선택 있음
         _answer("mood", text="편안한", skipped=True),  # 건너뛰었는데 입력 있음
         _answer("mood"),  # 건너뛰지 않았는데 아무것도 없음
     ],

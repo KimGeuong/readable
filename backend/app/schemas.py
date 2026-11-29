@@ -17,6 +17,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -24,7 +25,6 @@ from pydantic import (
 from app.preferences import (
     ANSWER_TEXT_MAX,
     CLARIFY_QUESTIONS_BY_ID,
-    GENRE_MAX,
     MAX_QUESTIONS,
     PREFERENCE_GROUPS,
 )
@@ -61,7 +61,7 @@ def _no_duplicates(values: list[str]) -> bool:
 class ClarifyAnswer(BaseModel):
     """추가 질문에 대한 답 하나
 
-    - choices: 고른 선택지 (그 질문의 선택지 안의 값만, 중복 금지)
+    - choices: 고른 선택지 ID (그 질문의 선택지 안의 값만, 중복 금지. L6 4단계: 설문 v3 ID)
     - text: 직접 입력 (선택). 앞뒤 공백을 지운 뒤 1~100자, 비면 null. 줄바꿈·제어·보이지 않는 서식 문자 금지
     - skipped: "잘 모르겠어요/상관없어요" → true 면 choices 는 비고 text 는 null
     """
@@ -115,19 +115,20 @@ AnswerList = Annotated[
 
 
 class Preferences(BaseModel):
-    """취향 설문에서 고른 값 (3묶음, L5 11/26)
+    """취향 설문에서 고른 값 (3묶음, L5 11/26 → L6 4단계 설문 v3)
 
-    - genres: 세부 장르 1~3개, 순서 = 순위 (0번째가 1순위, 받은 순서 그대로 둔다). 설문을 보내면 1개 이상 필수
-    - moods · topics: 여러 개, 선택 (칸을 안 보내면 빈 목록)
+    - genres: 세부 장르 이름 0~3개, 순서 = 순위 (0번째가 1순위, 받은 순서 그대로 둔다)
+    - moods: 분위기 ID 0~3개 / topics: 주제 ID 0~3개 (칸을 안 보내면 빈 목록)
+    - L6: 장르 0개도 된다 (분위기 · 주제만 골라도 됨). "셋 합 1개 이상"은 RecommendRequest 가 문장과 함께 본다
     - 모르는 묶음 이름(옛 regions · forms · story_types 포함)은 422 (extra="forbid")
-    - 값은 preferences.py 목록 안에서만, 중복 금지
+    - 값은 preferences.py 목록 안에서만 (옛 표시 글자 "따뜻하고 잔잔한" 등도 422), 중복 금지
     - 오류 메시지에는 사용자가 보낸 값을 넣지 않는다
     """
     model_config = ConfigDict(extra="forbid")
 
-    genres: list[str] = Field(default_factory=list, description="세부 장르 (1~3개, 순서 = 순위)")
-    moods: list[str] = Field(default_factory=list, description="글의 분위기")
-    topics: list[str] = Field(default_factory=list, description="관심 주제")
+    genres: list[str] = Field(default_factory=list, description="세부 장르 이름 (0~3개, 순서 = 순위)")
+    moods: list[str] = Field(default_factory=list, description="글의 분위기 ID (0~3개, 예: warm_comforting)")
+    topics: list[str] = Field(default_factory=list, description="관심 주제 ID (0~3개, 예: family)")
 
     @model_validator(mode="after")
     def _check_values(self) -> "Preferences":
@@ -137,11 +138,13 @@ class Preferences(BaseModel):
                 raise ValueError("같은 항목을 두 번 고름")
             if any(v not in group.options for v in values):
                 raise ValueError("목록에 없는 항목")
-        if not self.genres:
-            raise ValueError("장르를 하나 이상 골라 주세요")
-        if len(self.genres) > GENRE_MAX:
-            raise ValueError("장르는 3개까지 고를 수 있어요")
+            if len(values) > group.max_count:
+                raise ValueError(f"{group.title}는 {group.max_count}개까지 고를 수 있어요")
         return self
+
+    def count(self) -> int:
+        """고른 개수 (셋 합)"""
+        return len(self.genres) + len(self.moods) + len(self.topics)
 
 
 class ClarifyRequest(BaseModel):
@@ -167,18 +170,43 @@ class ClarifyResponse(BaseModel):
 
 
 class RecommendRequest(BaseModel):
-    """POST /api/recommend 요청 본문"""
-    query: QueryText = Field(
-        ..., description="읽고 싶은 책에 대한 설명 (필수, 앞뒤 공백을 뺀 1~500자)"
+    """POST /api/recommend 요청 본문
+
+    L6 4단계(작업지시서 0-2): 문장만 / 취향만 / 문장 + 취향 모두 된다.
+      - query: 선택. 보냈으면 앞뒤 공백을 뺀 1~500자 (공백만 · 빈 글자 · 501자는 지금처럼 422)
+      - 문장(query)과 취향(preferences 셋 합 1개 이상) 중 하나 이상 있어야 한다. 둘 다 없으면 422
+        이 오류의 위치(loc)는 지금처럼 ["body", "query"] (FastAPI 기본 422 모양 그대로)
+
+    ⚠️ 칸 순서: preferences 를 query 보다 **먼저** 둔다. 파이썬 검사기는 위에서부터 칸을 검사해서,
+       query 검사 때 preferences 를 볼 수 있어야 하기 때문 (요청 JSON 의 칸 순서와는 상관없음)
+    ⚠️ validate_default=True: 칸을 안 보내서 기본값(None)이 들어가도 검사를 돌린다 (query 칸을 생략한 요청을 잡으려고).
+       다른 칸의 기본값(None · 5 · [])도 검사되지만 모두 규칙에 맞는 값이라 결과는 같다
+    """
+    model_config = ConfigDict(validate_default=True)
+
+    # ---- L3에서 추가한 선택 칸 (안 보내면 지금과 완전히 같다) ----
+    preferences: Preferences | None = Field(None, description="취향 설문에서 고른 값 (선택)")
+    query: QueryText | None = Field(
+        None, description="읽고 싶은 책에 대한 설명 (선택, 보내면 앞뒤 공백을 뺀 1~500자. 취향이 없으면 필수)"
     )
     genre: str | None = Field(None, description="장르 (선택)")
     lib_codes: list[str] | None = Field(None, description="도서관 코드 목록 (선택)")
     top_k: int = Field(5, ge=1, le=50, description="추천 받을 책 수 (기본 5)")
-    # ---- L3에서 추가한 선택 칸 (안 보내면 지금과 완전히 같다) ----
     answers: AnswerList = Field(
         default_factory=list, description="추가 질문의 답 (선택, 0~2개, clarify 와 같은 규칙)"
     )
-    preferences: Preferences | None = Field(None, description="취향 설문에서 고른 값 (선택)")
+
+    @field_validator("query")
+    @classmethod
+    def _check_query_or_preferences(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is not None:
+            return value
+        if "preferences" not in info.data:
+            return value  # 설문 값 자체가 틀림 → 그 오류만 보여 준다
+        preferences: Preferences | None = info.data["preferences"]
+        if preferences is None or preferences.count() == 0:
+            raise ValueError("검색 문장이나 취향을 하나 이상 보내 주세요")
+        return value
 
 
 class RecommendedBook(BaseModel):

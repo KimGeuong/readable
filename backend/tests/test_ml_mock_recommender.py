@@ -77,8 +77,9 @@ SAME_BODIES = [
     {"query": "아무거나", "top_k": 2},
     {"query": "소설", "genre": "문학"},
     {"query": "x", "lib_codes": ["SAMPLE002"]},
-    {"query": "재미있는 책", "answers": [{"question_id": "mood", "choices": ["유쾌하고 가벼운"]}]},
+    {"query": "재미있는 책", "answers": [{"question_id": "mood", "choices": ["bright_humorous"]}]},  # L6: 선택지 ID
     {"query": "취향 선택: 모험", "preferences": {"genres": ["모험"]}},
+    {"preferences": {"moods": ["moving"], "topics": ["family"]}},  # L6: 문장 없이 취향만
 ]
 
 
@@ -119,7 +120,7 @@ def test_RECOMMENDER_mock과_없을때_결과가_완전히_같음(monkeypatch):
 def test_mock은_context를_받아도_결과가_같음(db):
     rec = MockRecommender()
     plain = rec.recommend(db, "모험", None, None, 5)
-    ctx = RecommendContext(query="전혀 다른 문장", answers=[{"question_id": "mood", "choices": ["위로와 공감"],
+    ctx = RecommendContext(query="전혀 다른 문장", answers=[{"question_id": "mood", "choices": ["warm_comforting"],
                                                          "text": None, "skipped": False}],
                            preferences={"genres": ["SF"], "moods": [], "topics": []})
     assert rec.recommend(db, "모험", None, None, 5, context=ctx) == plain
@@ -318,15 +319,16 @@ def test_추천_결과에_이유가_붙음(db):
 
 def test_취향_모델에_노션_6칸으로_넘김(db):
     fake = FakeTasteModel([])
-    ctx = RecommendContext(query="원문", answers=[{"question_id": "mood", "choices": ["위로와 공감"],
+    ctx = RecommendContext(query="원문", answers=[{"question_id": "mood", "choices": ["warm_comforting"],
                                                  "text": None, "skipped": False}],
-                           preferences={"genres": ["성장·가족", "일상·힐링"], "moods": [], "topics": ["가족"]})
-    MlMockRecommender(fake, 0.8, 0.2).recommend(db, "원문 / 분위기: 위로와 공감", "문학", ["SAMPLE001"], 5, context=ctx)
+                           preferences={"genres": ["성장·가족", "일상·힐링"], "moods": [], "topics": ["family"]})
+    MlMockRecommender(fake, 0.8, 0.2).recommend(db, "원문 / 분위기: 따뜻하고 위로되는", "문학", ["SAMPLE001"], 5, context=ctx)
 
     # 합친 문장이 아니라 원문, genre("문학") · 도서관은 보내지 않음 (추천기가 뒤에서 거름)
+    # L6: 분위기 · 주제는 ID 그대로
     assert fake.requests[0].to_json() == {
-        "query": "원문", "genres": ["성장·가족", "일상·힐링"], "moods": ["위로와 공감"],
-        "keywords": ["가족"], "exclude_genres": [], "top_k": 50,
+        "query": "원문", "genres": ["성장·가족", "일상·힐링"], "moods": ["warm_comforting"],
+        "keywords": ["family"], "exclude_genres": [], "top_k": 50,
     }
 
 
@@ -353,13 +355,14 @@ def test_router는_두_호출_모두_context를_넘김(client):
     """L5: 언어권·형식 거르기(50권 호출)가 없어져 설문 요청도 top_k 그대로 한 번 호출"""
     spy = SpyRecommender()
     app.dependency_overrides[get_recommender] = lambda: spy
-    answers = [{"question_id": "mood", "choices": ["위로와 공감"]}]
+    answers = [{"question_id": "mood", "choices": ["warm_comforting"]}]
     client.post(URL, json={"query": "원문", "answers": answers})  # 답이 있는 호출
     client.post(URL, json={"query": "설문", "preferences": {"genres": ["추리·스릴러", "로맨스"]}})  # 설문 호출
 
     (q1, k1, c1), (q2, k2, c2) = spy.calls
-    assert (q1, k1) == ("원문 / 분위기: 위로와 공감", 5) and c1.query == "원문"
-    assert c1.answers == [{"question_id": "mood", "choices": ["위로와 공감"], "text": None, "skipped": False}]
+    # L6: 합친 문장에는 화면 글자, context 의 답에는 ID 그대로
+    assert (q1, k1) == ("원문 / 분위기: 따뜻하고 위로되는", 5) and c1.query == "원문"
+    assert c1.answers == [{"question_id": "mood", "choices": ["warm_comforting"], "text": None, "skipped": False}]
     assert c1.preferences is None
     assert k2 == 5 and c2.query == "설문" and c2.answers == []
     assert c2.preferences == {"genres": ["추리·스릴러", "로맨스"], "moods": [], "topics": []}
@@ -396,8 +399,9 @@ def test_API_ml_mock_로그에_문장_답_설문이_없음(ml_mock_client, ml_mo
         ml_mock_client.post(URL, json={
             "query": "아주비밀스러운고양이문장",
             "answers": [{"question_id": "theme", "text": "숨긴직접입력바다"}],
-            "preferences": {"genres": ["동화·그림책"], "moods": ["위로와 공감"]},
+            "preferences": {"genres": ["동화·그림책"], "moods": ["warm_comforting"]},
         })
     assert "ml_mock 추천: 모델 mock-taste-0.1" in caplog.text  # 남겨도 되는 것: 모델 버전 · 후보 수 · 시간
-    for value in ["아주비밀스러운고양이문장", "숨긴직접입력바다", "위로와 공감", "동화·그림책", "바다 · 고양이"]:
+    for value in ["아주비밀스러운고양이문장", "숨긴직접입력바다", "warm_comforting", "따뜻하고 위로되는",
+                  "동화·그림책", "바다 · 고양이"]:
         assert value not in caplog.text
