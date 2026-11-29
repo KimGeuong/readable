@@ -27,8 +27,8 @@ from typing import Any, Protocol
 from sqlalchemy.orm import Session
 
 from app import crud
-from app.preferences import label_of
-from app.recommender import filter_candidates
+from app.preferences import OPTIONS_BY_ID, label_of
+from app.recommender import filter_candidates, json_list
 
 MAX_CANDIDATES = 50  # 후보는 최대 50권 (AI 규격 top_k)
 KEYWORD_MAX_LENGTH = 20  # 일치 키워드 한 개 최대 글자 수 (넘으면 그 키워드만 뺌)
@@ -248,6 +248,24 @@ def asked_words(request: TasteRequest) -> list[str]:
     return [k for k in MOCK_KEYWORDS if k in text]
 
 
+def cue_words(request: TasteRequest) -> list[str]:
+    """L6 5단계: 고른 분위기 · 주제 ID 의 단서 단어(cue_terms, PM 설문 v3 원본 그대로), 고른 순서 · 중복 제거
+
+    PM 설문 JSON 의 matching_method 와 같은 생각: 책 키워드 · 소개에 이 단어가 있으면 그 취향과 맞는 책
+    """
+    words: list[str] = []
+    for option_id in [*request.moods, *request.keywords]:
+        option = OPTIONS_BY_ID.get(option_id)
+        if option:
+            words.extend(option.cue_terms)
+    return _unique(words)
+
+
+def book_text(book) -> str:
+    """취향 단어를 찾을 책 글자: 제목 + 소개 + 키워드 (L6: 실데이터 책은 keywords_merged_json 도)"""
+    return " ".join([book.title, book.description, *json_list(book.keywords_merged_json)])
+
+
 def base_taste_score(query: str, isbn13: str) -> float:
     """[가짜] 0.30~0.70 고정값: query + isbn13 의 SHA-256 첫 바이트로 만든다 (같은 입력이면 항상 같은 값)
 
@@ -264,17 +282,21 @@ class MockTasteModel:
     """
 
     def candidates(self, db: Session, request: TasteRequest) -> dict:
-        # 1) 후보: 소장 + 인기 제외 (genre · 도서관은 AI에 보내지 않으므로 여기서 거르지 않음 → 추천기가 거름)
+        # 1) 후보: 소장 + 인기 제외 + HIGH 제외 (KDC genre · 도서관은 AI에 보내지 않으므로 여기서 거르지 않음 → 추천기가 거름)
         isbns = filter_candidates(db, None, None, None)
         books = crud.get_books(db, isbns)
+        # L6 5단계: 세부 장르를 골랐으면 그중 하나라도 가진 책만 (API 규격 v3 "선택 장르 OR 탐색").
+        #   장르 칸이 없는 샘플 책은 이때 빠진다 (장르 채우기도 고른 장르가 없는 책은 넣지 않음)
+        if request.genres:
+            wanted = set(request.genres)
+            isbns = [i for i in isbns if wanted & set(json_list(books[i].detailed_genres_json))]
 
-        # 2) 책마다 일치 키워드 · 점수
-        words = asked_words(request)
+        # 2) 책마다 일치 키워드 · 점수 (L6: 사전 단어 + 고른 분위기 · 주제의 단서 단어)
+        words = _unique([*asked_words(request), *cue_words(request)])
         scored = []
         for isbn13 in isbns:
-            book = books[isbn13]
-            book_text = f"{book.title} {book.description}"
-            keywords = [w for w in words if w in book_text][:KEYWORD_MAX_COUNT]
+            text = book_text(books[isbn13])
+            keywords = [w for w in words if w in text][:KEYWORD_MAX_COUNT]
             score = min(1.0, base_taste_score(request.query, isbn13) + KEYWORD_BONUS * len(keywords))
             scored.append((round(score, 2), isbn13, keywords))
 

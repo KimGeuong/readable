@@ -215,11 +215,15 @@ def test_가중치를_바꾸면_순서가_바뀜(db):
     assert scores(ml(items, 0.2, 0.8).recommend(db, "q", None, None, 5)) == [(B3, 0.84), (B1, 0.26)]
 
 
-def test_최종_점수가_같으면_취향_높은_순_그다음_isbn_순(db):
+def test_최종_점수가_같으면_isbn_순(db):
+    """L6 5단계 허락분(김경 결정 11/29, 결정기록 L6 ⑨): 예전 이름 test_최종_점수가_같으면_취향_높은_순_그다음_isbn_순
+
+    최종 점수가 같으면 취향 점수를 보지 않고 isbn 순 (genre_fill 과 같은 규칙). 같은 값으로 예전 기대값과 비교
+    """
     add_demand(db, {B1: 0.5, B2: 0.1, B3: 0.5})
-    # B1·B3: 0.8×0.5+0.2×0.5=0.50 / B2: 0.8×0.6+0.2×0.1=0.50 (취향이 더 높음)
+    # B1·B3: 0.8×0.5+0.2×0.5=0.50 / B2: 0.8×0.6+0.2×0.1=0.50 (취향은 더 높지만 이제 순서에 쓰지 않음)
     recs = ml([item(B3, 0.5), item(B1, 0.5), item(B2, 0.6)]).recommend(db, "q", None, None, 5)
-    assert scores(recs) == [(B2, 0.5), (B1, 0.5), (B3, 0.5)]
+    assert scores(recs) == [(B1, 0.5), (B2, 0.5), (B3, 0.5)]  # 예전: [(B2, …), (B1, …), (B3, …)]
 
 
 def test_top_k만큼_적으면_채우지_않음(db):
@@ -326,10 +330,13 @@ def test_취향_모델에_노션_6칸으로_넘김(db):
 
     # 합친 문장이 아니라 원문, genre("문학") · 도서관은 보내지 않음 (추천기가 뒤에서 거름)
     # L6: 분위기 · 주제는 ID 그대로
-    assert fake.requests[0].to_json() == {
-        "query": "원문", "genres": ["성장·가족", "일상·힐링"], "moods": ["warm_comforting"],
-        "keywords": ["family"], "exclude_genres": [], "top_k": 50,
-    }
+    # L6 5단계 허락분(김경 결정 11/29, 결정기록 L6 ⑰): 장르를 고르면 장르마다 따로 부름 → 요청 2번, 각각 장르 하나
+    #   (예전 기대값: 요청 1번, genres ["성장·가족", "일상·힐링"]). 나머지 칸은 두 번 모두 같음
+    assert [r.to_json() for r in fake.requests] == [
+        {"query": "원문", "genres": [genre], "moods": ["warm_comforting"],
+         "keywords": ["family"], "exclude_genres": [], "top_k": 50}
+        for genre in ("성장·가족", "일상·힐링")
+    ]
 
 
 def test_context가_없으면_받은_문장으로(db):

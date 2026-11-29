@@ -302,8 +302,13 @@ def test_GENRE_FILL_이상한_값이면_서버_시작_실패(monkeypatch):
             pass
 
 
-def test_GENRE_FILL은_아직_추천_결과를_바꾸지_않음(monkeypatch):
-    """연결하지 않았으므로 split · sequential 어느 쪽이든 추천 결과가 같다 (결정기록 L5 ⑥)"""
+def test_GENRE_FILL은_기본_mock_추천기_결과를_바꾸지_않음(monkeypatch):
+    """L6 5단계 허락분: 예전 이름 test_GENRE_FILL은_아직_추천_결과를_바꾸지_않음 ("아직 연결 안 함"이 더는 사실이 아님)
+
+    장르 채우기는 ml_mock 추천기에 연결했다. 기본 mock 추천기(ui-check 용)는 장르 채우기를 쓰지 않으므로
+    split · sequential 어느 쪽이든 결과가 같다 (내용 · 기대값은 예전 그대로).
+    ml_mock 에서 두 방식이 실제로 다른 결과를 내는지는 test_realdata_recommend.py 가 확인한다
+    """
     bodies = [{"query": "모험"}, {"query": "취향 선택", "preferences": {"genres": [R, F, T]}}]
     results = {}
     for mode in ("split", "sequential"):

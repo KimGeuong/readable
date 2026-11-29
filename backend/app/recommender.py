@@ -10,14 +10,32 @@
   2) build_recommender()에 RECOMMENDER 이름 하나를 추가하면 된다.
 """
 import hashlib
+import json
 from dataclasses import dataclass, field
 from typing import Protocol
 
 from fastapi import Request
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Book, Holding, PopularitySnapshot
+
+SOURCE_GROUP_LOW = "LOW"  # 실데이터 추천 후보
+SOURCE_GROUP_HIGH = "HIGH"  # 실데이터 인기 책 (추천 제외)
+
+
+def json_list(value: str | None) -> list[str]:
+    """books 의 JSON 배열 글자 칸(장르 · 키워드) → 글자 목록. 비었거나(샘플 책) 깨졌으면 빈 목록
+
+    책 로더가 넣을 때 이미 검사했지만, 추천 중에 한 권 때문에 전체가 멈추지 않게 한 번 더 조심한다
+    """
+    if not value:
+        return []
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        return []
+    return [v for v in parsed if isinstance(v, str)] if isinstance(parsed, list) else []
 
 
 @dataclass
@@ -81,6 +99,8 @@ def filter_candidates(
     isbns: list[str] | None,
     genre: str | None,
     lib_codes: list[str] | None,
+    *,
+    sample_only: bool = False,
 ) -> list[str]:
     """후보 책 중에서 우리 규칙을 통과한 책 번호만 돌려준다.
 
@@ -88,6 +108,8 @@ def filter_candidates(
       1) 소장 중인 책만 (lib_codes가 오면 그 도서관에 있는 책만)
       2) 인기 목록(popularity_snapshots)에 있는 책은 제외
       3) genre가 오면 kdc 앞자리로 필터 (모르는 장르면 빈 결과)
+      4) L6 5단계: 실데이터 HIGH 책(인기, source_group='HIGH')은 제외 (결정기록 L6 ⑤)
+      5) L6 5단계: sample_only=True 면 샘플 책(source_group 없음)만 — 기본 mock 추천기용 (결정기록 L6 ⑦)
 
     isbns
       - None  : DB의 모든 책을 후보로 (Mock 추천기)
@@ -107,7 +129,11 @@ def filter_candidates(
     stmt = select(Book.isbn13).where(
         Book.isbn13.in_(held),
         Book.isbn13.not_in(popular),
+        # NULL(샘플) 은 "!= 'HIGH'" 비교가 참이 아니라서 따로 허용한다
+        or_(Book.source_group.is_(None), Book.source_group != SOURCE_GROUP_HIGH),
     )
+    if sample_only:
+        stmt = stmt.where(Book.source_group.is_(None))
 
     if genre:
         prefix = genre_to_kdc_prefix(genre)
@@ -142,7 +168,8 @@ class MockRecommender:
 
     def recommend(self, db, query, genre, lib_codes, top_k, *, context=None):
         # context(L4)는 받기만 하고 쓰지 않는다 → 결과가 전과 완전히 같다
-        isbns = filter_candidates(db, None, genre, lib_codes)
+        # L6: 샘플 책만 (실데이터를 같은 DB에 넣어도 ui-check 결과가 그대로, 결정기록 L6 ⑦)
+        isbns = filter_candidates(db, None, genre, lib_codes, sample_only=True)
         recs = [Recommendation(isbn13=i, score=fake_score(query, i)) for i in isbns]
         # 점수 높은 순, 점수가 같으면 ISBN 순 (항상 같은 순서가 나오게)
         recs.sort(key=lambda r: (-r.score, r.isbn13))
@@ -160,12 +187,13 @@ def build_recommender(name: str) -> Recommender:
     if name == "ml_mock":
         # L4: ML 규격 Mock 추천기 (취향 × TASTE_WEIGHT + 수요 × DEMAND_WEIGHT).
         # 함수 안에서 불러오는 이유: 그 파일들이 이 파일(filter_candidates 등)을 불러 쓰므로, 위에서 부르면 서로 불러오는 문제가 생김
-        from app.config import get_score_weights
+        from app.config import get_genre_fill, get_score_weights
         from app.ml_mock_recommender import MlMockRecommender
         from app.taste_model import MockTasteModel
 
         taste_weight, demand_weight = get_score_weights()
-        return MlMockRecommender(MockTasteModel(), taste_weight, demand_weight)
+        # L6 5단계: 장르 채우기 방식(GENRE_FILL, 기본 split)을 추천기에 연결
+        return MlMockRecommender(MockTasteModel(), taste_weight, demand_weight, genre_fill=get_genre_fill())
     # 나중에 추가 예: if name == "azure_ml": return MlMockRecommender(AzureTasteModel(...), ...)
     raise ValueError(f"알 수 없는 RECOMMENDER 값입니다: {name!r} (사용 가능: mock, ml_mock)")
 
