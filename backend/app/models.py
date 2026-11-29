@@ -32,6 +32,18 @@ class Book(Base):
     kdc: Mapped[str] = mapped_column(String(20), default="")  # 한국십진분류 (장르 필터에 사용)
     description: Mapped[str] = mapped_column(Text, default="")
 
+    # --- L6 2단계: 실데이터(PM v3 책 CSV)용 칸 "추가만" (결정기록 L6 ②) ---
+    # 모두 비워 둘 수 있음(NULL) → 기존 샘플 책 줄은 그대로 두면 됨. 샘플 책은 source_group 이 NULL
+    # 채우는 곳: scripts/load_books_csv.py. 이미 있는 DB에는 scripts/create_tables 가 칸을 붙인다
+    publication_year_raw: Mapped[str | None] = mapped_column(String(20), default=None)  # 출판연도 글자 그대로 (예: 2003(c1976))
+    cover_image_url: Mapped[str | None] = mapped_column(String(500), default=None)  # 표지 주소 원본 그대로 (http 도 그대로, 결정기록 L6 ⑩)
+    keywords_merged_json: Mapped[str | None] = mapped_column(Text, default=None)  # 키워드 목록 (JSON 배열 글자)
+    detailed_genres_json: Mapped[str | None] = mapped_column(Text, default=None)  # 세부 장르 14개 중 1~n개 (JSON 배열 글자)
+    detailed_genres_original_json: Mapped[str | None] = mapped_column(Text, default=None)  # 원래 장르 이름 (보관용, JSON 배열 글자)
+    source_group: Mapped[str | None] = mapped_column(String(10), default=None)  # LOW(추천 후보) / HIGH(인기, 추천 제외)
+    genre_group_status: Mapped[str | None] = mapped_column(String(30), default=None)  # 장르 근거 구분 (예: best_fit)
+    dataset_version: Mapped[str | None] = mapped_column(String(50), default=None)  # 데이터 판 이름 (수요 파일과 맞춰 봄)
+
 
 class Holding(Base):
     """어느 도서관이 어떤 책을 가지고 있는지 (도서관 ↔ 책 연결 표)"""

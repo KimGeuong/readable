@@ -1,0 +1,8 @@
+isbn13,bookname,authors,publisher,publication_year_raw,book_introduction,cover_image_url,keywords_merged_json,detailed_genres_json,detailed_genres_original_json,source_group,genre_group_status,dataset_version
+9900000000011,[가짜] 별을 세는 로봇,가짜 작가 지음,가짜출판사,2023,우주 정거장에서 혼자 별을 세는 로봇의 이야기.,https://image.example.com/cover/9900000000011.jpg,"[""로봇"",""우주"",""외로움""]","[""SF""]","[""과학 소설""]",LOW,best_fit,fake-v3-test
+9900000000028,[가짜] 화성에서 온 편지,가짜 작가 지음;가짜 번역가 옮김,가짜출판사,c1989,화성에 사는 연인에게 편지를 쓰는 이야기.,http://image.example.com/cover/9900000000028.jpg,"[""연애"",""편지"",""화성""]","[""로맨스"",""SF""]","[""연애 소설"",""과학 소설""]",LOW,classified_content,fake-v3-test
+9900000000035,[가짜] 출판사 없는 책,가짜 작가 지음,,2003(c1976),출판사와 표지가 비어 있는 책.,,"[""일상"",""산책""]","[""일상·힐링""]","[""일상 소설""]",LOW,best_fit,fake-v3-test
+9900000000042,[가짜] 모두가 빌린 그림책,가짜 작가 글;가짜 화가 그림,가짜출판사,2021,인기 많은 그림책 (HIGH).,https://image.example.com/cover/9900000000042.jpg,"[""그림책"",""동물""]","[""동화·그림책""]","[""그림책""]",HIGH,verified_isbn,fake-v3-test
+9900000000059,"[가짜] 시, 그리고 ""따옴표""",가짜 시인 지음,가짜출판사,2017.,"쉼표, ""따옴표"",
+줄바꿈이 들어간 소개.",https://image.example.com/cover/9900000000059.jpg,"[""시"",""계절""]","[""시·희곡""]","[""한국 시""]",LOW,verified_work,fake-v3-test
+9900000000066,[가짜] 인기 에세이,가짜 작가 지음,가짜출판사,2012-2016,인기 많은 에세이 (HIGH).,https://image.example.com/cover/9900000000066.jpg,"[""여행"",""기록""]","[""에세이·기록""]","[""여행 에세이""]",HIGH,best_fit,fake-v3-test
