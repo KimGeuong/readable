@@ -13,7 +13,7 @@
 // 답은 화면이 켜져 있는 동안만 기억하고 어디에도 저장하지 않는다 (작업지시서 0장)
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { clarify } from '../api/index.ts'
-import { ANSWER_TEXT_MAX, MAX_QUESTIONS } from '../constants/preferences.ts'
+import { ANSWER_TEXT_MAX, labelOf, MAX_QUESTIONS } from '../constants/preferences.ts'
 import type { ClarifyAnswer, ClarifyQuestion } from '../types/api.ts'
 import { charCount } from '../utils/authRules.ts'
 import {
@@ -244,7 +244,8 @@ export function ClarifyPage({ query, onDone, onBackToSearch }: Props) {
                     checked={draft.choices.includes(option)}
                     onChange={() => toggleChoice(option)}
                   />
-                  <span>{option}</span>
+                  {/* L6: 서버는 선택지 ID 를 주고 받는다 → 화면에는 표시 글자 */}
+                  <span>{labelOf(option)}</span>
                 </label>
               ))}
             </div>

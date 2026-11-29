@@ -28,7 +28,8 @@
 //     첫 질문에서 "이전" → 검색 화면 (문장 유지). 답은 결과 요청(answers)에만 쓰고 저장하지 않는다
 //   취향 설문 L3 (6단계): 검색 화면 버튼 · 머리말 "취향으로 찾기" → 설문(survey) → 결과 (추가 질문 없음)
 //     고른 것(surveyPrefs)은 앱이 켜져 있는 동안만 기억 (새로고침하면 사라짐, 저장하지 않음)
-//     설문 결과는 "마지막 검색 문장"(lastRequest)을 덮어쓰지 않는다 → 검색 화면에 "취향 선택: …"이 채워지지 않게
+//     설문 결과는 "마지막 검색 문장"(lastRequest)을 덮어쓰지 않는다 → 검색 화면의 문장이 그대로 남게
+//     L6: 설문은 문장 없이 preferences 만 보낸다 (분위기 · 주제는 ID)
 //
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 // 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → [알림] → 본문(main) → 꼬리말(SiteFooter)
@@ -56,7 +57,7 @@ import { ResultsPage } from './pages/ResultsPage.tsx'
 import { SearchPage } from './pages/SearchPage.tsx'
 import { SignupPage } from './pages/SignupPage.tsx'
 import { SurveyPage } from './pages/SurveyPage.tsx'
-import { buildSurveyQuery, emptyPreferences } from './constants/preferences.ts'
+import { emptyPreferences } from './constants/preferences.ts'
 import type { BookshelfBook, Preferences, RecommendRequest, User } from './types/api.ts'
 import {
   clearGoogleReturn,
@@ -387,9 +388,10 @@ function App() {
     go({ name: 'results', request })
   }
 
-  /** L3: 설문 "이 취향으로 추천 보기" → 결과 (문장은 고른 값으로 만들고, 고른 값은 preferences 로 따로) */
+  /** L3: 설문 "이 취향으로 추천 보기" → 결과
+   *  L6: 문장(query)은 보내지 않는다 (예전 "취향 선택: …" 문장 없앰). 고른 값은 preferences 로만 */
   function submitSurvey(preferences: Preferences) {
-    goResults({ query: buildSurveyQuery(preferences), preferences, top_k: 5 })
+    goResults({ preferences, top_k: 5 })
   }
 
   const goSurvey = () => go({ name: 'survey' })
@@ -479,7 +481,7 @@ function App() {
         {screen.name === 'clarify' && (
           <ClarifyPage
             key={searchId}
-            query={screen.base.query}
+            query={screen.base.query ?? ''} // 검색 화면에서 온 요청이라 문장이 늘 있음 (L6: 타입만 "없을 수도")
             onDone={(answers) => goResults({ ...screen.base, answers })}
             onBackToSearch={goSearch}
           />

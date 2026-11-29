@@ -7,7 +7,7 @@
 import {
   ANSWER_TEXT_MAX,
   CLARIFY_QUESTIONS,
-  GENRE_MAX,
+  labelOf,
   MAX_QUESTIONS,
   PREFERENCE_GROUPS,
   questionOf,
@@ -65,9 +65,9 @@ export function isValidAnswers(answers: unknown): answers is ClarifyAnswer[] {
 }
 
 /**
- * 설문 값이 규칙에 맞는지 (서버 schemas.Preferences 와 같음, L5)
- *   모르는 묶음 없음(옛 regions · forms · story_types 도 모르는 묶음), 목록 안 값만, 중복 없음,
- *   장르는 1~3개 필수. 분위기 · 주제는 생략하면 빈 목록
+ * 설문 값이 규칙에 맞는지 (서버 schemas.Preferences 와 같음, L5 → L6)
+ *   모르는 묶음 없음(옛 regions · forms · story_types 도 모르는 묶음), 목록 안 값만(분위기 · 주제는 ID), 중복 없음,
+ *   L6: 묶음마다 0~3개 (장르 필수 없앰). 생략한 묶음은 빈 목록. "셋 합 1개 이상"은 hasQueryOrPreferences 가 본다
  */
 export function isValidPreferences(value: unknown): value is Partial<Preferences> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
@@ -78,10 +78,30 @@ export function isValidPreferences(value: unknown): value is Partial<Preferences
     const values = record[group.key] ?? []
     if (!Array.isArray(values) || !values.every((v) => typeof v === 'string')) return false
     if (!noDuplicates(values) || !values.every((v) => group.options.includes(v))) return false
+    if (values.length > group.max) return false
   }
-  const genres = record.genres as string[] | undefined
-  return Array.isArray(genres) && genres.length >= 1 && genres.length <= GENRE_MAX
+  return true
 }
+
+/** 설문에서 고른 개수 (셋 합). 규칙에 맞는 값만 넣는다 */
+function preferenceCount(preferences: Partial<Preferences> | null | undefined): number {
+  if (!preferences) return 0
+  return PREFERENCE_GROUPS.reduce((n, g) => n + (preferences[g.key]?.length ?? 0), 0)
+}
+
+/**
+ * L6: 추천 요청에 문장이나 취향이 하나 이상 있는지 (서버 schemas.RecommendRequest 와 같음)
+ *   - 문장(query)을 보냈다면 앞뒤 공백을 뺀 1~500자여야 한다 (빈 글자 · 공백만은 "보낸 것"이라 틀림)
+ *   - 문장이 없으면 설문을 1개 이상 골라야 한다
+ */
+export function hasQueryOrPreferences(query: string | null | undefined, preferences: Partial<Preferences> | null | undefined): boolean {
+  if (query !== null && query !== undefined) {
+    const q = query.trim()
+    return q.length > 0 && [...q].length <= QUERY_MAX
+  }
+  return preferenceCount(preferences) > 0
+}
+const QUERY_MAX = 500 // 검색 문장 최대 길이 (서버 QueryText 와 같음)
 
 // ---------------------------------------------------------------------------
 // 추가 질문 판단 (Mock) — backend/app/clarifier.py 의 MockClarifier 와 같은 규칙
@@ -114,13 +134,14 @@ export function nextQuestion(query: string, answers: readonly ClarifyAnswer[]): 
 // 합친 문장 — backend/app/routers/recommend.py 의 build_recommender_query 와 같음
 // ---------------------------------------------------------------------------
 
-/** 원문 + 건너뛰지 않은 답마다 " / {질문 이름}: {고른 값들}, {직접 입력}" (답이 없으면 원문 그대로) */
+/** 원문 + 건너뛰지 않은 답마다 " / {질문 이름}: {고른 값들}, {직접 입력}" (답이 없으면 원문 그대로)
+ *  L6: 고른 값은 ID 로 오므로 화면 글자로 바꿔 넣는다 (서버와 같음, 추천기 안에서만 쓰는 문장) */
 export function buildRecommenderQuery(query: string, answers: readonly ClarifyAnswer[]): string {
   const parts = [query]
   for (const answer of answers) {
     if (answer.skipped) continue
     const text = normalizeAnswerText(answer.text)
-    const values = [...answer.choices, ...(text ? [text] : [])]
+    const values = [...answer.choices.map(labelOf), ...(text ? [text] : [])]
     parts.push(`${questionOf(answer.question_id).name}: ${values.join(', ')}`)
   }
   return parts.join(' / ')
@@ -130,11 +151,11 @@ export function buildRecommenderQuery(query: string, answers: readonly ClarifyAn
 // 화면 표시용 (서버에는 보내지 않음, L3 5단계)
 // ---------------------------------------------------------------------------
 
-/** 답 하나의 값들 (고른 것 + 직접 입력). 건너뛰었으면 빈 목록 */
+/** 답 하나의 값들을 화면 글자로 (고른 것 + 직접 입력). 건너뛰었으면 빈 목록. L6: 고른 ID 는 표시 글자로 */
 export function answerValues(answer: ClarifyAnswer): string[] {
   if (answer.skipped) return []
   const text = normalizeAnswerText(answer.text)
-  return [...answer.choices, ...(text ? [text] : [])]
+  return [...answer.choices.map(labelOf), ...(text ? [text] : [])]
 }
 
 /**

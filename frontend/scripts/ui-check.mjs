@@ -400,6 +400,20 @@ try {
   const holdings = await texts('.holding-list li')
   ok('mock: http 홈페이지 → "(홈페이지 링크 없음)"', holdings.some((t) => t.includes('(홈페이지 링크 없음)')), JSON.stringify(holdings))
 
+  // L6 새 점검 (김경 요청 11/29, 결정기록 L6 ④): 홈페이지 · 주소가 빈 글자("")인 도서관 = 실데이터 마포중앙도서관과 같은 모양
+  //   mock 의 [샘플] 사아도서관(SAMPLE004)이 「바다로 간 고양이」를 소장 → 상세에서 링크(a) 없이 이름 + "(홈페이지 링크 없음)"
+  await go(MOCK)
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length > 0`)
+  await ev(`[...document.querySelectorAll('.card')].find(c => c.textContent.includes('[샘플] 바다로 간 고양이'))?.click(), true`)
+  await waitFor(`document.querySelectorAll('.holding-list li').length > 0`)
+  const emptyHome = await ev(`(() => { const li = [...document.querySelectorAll('.holding-list li')].find(l => l.textContent.includes('[샘플] 사아도서관')); return li ? { text: li.textContent.trim(), links: li.querySelectorAll('a').length, emptyHref: document.querySelectorAll('.holding-list a[href=""]').length } : null })()`)
+  ok(
+    '[L6] mock: 홈페이지가 빈 글자인 도서관 → 링크(a) 없이 "[샘플] 사아도서관 … (홈페이지 링크 없음)", 빈 href 링크 없음',
+    !!emptyHome && emptyHome.links === 0 && emptyHome.emptyHref === 0 && emptyHome.text.includes('(홈페이지 링크 없음)'),
+    JSON.stringify(emptyHome),
+  )
+
   await go(MOCK + '?mock_fail=validation')
   await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   ok('?mock_fail=validation → "입력한 내용을 확인해 주세요"', await waitFor(`document.querySelector('.status-error .status-title')?.textContent === '입력한 내용을 확인해 주세요'`))
@@ -547,10 +561,11 @@ try {
     (await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))) &&
       (await ev(`document.querySelector('.clarify-query').textContent === ${JSON.stringify(`처음 요청: “${FUNNY}”`)} && document.querySelector('.clarify-desc')?.textContent === '조금 더 알려 주시면 더 잘 맞는 책을 찾을 수 있어요.'`)),
   )
+  // L6 허락분(11/29): 분위기 선택지 8개 → 설문 v3 9개 (개수를 확인하는 뜻은 그대로)
   ok(
-    '[L3] 질문 화면: 질문 제목에 초점 + fieldset/legend + 체크박스 8개 + 직접 입력 칸(라벨·100자)',
+    '[L3] 질문 화면: 질문 제목에 초점 + fieldset/legend + 체크박스 9개 + 직접 입력 칸(라벨·100자)',
     await ev(`(() => { const t = document.querySelector('.clarify-title'); const input = document.querySelector('.clarify-text input'); const label = document.querySelector('label[for="' + input.id + '"]')
-      return document.activeElement === t && !!document.querySelector('.clarify-question fieldset > legend') && document.querySelectorAll('.clarify-question fieldset input[type=checkbox]').length === 8
+      return document.activeElement === t && !!document.querySelector('.clarify-question fieldset > legend') && document.querySelectorAll('.clarify-question fieldset input[type=checkbox]').length === 9
         && label?.textContent === '원하는 답이 없다면 직접 적어 주세요 (선택, 100자까지)' && input.maxLength === 100 })()`),
   )
   await clarifyClick('다음')
@@ -558,34 +573,36 @@ try {
     '[L3] 아무것도 안 고르고 "다음" → 안내(role=alert), 같은 질문에 머묾',
     (await waitFor(`document.querySelector('.clarify-hint[role=alert]')?.textContent === ${JSON.stringify(CLARIFY_EMPTY_NEXT)}`)) && (await ev(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))),
   )
-  await pickChoice('유쾌하고 가벼운')
+  // L6 허락분(11/29): 이 묶음의 선택지 글자를 설문 v3 로 (유쾌하고 가벼운 → 밝고 유쾌한, 가족 → 가족과 부모·자녀,
+  //   위로와 공감 → 따뜻하고 위로되는). 누르는 순서 · 확인하는 뜻은 그대로
+  await pickChoice('밝고 유쾌한')
   await clarifyClick('다음')
   ok(
     '[L3] 분위기를 고르고 "다음" → 질문 2(이야기) "추가 질문 2 / 최대 2", 버튼은 "책 추천받기", 고른 답 요약',
     (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) &&
-      (await ev(`document.querySelector('.clarify-question button[type=submit]').textContent === '책 추천받기' && [...document.querySelectorAll('.clarify-query')].some(p => p.textContent === '고른 답: 분위기 – 유쾌하고 가벼운')`)),
+      (await ev(`document.querySelector('.clarify-question button[type=submit]').textContent === '책 추천받기' && [...document.querySelectorAll('.clarify-query')].some(p => p.textContent === '고른 답: 분위기 – 밝고 유쾌한')`)),
   )
-  await pickChoice('가족')
+  await pickChoice('가족과 부모·자녀')
   await clarifyClick('이전')
-  const backKeeps = (await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))) && JSON.stringify(await checkedChoices()) === JSON.stringify(['유쾌하고 가벼운'])
+  const backKeeps = (await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))) && JSON.stringify(await checkedChoices()) === JSON.stringify(['밝고 유쾌한'])
   ok('[L3] 질문 2에서 "이전" → 질문 1, 고른 답 유지', backKeeps, JSON.stringify(await checkedChoices()))
   await clarifyClick('다음')
   ok(
-    '[L3] 바꾸지 않고 다시 "다음" → 질문 2, 고르던 답("가족") 유지',
-    (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) && JSON.stringify(await checkedChoices()) === JSON.stringify(['가족']),
+    '[L3] 바꾸지 않고 다시 "다음" → 질문 2, 고르던 답("가족과 부모·자녀") 유지',
+    (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) && JSON.stringify(await checkedChoices()) === JSON.stringify(['가족과 부모·자녀']),
   )
   await clarifyClick('이전')
   await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
-  await pickChoice('유쾌하고 가벼운') // 끄기
-  await pickChoice('위로와 공감')
+  await pickChoice('밝고 유쾌한') // 끄기
+  await pickChoice('따뜻하고 위로되는')
   await clarifyClick('다음')
   ok(
     '[L3] 앞 답을 바꾸고 "다음" → 다시 판단, 뒤 답은 지워짐 (요약도 새 답)',
     (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) &&
       JSON.stringify(await checkedChoices()) === '[]' &&
-      (await ev(`[...document.querySelectorAll('.clarify-query')].some(p => p.textContent === '고른 답: 분위기 – 위로와 공감')`)),
+      (await ev(`[...document.querySelectorAll('.clarify-query')].some(p => p.textContent === '고른 답: 분위기 – 따뜻하고 위로되는')`)),
   )
-  await pickChoice('가족')
+  await pickChoice('가족과 부모·자녀')
   await setClarifyText('비 오는 날')
   const countOk = await ev(`document.querySelector('.clarify-count')?.textContent === '6 / 100자'`)
   await clarifyClick('책 추천받기')
@@ -594,7 +611,7 @@ try {
     countOk &&
       (await waitFor(`document.querySelectorAll('.card').length > 0`)) &&
       (await texts('.results-query strong'))[0] === FUNNY &&
-      (await answersLine()) === '추가로 고른 취향: 분위기 – 위로와 공감, 이야기 – 가족, 비 오는 날',
+      (await answersLine()) === '추가로 고른 취향: 분위기 – 따뜻하고 위로되는, 이야기 – 가족과 부모·자녀, 비 오는 날',
     String(await answersLine()),
   )
   await shot('16_results_with_answers_1280')
@@ -602,11 +619,11 @@ try {
   await go(MOCK)
   await startClarify('긴장감 있는 소설')
   const themeFirst = (await waitFor(isQuestion(Q_THEME, '추가 질문 1 / 최대 2'))) && (await ev(`document.querySelector('.clarify-question button[type=submit]').textContent === '다음'`))
-  await pickChoice('희망과 꿈')
+  await pickChoice('성장과 자아 찾기') // L6 허락분(11/29): 희망과 꿈 → 설문 v3 성장과 자아 찾기
   await clarifyClick('다음')
   ok(
-    '[L3] "긴장감 있는 소설" → 이야기 질문 1번만 → 결과 (요약 "이야기 – 희망과 꿈")',
-    themeFirst && (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === '추가로 고른 취향: 이야기 – 희망과 꿈',
+    '[L3] "긴장감 있는 소설" → 이야기 질문 1번만 → 결과 (요약 "이야기 – 성장과 자아 찾기")',
+    themeFirst && (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === '추가로 고른 취향: 이야기 – 성장과 자아 찾기',
     String(await answersLine()),
   )
 
@@ -637,14 +654,14 @@ try {
   await go(MOCK)
   await startClarify(FUNNY)
   await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
-  await pickChoice('몰입감 있는')
+  await pickChoice('긴장감 있고 몰입되는') // L6 허락분(11/29): 몰입감 있는 → 긴장감 있고 몰입되는
   await clarifyClick('다음')
   await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))
-  await pickChoice('가족') // 고르기만 하고 내지 않음 → 결과에 들어가지 않음
+  await pickChoice('가족과 부모·자녀') // 고르기만 하고 내지 않음 → 결과에 들어가지 않음
   await clarifyClick('지금 바로 추천받기')
   ok(
     '[L3] 질문 2에서 "지금 바로 추천받기" → 지금까지의 답(분위기)만으로 결과',
-    (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === '추가로 고른 취향: 분위기 – 몰입감 있는',
+    (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === '추가로 고른 취향: 분위기 – 긴장감 있고 몰입되는',
     String(await answersLine()),
   )
 
@@ -678,7 +695,7 @@ try {
   await press('Tab')
   const tabToFirst = await ev(`document.activeElement === document.querySelector('.choice-chip input')`)
   await press('Space')
-  const spaceChecked = JSON.stringify(await checkedChoices()) === JSON.stringify(['따뜻하고 잔잔한'])
+  const spaceChecked = JSON.stringify(await checkedChoices()) === JSON.stringify(['따뜻하고 위로되는']) // L6 허락분: 첫 선택지 글자
   for (let i = 0; i < 15 && !(await ev(`document.activeElement?.textContent === '다음'`)); i++) await press('Tab')
   await press('Enter')
   ok(
@@ -700,7 +717,14 @@ try {
   await go(REAL)
   await startClarify(FUNNY)
   await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
-  await pickChoice('유쾌하고 가벼운')
+  // L6 새 점검: 실제 서버는 선택지를 ID 로 주는데, 화면에는 표시 글자가 보인다 (ID 글자가 그대로 보이지 않음)
+  const realChips = await ev(`[...document.querySelectorAll('.clarify-question .choice-chip')].map(c => c.textContent.trim())`)
+  ok(
+    '[L6] (real) 추가 질문 선택지: 서버가 준 ID 대신 표시 글자 9개 (첫 칸 "따뜻하고 위로되는", 영어 ID 없음)',
+    realChips.length === 9 && realChips[0] === '따뜻하고 위로되는' && !realChips.some((t) => /^[a-z_]+$/.test(t)),
+    JSON.stringify(realChips),
+  )
+  await pickChoice('밝고 유쾌한') // L6 허락분(11/29, 결정기록 L6 ⑯-1): 유쾌하고 가벼운 → 밝고 유쾌한 (서버가 ID 로 주는 선택지를 화면이 글자로 보여 줌)
   const clarifyPosts = []
   const countClarify = (m) => {
     if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && m.params.request.url.endsWith('/api/preferences/clarify')) clarifyPosts.push(m.params.request.postData ?? '')
@@ -727,31 +751,68 @@ try {
       (await ev(`document.querySelector('.survey-desc')?.textContent === '끌리는 것을 골라 주세요. 여러 개 골라도 돼요.' && [...document.querySelectorAll('.site-nav-button')].find(b => b.textContent === '취향으로 찾기')?.getAttribute('aria-current') === 'page'`)),
   )
   // L5 허락분(11/26): 5묶음 → 3묶음 (언어권 · 형식 삭제, 이야기 유형 6개 → 세부 장르 14개). 묶음 · 개수를 확인하는 뜻은 그대로
+  // L6 허락분(11/29): 분위기 · 주제 8 · 6개 → 설문 v3 9 · 16개 (묶음 · 개수를 확인하는 뜻은 그대로)
   ok(
-    '[L3] 설문: 3묶음 fieldset/legend "01 세부 장르" ~ "03 관심 주제", 체크박스 14·8·6개',
-    await ev(`JSON.stringify([...document.querySelectorAll('.survey-group')].map(f => [f.querySelector(':scope > legend')?.textContent, f.querySelectorAll('input[type=checkbox]').length])) === ${JSON.stringify(JSON.stringify([['01 세부 장르', 14], ['02 글의 분위기', 8], ['03 관심 주제', 6]]))}`),
+    '[L3] 설문: 3묶음 fieldset/legend "01 세부 장르" ~ "03 관심 주제", 체크박스 14·9·16개',
+    await ev(`JSON.stringify([...document.querySelectorAll('.survey-group')].map(f => [f.querySelector(':scope > legend')?.textContent, f.querySelectorAll('input[type=checkbox]').length])) === ${JSON.stringify(JSON.stringify([['01 세부 장르', 14], ['02 글의 분위기', 9], ['03 관심 주제', 16]]))}`),
     JSON.stringify(await ev(`[...document.querySelectorAll('.survey-group legend')].map(l => l.textContent)`)),
+  )
+  // L6 새 점검: 분위기 · 주제 칩은 서버 ID 가 아니라 표시 글자 (설문 v3 원본 순서)
+  const MOODS_9 = ['따뜻하고 위로되는', '밝고 유쾌한', '잔잔하고 서정적인', '감동적이고 뭉클한', '설레고 낭만적인', '긴장감 있고 몰입되는', '어둡고 무거운', '신비롭고 상상력을 자극하는', '생각할 거리를 주는']
+  const chipLabelsOf = (n) => ev(`[...document.querySelectorAll('.survey-group')][${n}].querySelectorAll('.choice-chip input + span').length ? [...[...document.querySelectorAll('.survey-group')][${n}].querySelectorAll('.choice-chip input + span')].map(s => s.textContent) : []`)
+  const moodLabels = await chipLabelsOf(1)
+  const topicLabels = await chipLabelsOf(2)
+  ok(
+    '[L6] 분위기 9개 · 주제 16개: 표시 글자 · 원본 순서 (주제 첫 칸 "사랑과 연애", 끝 칸 "문학과 예술")',
+    JSON.stringify(moodLabels) === JSON.stringify(MOODS_9) && topicLabels.length === 16 && topicLabels[0] === '사랑과 연애' && topicLabels[15] === '문학과 예술',
+    JSON.stringify([moodLabels, topicLabels]),
   )
   // L5: 장르 14개가 서버와 글자 하나까지 같은 순서
   const GENRES_14 = ['로맨스', '판타지·무협', 'SF', '추리·스릴러', '공포·호러', '역사·전쟁', '모험', '성장·가족', '일상·힐링', '사회·심리', '동화·그림책', '에세이·기록', '시·희곡', '문학 비평·작법']
   const genreLabels = await ev(`[...document.querySelectorAll('.survey-group:first-of-type .choice-chip')].map(c => c.querySelector('input + span').textContent)`)
   ok('[L5] 세부 장르 14개: 서버와 같은 글자 · 같은 순서', JSON.stringify(genreLabels) === JSON.stringify(GENRES_14), JSON.stringify(genreLabels))
   const bar0 = await surveyBar()
-  // L5 허락분(11/26): 안내 문구 "하나 이상 골라 주세요." → "장르를 하나 이상 골라 주세요." (장르가 필수가 됨)
+  // L5 허락분(11/26): "하나 이상 골라 주세요." → "장르를 하나 이상 골라 주세요."
+  // L6 허락분(11/29): 장르가 필수가 아니게 되어 다시 "하나 이상 골라 주세요." (셋 합 1개 이상)
   ok(
-    '[L3] 아무것도 안 고름 → "0개 골랐어요", 추천 보기·초기화 막힘, "장르를 하나 이상 골라 주세요."',
-    bar0.count === '0개 골랐어요' && bar0.submit === true && bar0.reset === true && bar0.hint === '장르를 하나 이상 골라 주세요.',
+    '[L3] 아무것도 안 고름 → "0개 골랐어요", 추천 보기·초기화 막힘, "하나 이상 골라 주세요."',
+    bar0.count === '0개 골랐어요' && bar0.submit === true && bar0.reset === true && bar0.hint === '하나 이상 골라 주세요.',
     JSON.stringify(bar0),
   )
-  // L5 새 점검: 분위기 · 주제만 골라도 장르가 없으면 버튼이 막힘
-  await pickChip('위로와 공감')
-  await pickChip('가족')
+  // L6 허락분(11/29): L5 점검 "장르 없이 분위기 · 주제만 → 막힘"을 새 규칙(셋 합 1개 이상이면 됨)으로
+  await pickChip('따뜻하고 위로되는')
+  await pickChip('가족과 부모·자녀')
   const barNoGenre = await surveyBar()
   ok(
-    '[L5] 장르 없이 분위기 · 주제만 2개 → "2개 골랐어요", 추천 보기는 막힘 + "장르를 하나 이상 골라 주세요.", 초기화는 됨',
-    barNoGenre.count === '2개 골랐어요' && barNoGenre.submit === true && barNoGenre.reset === false && barNoGenre.hint === '장르를 하나 이상 골라 주세요.' && (await submitSurvey()) === false,
+    '[L6] 장르 없이 분위기 · 주제만 2개 → "2개 골랐어요", 추천 보기를 누를 수 있음, 안내 없음',
+    barNoGenre.count === '2개 골랐어요' && barNoGenre.submit === false && barNoGenre.reset === false && barNoGenre.hint === null,
     JSON.stringify(barNoGenre),
   )
+  await clickText('.survey-bar button', '선택 초기화')
+
+  // ----- L6 새 점검: 분위기 · 주제도 3개까지 (4번째는 안 골라지고 그 묶음 아래 안내) -----
+  const groupLimit = (key) => ev(`document.querySelector('.survey-limit[data-group="${key}"]')?.textContent ?? null`)
+  for (const label of ['따뜻하고 위로되는', '밝고 유쾌한', '감동적이고 뭉클한']) await pickChip(label)
+  await pickChip('어둡고 무거운')
+  ok(
+    '[L6] 4번째 분위기를 누르면 안 골라지고 "분위기는 3개까지 고를 수 있어요" (role=status), 3개는 그대로',
+    !(await surveyChecked()).includes('어둡고 무거운') && (await groupLimit('moods')) === '분위기는 3개까지 고를 수 있어요' &&
+      (await ev(`document.querySelector('.survey-limit[data-group="moods"]')?.getAttribute('role') === 'status'`)) &&
+      JSON.stringify(await surveyChecked()) === JSON.stringify(['따뜻하고 위로되는', '밝고 유쾌한', '감동적이고 뭉클한']) &&
+      (await groupLimit('genres')) === '' && (await groupLimit('topics')) === '',
+    JSON.stringify([await groupLimit('moods'), await surveyChecked()]),
+  )
+  for (const label of ['사랑과 연애', '가족과 부모·자녀', '과학과 미래']) await pickChip(label)
+  await pickChip('문학과 예술')
+  ok(
+    '[L6] 4번째 주제를 누르면 안 골라지고 "주제는 3개까지 고를 수 있어요", 분위기 안내는 사라짐',
+    !(await surveyChecked()).includes('문학과 예술') && (await groupLimit('topics')) === '주제는 3개까지 고를 수 있어요' && (await groupLimit('moods')) === '' &&
+      (await surveyBar()).count === '6개 골랐어요',
+    JSON.stringify([await groupLimit('topics'), await surveyChecked()]),
+  )
+  await pickChip('감동적이고 뭉클한') // 하나 빼면
+  await pickChip('어둡고 무거운') // 다시 고를 수 있음
+  ok('[L6] 분위기 하나를 빼면 다시 고를 수 있음', (await surveyChecked()).includes('어둡고 무거운') && (await groupLimit('topics')) === '')
   await clickText('.survey-bar button', '선택 초기화')
   // L5 허락분(11/26): 한국문학 · 소설 → 로맨스 · SF
   await pickChip('로맨스')
@@ -800,12 +861,13 @@ try {
   await clickText('.site-nav-button', '취향으로 찾기')
   ok('[L3] 새로고침하면 고른 것이 사라짐 (저장하지 않음)', (await waitFor(onSurvey)) && JSON.stringify(await surveyChecked()) === '[]')
   // L5 허락분(11/26): 한국문학 · 소설 · 성장 · 따뜻하고 잔잔한(1권) → 성장·가족 · 로맨스(순위) · 따뜻하고 잔잔한([샘플] 3권, 거르지 않음)
-  for (const label of ['성장·가족', '로맨스', '따뜻하고 잔잔한']) await pickChip(label)
+  // L6 허락분(11/29): 따뜻하고 잔잔한 → 설문 v3 따뜻하고 위로되는 (화면 글자, 서버에는 ID)
+  for (const label of ['성장·가족', '로맨스', '따뜻하고 위로되는']) await pickChip(label)
   await submitSurvey()
   ok(
-    '[L3] 설문 → 결과 (추가 질문 없음): "고른 취향: 성장·가족, 로맨스, 따뜻하고 잔잔한"(장르는 순위 순) + "취향 다시 고르기", [샘플] 3권',
+    '[L3] 설문 → 결과 (추가 질문 없음): "고른 취향: 성장·가족, 로맨스, 따뜻하고 위로되는"(장르는 순위 순) + "취향 다시 고르기", [샘플] 3권',
     (await waitFor(`document.querySelectorAll('.card').length === 3`)) &&
-      (await preferencesLine()) === '고른 취향: 성장·가족, 로맨스, 따뜻하고 잔잔한' &&
+      (await preferencesLine()) === '고른 취향: 성장·가족, 로맨스, 따뜻하고 위로되는' &&
       (await ev(`[...document.querySelectorAll('.results-intro button')].some(b => b.textContent === '취향 다시 고르기') && !document.querySelector('.results-answers') && !document.querySelector('.clarify')`)),
     String(await preferencesLine()),
   )
@@ -813,7 +875,7 @@ try {
   await clickText('.results-intro button', '취향 다시 고르기')
   ok(
     '[L3] 결과의 "취향 다시 고르기" → 설문, 고른 것 그대로 (장르 순위도)',
-    (await waitFor(onSurvey)) && JSON.stringify(await surveyChecked()) === JSON.stringify(['로맨스', '성장·가족', '따뜻하고 잔잔한']) &&
+    (await waitFor(onSurvey)) && JSON.stringify(await surveyChecked()) === JSON.stringify(['로맨스', '성장·가족', '따뜻하고 위로되는']) &&
       JSON.stringify(await genreRanks()) === JSON.stringify([['성장·가족', '1순위'], ['로맨스', '2순위']]),
   )
 
@@ -847,21 +909,43 @@ try {
   await waitFor(onSurvey)
   await pickChip('모험')
   await pickChip('성장·가족')
-  await pickChip('따뜻하고 잔잔한')
+  await pickChip('따뜻하고 위로되는') // L6 허락분(11/29, 결정기록 L6 ⑯-2): 따뜻하고 잔잔한 → 따뜻하고 위로되는
+  // L6 새 점검: 설문이 보내는 요청 본문 (문장 없음, 분위기는 ID) — 화면이 보낸 것을 옆에서 읽기만 함
+  const surveyBodies = []
+  const readSurveyBody = (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && m.params.request.url.endsWith('/api/recommend')) surveyBodies.push(m.params.request.postData ?? '')
+  }
+  eventHandlers.push(readSurveyBody)
   await submitSurvey()
   ok(
-    '[L3] (real) 설문 모험 · 성장·가족 + 따뜻하고 잔잔한 → 서버 200, [샘플] 3권 + "고른 취향: 모험, 성장·가족, 따뜻하고 잔잔한"',
-    (await waitFor(`document.querySelectorAll('.card').length === 3`)) && (await preferencesLine()) === '고른 취향: 모험, 성장·가족, 따뜻하고 잔잔한',
+    '[L3] (real) 설문 모험 · 성장·가족 + 따뜻하고 위로되는 → 서버 200, [샘플] 3권 + "고른 취향: 모험, 성장·가족, 따뜻하고 위로되는"',
+    (await waitFor(`document.querySelectorAll('.card').length === 3`)) && (await preferencesLine()) === '고른 취향: 모험, 성장·가족, 따뜻하고 위로되는',
     JSON.stringify(await texts('.card-title')),
   )
-  // L5 새 점검: 실제 서버가 옛 묶음 · 장르 4개 · 장르 없음을 422 로 거절 (브라우저에서 직접 보냄, 화면은 거치지 않음)
+  eventHandlers.splice(eventHandlers.indexOf(readSurveyBody), 1)
+  const sentBody = (() => { try { return JSON.parse(surveyBodies[0] ?? 'null') } catch { return null } })()
+  ok(
+    '[L6] (real) 설문 요청: query 칸 없음("취향 선택: …" 문장 안 만듦), 분위기는 ID ["warm_comforting"], 장르는 순위 순 이름',
+    !!sentBody && !('query' in sentBody) && JSON.stringify(sentBody.preferences) === JSON.stringify({ genres: ['모험', '성장·가족'], moods: ['warm_comforting'], topics: [] }) &&
+      !JSON.stringify(sentBody).includes('취향 선택'),
+    String(surveyBodies[0]),
+  )
+  // L5 새 점검 → L6 허락분(11/29, 결정기록 L6 ⑯-3): 예전 "장르 없음 → 422"는 옛 분위기 글자 때문에 422 였음 (이유가 바뀐 통과)
+  //   → 새 규칙으로 나눠 확인: 장르 없음 + 새 ID → 200 / 옛 글자 → 422 / 문장 · 취향 둘 다 없음 → 422
   const realStatuses = await ev(`Promise.all([
     { query: '취향 선택', preferences: { regions: ['한국문학'] } },
     { query: '취향 선택', preferences: { genres: ['로맨스', 'SF', '모험', '공포·호러'] } },
-    { query: '취향 선택', preferences: { genres: [], moods: ['위로와 공감'] } },
+    { preferences: { genres: [], moods: ['warm_comforting'] } },
+    { preferences: { moods: ['위로와 공감'] } },
+    { preferences: {} },
+    { preferences: { moods: ['warm_comforting', 'moving', 'romantic', 'dark_heavy'] } },
     { query: '취향 선택', preferences: { genres: ['문학 비평·작법', '로맨스', 'SF'] } },
   ].map(b => fetch('/api/recommend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.status)))`)
-  ok('[L5] (real) 서버: 옛 regions · 장르 4개 · 장르 없음 → 422, 장르 3개 → 200', JSON.stringify(realStatuses) === JSON.stringify([422, 422, 422, 200]), JSON.stringify(realStatuses))
+  ok(
+    '[L6] (real) 서버: 옛 regions · 장르 4개 → 422, 장르 없이 분위기 ID → 200, 옛 분위기 글자 · 문장도 취향도 없음 · 분위기 4개 → 422, 장르 3개 → 200',
+    JSON.stringify(realStatuses) === JSON.stringify([422, 422, 200, 422, 422, 422, 200]),
+    JSON.stringify(realStatuses),
+  )
 
   // 설문 "이 취향으로 추천 보기"를 두 번 눌러도 결과 화면은 한 번만 열림 (실제 백엔드, 추천 요청 수를 셈)
   //   검색 버튼 점검과 같은 방식: 개발 서버는 StrictMode 로 결과 화면 요청이 두 번 갈 수 있어 "한 번 누를 때와 같은 수"로 비교
@@ -1165,14 +1249,22 @@ try {
   )
   ok(
     '[L3][구글 복귀] 상세에서 간 저장 값(추가 질문 답 포함) → 상세가 아니라 결과 화면, 답 요약 그대로',
-    (await returnAfterFailedGoogle(savedBase({ screen: 'detail', query: FUNNY, answers: [{ question_id: 'mood', choices: ['위로와 공감'], text: null, skipped: false }] }))) === 'results' &&
-      (await waitFor(`document.querySelector('.results-answers')?.textContent === '추가로 고른 취향: 분위기 – 위로와 공감'`)),
+    // L6 허락분(11/29): 저장된 답의 선택지를 ID 로 (위로와 공감 → warm_comforting, 화면 요약은 표시 글자)
+    (await returnAfterFailedGoogle(savedBase({ screen: 'detail', query: FUNNY, answers: [{ question_id: 'mood', choices: ['warm_comforting'], text: null, skipped: false }] }))) === 'results' &&
+      (await waitFor(`document.querySelector('.results-answers')?.textContent === '추가로 고른 취향: 분위기 – 따뜻하고 위로되는'`)),
   )
   // L5 허락분(11/26): 저장 값 { regions: ['한국문학'] } → { genres: ['SF', '로맨스'] } (묶음 일부만 저장한 뜻은 그대로, 순위 순서도 확인)
+  // L6 허락분(11/29): 설문 결과는 문장이 없음 → 저장 값 query '취향 선택: SF, 로맨스' → null
   ok(
     '[L3][구글 복귀] 설문 결과 저장 값(묶음 일부만) → 결과 화면 "고른 취향: SF, 로맨스"',
-    (await returnAfterFailedGoogle(savedBase({ query: '취향 선택: SF, 로맨스', preferences: { genres: ['SF', '로맨스'] } }))) === 'results' &&
+    (await returnAfterFailedGoogle(savedBase({ query: null, preferences: { genres: ['SF', '로맨스'] } }))) === 'results' &&
       (await waitFor(`document.querySelector('.results-preferences')?.textContent === '고른 취향: SF, 로맨스'`)),
+  )
+  // L6 새 점검: 장르 없이 분위기만 고른 설문 결과도 돌아오면 결과 화면 (예전에는 버리던 값)
+  ok(
+    '[L6][구글 복귀] 장르 없이 분위기 ID 만 저장한 설문 결과 → 결과 화면 "고른 취향: 따뜻하고 위로되는"',
+    (await returnAfterFailedGoogle(savedBase({ query: null, preferences: { moods: ['warm_comforting'] } }))) === 'results' &&
+      (await waitFor(`document.querySelector('.results-preferences')?.textContent === '고른 취향: 따뜻하고 위로되는'`)),
   )
   const badSaved = [
     ['빈 문장', savedBase({ query: '' })],
@@ -1181,21 +1273,28 @@ try {
     ['문장 없음(L2 키 3개)', { screen: 'results', isbn13: null, savedAt: Date.now() }],
     ['모르는 질문 id', savedBase({ answers: [{ question_id: 'genre', choices: [], text: null, skipped: true }] })],
     ['답 3개', savedBase({ answers: ['mood', 'theme', 'mood'].map((q) => ({ question_id: q, choices: [], text: null, skipped: true })) })],
-    ['선택지 밖 답', savedBase({ answers: [{ question_id: 'mood', choices: ['가족'], text: null, skipped: false }] })],
+    // L6 허락분(11/29): 옛 '가족'(이야기 선택지) → 새 이야기 ID 'family' 를 분위기 답에 (다른 질문의 선택지라는 뜻 그대로)
+    ['선택지 밖 답', savedBase({ answers: [{ question_id: 'mood', choices: ['family'], text: null, skipped: false }] })],
     ['목록 밖 설문 값', savedBase({ preferences: { genres: ['판타지'] } })], // L5 허락분(11/26): regions 중국문학 → 옛 이야기 유형 이름
-    ['아무것도 안 고른 설문', savedBase({ preferences: {} })],
+    // L6 허락분(11/29): 문장('모험')이 있으면 설문을 안 골라도 맞는 값이 됨 → 문장도 없는 경우로 (아무것도 없는 요청이라는 뜻 그대로)
+    ['아무것도 안 고른 설문 (문장도 없음)', savedBase({ query: null, preferences: {} })],
     ['10분 지남', savedBase({ savedAt: Date.now() - 11 * 60 * 1000 })],
     // L5 새로: 옛 모양 · 장르 규칙
     ['옛 모양 (regions)', savedBase({ preferences: { regions: ['한국문학'], forms: [], story_types: [], moods: [], topics: [] } })],
     ['옛 모양 (story_types)', savedBase({ preferences: { genres: ['로맨스'], story_types: ['성장'] } })],
     ['장르 4개', savedBase({ preferences: { genres: ['로맨스', 'SF', '모험', '공포·호러'] } })],
-    ['장르 없이 분위기만', savedBase({ preferences: { genres: [], moods: ['위로와 공감'] } })],
+    // L6 허락분(11/29): '장르 없이 분위기만'은 이제 맞는 값(위 [L6] 점검) → 옛 분위기 글자로 (이유가 바뀐 통과를 바로잡음, 결정기록 L6 ⑯)
+    ['옛 분위기 글자 (L3~L5)', savedBase({ preferences: { moods: ['위로와 공감'] } })],
     ['장르 중복', savedBase({ preferences: { genres: ['SF', 'SF'] } })],
+    // L6 새로: 분위기 · 주제 개수 · 문장 규칙
+    ['분위기 4개', savedBase({ preferences: { moods: ['warm_comforting', 'moving', 'romantic', 'dark_heavy'] } })],
+    ['주제 4개', savedBase({ preferences: { topics: ['family', 'history', 'love_romance', 'science_future'] } })],
+    ['문장도 설문도 없음', savedBase({ query: null, preferences: null })],
   ]
   const badResults = []
   for (const [label, value] of badSaved) badResults.push([label, await returnAfterFailedGoogle(value)])
   ok(
-    '[L3][구글 복귀] 저장 값이 규칙에 안 맞으면 통째로 버리고 검색 화면 (15가지, L5에서 옛 모양 · 장르 규칙 5가지 추가)', // L5 허락분(11/26): 이름의 개수만 바꿈
+    '[L3][구글 복귀] 저장 값이 규칙에 안 맞으면 통째로 버리고 검색 화면 (18가지, L5 옛 모양 · 장르 5가지, L6 분위기 · 주제 개수 · 문장 3가지 추가)', // L5 · L6 허락분: 이름의 개수만 바꿈
     badResults.every(([, where]) => where === 'search'),
     JSON.stringify(badResults.filter(([, where]) => where !== 'search')),
   )
@@ -1288,7 +1387,8 @@ try {
   await clickText('.site-header button', '구글 독자님')
   ok('[L3][real] 구글 회원의 내 정보: 닉네임 "구글 독자" · 로그인 방식 "구글 로그인"', await waitFor(`document.querySelector('.myinfo-nickname')?.textContent === '구글 독자' && document.querySelector('.myinfo-method')?.textContent === '구글 로그인'`))
   // L5 허락분(11/26): 저장 값을 새 3묶음으로, [샘플] 1권(한국문학 거르기) → 3권(거르지 않음)
-  await setGoogleSaved({ screen: 'results', isbn13: null, query: '취향 선택: 로맨스', answers: [], preferences: { genres: ['로맨스'], moods: [], topics: [] }, savedAt: Date.now() })
+  // L6 허락분(11/29): 설문 결과는 문장이 없음 → query '취향 선택: 로맨스' → null
+  await setGoogleSaved({ screen: 'results', isbn13: null, query: null, answers: [], preferences: { genres: ['로맨스'], moods: [], topics: [] }, savedAt: Date.now() })
   await go(REAL + '?google=ok')
   ok(
     '[L3][real][구글 복귀] 설문 결과에서 구글 성공 (담을 책 없음) → 결과 "고른 취향: 로맨스" 3권 + "구글로 로그인했어요."',

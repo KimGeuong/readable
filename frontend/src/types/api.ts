@@ -17,8 +17,9 @@ export interface Holding {
 
 /** schemas.RecommendRequest: POST /api/recommend 요청 본문 */
 export interface RecommendRequest {
-  /** 읽고 싶은 책 설명 (필수, 1글자 이상) */
-  query: string
+  /** 읽고 싶은 책 설명 (L6: 선택. 보내면 앞뒤 공백을 뺀 1~500자. 취향 설문만 보낼 때는 칸을 빼고 보냄)
+   *  문장도 취향(preferences 셋 합 1개 이상)도 없으면 서버가 422 */
+  query?: string | null
   /** 장르 (선택). KDC 앞자리 숫자('8') 또는 이름('문학') */
   genre?: string | null
   /** 도서관 코드 목록 (선택) */
@@ -138,7 +139,7 @@ export type ClarifyQuestionId = 'mood' | 'theme'
 /** schemas.ClarifyAnswer: 추가 질문에 대한 답 하나 */
 export interface ClarifyAnswer {
   question_id: ClarifyQuestionId
-  /** 고른 선택지 (그 질문의 선택지 안의 값만, 중복 금지) */
+  /** 고른 선택지 ID (그 질문의 선택지 안의 값만, 중복 금지. L6: 예 warm_comforting) */
   choices: string[]
   /** 직접 입력 (앞뒤 공백을 뺀 1~100자, 없으면 null) */
   text: string | null
@@ -149,7 +150,7 @@ export interface ClarifyAnswer {
 /** 설문 묶음 이름 (schemas.Preferences 의 칸 이름, L5: 언어권 · 형식 삭제, story_types → genres) */
 export type PreferenceKey = 'genres' | 'moods' | 'topics'
 
-/** schemas.Preferences: 취향 설문에서 고른 값 (genres 1~3개 필수 · 순서 = 순위, moods · topics 선택) */
+/** schemas.Preferences: 취향 설문에서 고른 값 (L6: 묶음마다 0~3개, genres 는 이름 · 순서 = 순위, moods · topics 는 ID) */
 export type Preferences = Record<PreferenceKey, string[]>
 
 /** schemas.ClarifyRequest: POST /api/preferences/clarify 요청 본문 */
@@ -162,6 +163,7 @@ export interface ClarifyRequest {
 export interface ClarifyQuestion {
   id: ClarifyQuestionId
   text: string
+  /** 선택지 ID (L6). 화면에는 constants/preferences.ts 의 labelOf 로 글자를 보여 준다 */
   options: string[]
   multiple: boolean
 }

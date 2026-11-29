@@ -9,7 +9,7 @@ import { BookCard } from '../components/BookCard.tsx'
 import { EmptyState } from '../components/status/EmptyState.tsx'
 import { ErrorState } from '../components/status/ErrorState.tsx'
 import { LoadingState } from '../components/status/LoadingState.tsx'
-import { selectedValues } from '../constants/preferences.ts'
+import { selectedLabels } from '../constants/preferences.ts'
 import { useApi } from '../hooks/useApi.ts'
 import type { RecommendRequest } from '../types/api.ts'
 import { toUserMessage } from '../utils/errorMessage.ts'
@@ -83,12 +83,12 @@ export function ResultsPage({
               6단계에서 장르 드롭다운을 없애며 "· 장르" 표시도 뺌 */}
           {fromSurvey && request.preferences ? (
             <p className="results-query results-preferences">
-              고른 취향: <strong>{selectedValues(request.preferences).join(', ')}</strong>
+              고른 취향: <strong>{selectedLabels(request.preferences).join(', ')}</strong>
             </p>
           ) : (
             <>
               <p className="results-query">
-                처음 요청: “<strong>{request.query}</strong>”
+                처음 요청: “<strong>{request.query ?? ''}</strong>”
               </p>
               {answersSummary && <p className="results-query results-answers">추가로 고른 취향: {answersSummary}</p>}
             </>

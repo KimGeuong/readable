@@ -13,7 +13,7 @@
 import { emptyPreferences } from '../constants/preferences.ts'
 import type { ClarifyAnswer, Preferences, RecommendRequest } from '../types/api.ts'
 import { charCount } from './authRules.ts'
-import { isValidAnswers, isValidPreferences } from './preferenceRules.ts'
+import { hasQueryOrPreferences, isValidAnswers, isValidPreferences } from './preferenceRules.ts'
 
 const STORAGE_KEY = 'readable_google_return'
 const MAX_AGE_MS = 10 * 60 * 1000 // 10분 지나면 무시 (서버의 임시 쿠키 10분과 같게)
@@ -23,9 +23,10 @@ const QUERY_MAX = 500 // 검색 문장 최대 길이 (서버 QueryText 와 같�
 export type GoogleReturnScreen = 'search' | 'results' | 'detail' | 'bookshelf'
 const SCREENS: GoogleReturnScreen[] = ['search', 'results', 'detail', 'bookshelf']
 
-/** L3: 결과 화면을 다시 만들 검색 내용 (서버에 다시 보낼 값만) */
+/** L3: 결과 화면을 다시 만들 검색 내용 (서버에 다시 보낼 값만)
+ *  L6: 취향 설문 결과는 문장이 없다 → query 는 null */
 export interface GoogleReturnRequest {
-  query: string
+  query: string | null
   answers: ClarifyAnswer[]
   preferences: Preferences | null
 }
@@ -57,12 +58,13 @@ export function removeGoogleResultFromUrl(): void {
 
 /** RecommendRequest → 저장할 검색 내용 (서버에 다시 보낼 칸만 고른다) */
 export function toGoogleReturnRequest(request: RecommendRequest): GoogleReturnRequest {
-  return { query: request.query, answers: request.answers ?? [], preferences: request.preferences ?? null }
+  return { query: request.query ?? null, answers: request.answers ?? [], preferences: request.preferences ?? null }
 }
 
-/** 저장해 둔 검색 내용 → 다시 보낼 RecommendRequest (결과는 지금처럼 최대 5권) */
+/** 저장해 둔 검색 내용 → 다시 보낼 RecommendRequest (결과는 지금처럼 최대 5권). L6: 문장이 없으면 query 칸을 빼고 보냄 */
 export function toRecommendRequest(saved: GoogleReturnRequest): RecommendRequest {
-  return { query: saved.query, answers: saved.answers, preferences: saved.preferences, top_k: 5 }
+  const base = { answers: saved.answers, preferences: saved.preferences, top_k: 5 }
+  return saved.query === null ? base : { query: saved.query, ...base }
 }
 
 /** 구글로 가기 직전에 저장 (키 6개: screen · isbn13 · query · answers · preferences · savedAt) */
@@ -84,14 +86,16 @@ export function saveGoogleReturn(value: GoogleReturn, now: number = Date.now()):
   }
 }
 
-/** 저장해 둔 검색 내용 검사 (3-3 · 3-4 규칙). 맞으면 정리한 값, 아니면 null */
+/** 저장해 둔 검색 내용 검사 (3-3 · 3-4 규칙 → L6 요청 규칙). 맞으면 정리한 값, 아니면 null
+ *  L6: 문장(query)은 없어도 된다(null) — 그때는 설문을 1개 이상 골랐어야 한다. 문장이 있으면 지금처럼 1~500자 */
 function readRequest(data: Record<string, unknown>): GoogleReturnRequest | null {
   const { query, answers, preferences } = data
-  if (typeof query !== 'string') return null
-  const q = query.trim()
-  if (q.length === 0 || charCount(q) > QUERY_MAX) return null
+  if (query !== null && query !== undefined && typeof query !== 'string') return null
+  const q = typeof query === 'string' ? query.trim() : null
+  if (q !== null && (q.length === 0 || charCount(q) > QUERY_MAX)) return null
   if (!isValidAnswers(answers)) return null
   if (preferences !== null && preferences !== undefined && !isValidPreferences(preferences)) return null
+  if (!hasQueryOrPreferences(q, preferences as Partial<Preferences> | null | undefined)) return null
   return {
     query: q,
     answers,

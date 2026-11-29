@@ -1,7 +1,8 @@
 // [가짜 API] R2~R3용. 백엔드와 같은 형식(types/api.ts)으로 가짜 데이터를 돌려준다.
 //
 // ※ 실제 책/도서관 정보가 아닙니다. backend/app/mock_data.py 의 [샘플] 데이터와 같게 맞췄고,
-//   링크 안전 검사를 확인하려고 http 홈페이지를 가진 도서관(SAMPLE003)을 하나 더 넣었습니다.
+//   링크 안전 검사를 확인하려고 http 홈페이지를 가진 도서관(SAMPLE003)과
+//   홈페이지가 빈 글자인 도서관(SAMPLE004, L6 — 실데이터 마포중앙도서관과 같은 모양)을 더 넣었습니다.
 // ※ 추천 규칙도 백엔드 MockRecommender 를 흉내 냅니다:
 //   소장 중인 책만 + 인기 목록 제외 + 장르(kdc 앞자리) 필터 + 가짜 점수 순 top_k
 //
@@ -33,7 +34,13 @@ import {
   isValidNickname,
   isValidPassword,
 } from '../utils/authRules.ts'
-import { buildRecommenderQuery, isValidAnswers, isValidPreferences, nextQuestion } from '../utils/preferenceRules.ts'
+import {
+  buildRecommenderQuery,
+  hasQueryOrPreferences,
+  isValidAnswers,
+  isValidPreferences,
+  nextQuestion,
+} from '../utils/preferenceRules.ts'
 import { MAX_QUESTIONS } from '../constants/preferences.ts'
 import { ApiError } from './errors.ts'
 import { currentMockOptions, failureFor, type MockOperation } from './mockOptions.ts'
@@ -58,6 +65,8 @@ const LIBRARIES: Library[] = [
   { lib_code: 'SAMPLE002', name: '[샘플] 다라도서관', address: '샘플시 다라구 2', homepage: 'https://example.com/lib2' },
   // 프론트 전용: https가 아닌 주소는 링크로 만들지 않는지 확인용
   { lib_code: 'SAMPLE003', name: '[샘플] 마바도서관 (http 주소 예시)', address: '샘플시 마바구 3', homepage: 'http://example.com/lib3' },
+  // 프론트 전용 (L6): 주소 · 홈페이지가 빈 글자인 도서관 (실데이터 MAPO_CENTRAL 과 같은 모양) → 링크 없이 이름만 보이는지 확인용
+  { lib_code: 'SAMPLE004', name: '[샘플] 사아도서관 (홈페이지 없음 예시)', address: '', homepage: '' },
 ]
 
 /** 책 정보 + 장르 필터용 kdc (kdc는 백엔드 응답에는 없고 내부 계산에만 사용) */
@@ -83,6 +92,7 @@ const HOLDINGS: { lib_code: string; isbn13: string }[] = [
   { lib_code: 'SAMPLE001', isbn13: '9790000000001' },
   { lib_code: 'SAMPLE002', isbn13: '9790000000001' },
   { lib_code: 'SAMPLE003', isbn13: '9790000000001' }, // 프론트 전용 (http 링크 예시)
+  { lib_code: 'SAMPLE004', isbn13: '9790000000001' }, // 프론트 전용 (L6: 홈페이지 빈 글자 예시)
   { lib_code: 'SAMPLE001', isbn13: '9790000000002' },
   { lib_code: 'SAMPLE002', isbn13: '9790000000003' },
   { lib_code: 'SAMPLE001', isbn13: '9790000000004' },
@@ -122,18 +132,25 @@ function fakeScore(query: string, isbn13: string): number {
 /** POST /api/recommend 흉내 */
 export async function recommend(req: RecommendRequest): Promise<RecommendResponse> {
   await simulate('recommend')
-  // 백엔드와 같은 입력 검사: 문장이 비어 있으면 422
-  if (!req.query.trim()) throw new ApiError('validation', 422, '[mock] query 가 비어 있음')
   // L3: 선택 칸 검사 (백엔드와 같은 422 규칙). 안 보내면 [] · null 과 같음
   const answers = req.answers ?? []
   if (!isValidAnswers(answers)) throw new ApiError('validation', 422, '[mock] answers 규칙 위반')
   if (req.preferences != null && !isValidPreferences(req.preferences)) {
     throw new ApiError('validation', 422, '[mock] preferences 규칙 위반')
   }
+  // L6: 백엔드와 같은 규칙 — 문장을 보냈으면 1~500자, 문장이 없으면 설문 1개 이상 (둘 다 없으면 422)
+  if (!hasQueryOrPreferences(req.query, req.preferences)) {
+    throw new ApiError('validation', 422, '[mock] 문장도 취향도 없음')
+  }
+  const query = req.query?.trim() ?? '' // 문장이 없으면 빈 글자 (백엔드와 같음)
   const topK = req.top_k ?? 5
-  // L5: 설문(장르 · 분위기 · 주제)은 거르지 않는다 (백엔드 mock 추천기와 같음. 장르 채우기는 실데이터 때)
+  // L5: 설문(장르 · 분위기 · 주제)은 거르지 않는다 (백엔드 기본 mock 추천기와 같음. 장르 채우기는 ml_mock 만)
   // 추천기에 넘기는 문장 = 원문 + 답 (답이 없으면 원문 그대로 → 점수가 전과 같음)
-  const scoreQuery = buildRecommenderQuery(req.query, answers)
+  const scoreQuery = buildRecommenderQuery(query, answers)
+  // 기본 이유는 원문으로, 문장 없이 취향만이면 "고른 취향" (백엔드 make_reason 과 같음)
+  const reason = query
+    ? `[샘플] '${query}' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)`
+    : '[샘플] 고른 취향에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)'
 
   const books = BOOKS.filter((b) => holdingsOf(b.isbn13, req.lib_codes).length > 0) // 소장 중
     .filter((b) => !POPULAR_ISBNS.has(b.isbn13)) // 인기 목록 제외
@@ -142,8 +159,7 @@ export async function recommend(req: RecommendRequest): Promise<RecommendRespons
       isbn13: b.isbn13,
       title: b.title,
       score: fakeScore(scoreQuery, b.isbn13),
-      // 기본 이유는 원문으로 (백엔드와 같음)
-      reason: `[샘플] '${req.query}' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)`,
+      reason,
       holdings: holdingsOf(b.isbn13, req.lib_codes),
     }))
     .sort((a, b) => b.score - a.score || a.isbn13.localeCompare(b.isbn13))
