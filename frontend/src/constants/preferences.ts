@@ -52,7 +52,8 @@ export const MOOD_OPTIONS: readonly PreferenceOption[] = [
   option('thought_provoking', '생각할 거리를 주는'),
 ]
 
-/** 관심 주제 16개 (순서 = 원본 display_order, 뒤 4개는 extra = "더 보기" 쪽. 지금은 화면 모양을 바꾸지 않아 모두 보임) */
+/** 관심 주제 16개 (순서 = 원본 display_order, 뒤 4개는 extra = "더 보기" 쪽)
+ *  L6-2: 취향 모달에서는 extra 4개를 "더보기"를 눌러야 보이게 한다 (설문 페이지는 지금처럼 모두 보임) */
 export const TOPIC_OPTIONS: readonly PreferenceOption[] = [
   option('love_romance', '사랑과 연애'),
   option('family', '가족과 부모·자녀'),
@@ -72,6 +73,12 @@ export const TOPIC_OPTIONS: readonly PreferenceOption[] = [
   option('literature_arts', '문학과 예술', true),
 ]
 
+/** L6-2: "더보기" 쪽(extra) 선택지인지 (지금은 관심 주제 뒤 4개만) */
+const EXTRA_VALUES: ReadonlySet<string> = new Set([...MOOD_OPTIONS, ...TOPIC_OPTIONS].filter((o) => o.extra).map((o) => o.value))
+export function isExtraOption(value: string): boolean {
+  return EXTRA_VALUES.has(value)
+}
+
 /** ID → 화면 글자 (분위기 · 주제). 장르 이름이나 모르는 값은 그대로 돌려준다 */
 const LABELS: ReadonlyMap<string, string> = new Map([...MOOD_OPTIONS, ...TOPIC_OPTIONS].map((o) => [o.value, o.label]))
 export function labelOf(value: string): string {
@@ -87,6 +94,13 @@ export const PREFERENCE_GROUPS: readonly PreferenceGroup[] = [
   { key: 'moods', title: '글의 분위기', options: MOOD_OPTIONS.map((o) => o.value), max: MOOD_MAX },
   { key: 'topics', title: '관심 주제', options: TOPIC_OPTIONS.map((o) => o.value), max: TOPIC_MAX },
 ]
+
+/** 4번째를 눌렀을 때 그 묶음 아래 안내 (장르 문구는 L5 그대로). L6-2: 설문 화면 · 취향 모달이 같이 씀 */
+export const LIMIT_NOTICE: Record<PreferenceKey, string> = {
+  genres: `장르는 ${GENRE_MAX}개까지 고를 수 있어요`,
+  moods: `분위기는 ${MOOD_MAX}개까지 고를 수 있어요`,
+  topics: `주제는 ${TOPIC_MAX}개까지 고를 수 있어요`,
+}
 
 /** 묶음 이름 → 묶음 */
 export function groupOf(key: PreferenceKey): PreferenceGroup {

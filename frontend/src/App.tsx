@@ -30,6 +30,9 @@
 //     고른 것(surveyPrefs)은 앱이 켜져 있는 동안만 기억 (새로고침하면 사라짐, 저장하지 않음)
 //     설문 결과는 "마지막 검색 문장"(lastRequest)을 덮어쓰지 않는다 → 검색 화면의 문장이 그대로 남게
 //     L6: 설문은 문장 없이 preferences 만 보낸다 (분위기 · 주제는 ID)
+//   취향 모달 L6-2 (2단계): 검색 화면 검색 상자 안 "취향 선택" → 홈 위에 취향 모달 (components/PreferenceModal.tsx)
+//     "취향 적용하기"를 눌러야 appliedPrefs 가 바뀐다 (× · Esc · 바깥 클릭은 취소). 설문 화면과 같은 값을 쓴다
+//     (3단계에서 설문 화면을 없애고 헤더 · "취향 다시 고르기"도 이 모달로)
 //
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 // 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → [알림] → 본문(main) → 꼬리말(SiteFooter)
@@ -45,6 +48,7 @@ import {
   removeFromBookshelf,
 } from './api/index.ts'
 import { LoginRequired } from './components/LoginRequired.tsx'
+import { PreferenceModal } from './components/PreferenceModal.tsx'
 import { SiteFooter } from './components/SiteFooter.tsx'
 import { SiteHeader, type HeaderPlace } from './components/SiteHeader.tsx'
 import { API_MODE } from './config.ts'
@@ -57,7 +61,7 @@ import { ResultsPage } from './pages/ResultsPage.tsx'
 import { SearchPage } from './pages/SearchPage.tsx'
 import { SignupPage } from './pages/SignupPage.tsx'
 import { SurveyPage } from './pages/SurveyPage.tsx'
-import { emptyPreferences } from './constants/preferences.ts'
+import { countSelected, emptyPreferences } from './constants/preferences.ts'
 import type { BookshelfBook, Preferences, RecommendRequest, User } from './types/api.ts'
 import {
   clearGoogleReturn,
@@ -153,7 +157,18 @@ function App() {
   // 새 검색마다 1씩 증가 → 결과 화면을 새로 만들어(key) 이전 결과가 잠깐이라도 보이지 않게
   const [searchId, setSearchId] = useState(0)
   // L3: 취향 설문에서 고른 것 (앱이 켜져 있는 동안만)
-  const [surveyPrefs, setSurveyPrefs] = useState<Preferences>(emptyPreferences)
+  //   L6-2: 이름 surveyPrefs → appliedPrefs (취향 모달에서 "적용"한 값. 설문 화면도 같은 값)
+  const [appliedPrefs, setAppliedPrefs] = useState<Preferences>(emptyPreferences)
+  // L6-2: 취향 모달이 열려 있는지 (열려 있을 때만 모달을 그림 → 열 때마다 적용된 값에서 새로 시작)
+  const [prefsOpen, setPrefsOpen] = useState(false)
+  // L6-2: 모달을 연 버튼 (닫히면 여기로 포커스를 돌려줌)
+  const [prefsOpener, setPrefsOpener] = useState<HTMLElement | null>(null)
+
+  /** L6-2: 취향 모달 열기 */
+  function openPreferences(opener: HTMLElement | null) {
+    setPrefsOpener(opener)
+    setPrefsOpen(true)
+  }
 
   // ---------- 로그인 L1 ----------
   const [user, setUser] = useState<User | null>(null) // 로그인한 사람 (모르거나 안 했으면 null)
@@ -471,11 +486,17 @@ function App() {
         )}
 
         {screen.name === 'search' && (
-          <SearchPage initial={lastRequest} onSearch={startSearch} onGoSurvey={goSurvey} />
+          <SearchPage
+            initial={lastRequest}
+            onSearch={startSearch}
+            onGoSurvey={goSurvey}
+            preferenceCount={countSelected(appliedPrefs)}
+            onOpenPreferences={openPreferences}
+          />
         )}
 
         {screen.name === 'survey' && (
-          <SurveyPage value={surveyPrefs} onChange={setSurveyPrefs} onSubmit={submitSurvey} />
+          <SurveyPage value={appliedPrefs} onChange={setAppliedPrefs} onSubmit={submitSurvey} />
         )}
 
         {screen.name === 'clarify' && (
@@ -555,6 +576,16 @@ function App() {
       </main>
 
       <SiteFooter />
+
+      {/* L6-2: 취향 모달 (화면 맨 위 층에 뜸. 적용해야만 appliedPrefs 가 바뀜) */}
+      {prefsOpen && (
+        <PreferenceModal
+          value={appliedPrefs}
+          onApply={setAppliedPrefs}
+          onClose={() => setPrefsOpen(false)}
+          returnFocusTo={prefsOpener}
+        />
+      )}
     </div>
   )
 }

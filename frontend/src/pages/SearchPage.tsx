@@ -7,6 +7,8 @@
 // L3 6단계: 장르 드롭다운 삭제 (11/25 회의: 장르는 취향 설문으로 옮김. 서버는 genre 를 계속 받지만 화면은 보내지 않음)
 //   → 검색 상자 아래에 "검색어 대신 취향을 골라서 찾기 →" 버튼 (설문 화면으로)
 //   (constants/genres.ts 는 지우지 않고 남김, 결정기록 L3 Q9)
+// L6-2 2단계: 검색 상자 안 아래 줄 = 왼쪽 "취향 선택"(취향 모달 열기) · 오른쪽 "책 추천받기"
+//   골라서 적용했으면 "취향 수정 (n)". 태그 · 버튼 켜짐 조건 · 설문 버튼 정리는 3단계
 import { useRef, useState, type FormEvent } from 'react'
 import { EXAMPLE_QUERIES } from '../constants/examples.ts'
 import type { RecommendRequest } from '../types/api.ts'
@@ -17,6 +19,10 @@ interface Props {
   onSearch: (request: RecommendRequest) => void
   /** L3: 취향 설문 화면으로 */
   onGoSurvey: () => void
+  /** L6-2: 적용한 취향 개수 (셋 합) */
+  preferenceCount: number
+  /** L6-2: 취향 모달 열기 (opener = 누른 버튼, 모달이 닫히면 여기로 포커스를 돌려줌) */
+  onOpenPreferences: (opener: HTMLElement) => void
 }
 
 /** "이렇게 이용해요" 3단계 (로그인·내 책장 문구는 넣지 않음, 03은 소장 ≠ 대출 가능이라 "확인하기") */
@@ -26,7 +32,7 @@ const STEPS = [
   { no: '03 · CHECK', title: '도서관에서 확인하기', desc: '소장 도서관 홈페이지에서 대출 가능 여부를 확인해요.' },
 ]
 
-export function SearchPage({ initial, onSearch, onGoSurvey }: Props) {
+export function SearchPage({ initial, onSearch, onGoSurvey, preferenceCount, onOpenPreferences }: Props) {
   // 입력칸의 현재 값 (useState: 화면이 기억하는 값. 바뀌면 화면이 다시 그려짐)
   const [query, setQuery] = useState(initial?.query ?? '')
   // useRef: 입력칸(textarea) 자체를 가리키는 손잡이. 예시 칩을 누른 뒤 입력칸으로 커서를 옮길 때 사용
@@ -76,27 +82,35 @@ export function SearchPage({ initial, onSearch, onGoSurvey }: Props) {
         </p>
 
         <form className="search-form" onSubmit={handleSubmit}>
-          {/* 둥근 검색 상자: 아이콘 + 입력칸 + 버튼 */}
+          {/* 둥근 검색 상자: [아이콘 + 입력칸] / [취향 선택 · 책 추천받기] (L6-2: 버튼 줄을 입력칸 아래로) */}
           <div className="searchbox">
-            <span className="searchbox-icon" aria-hidden="true">
-              ⌕
-            </span>
-            {/* 글자 라벨은 화면에서 숨기지만, 화면 낭독기는 읽어 준다 */}
-            <label htmlFor="query" className="visually-hidden">
-              어떤 책을 읽고 싶나요?
-            </label>
-            <textarea
-              id="query"
-              ref={queryRef}
-              rows={2}
-              maxLength={500}
-              placeholder="예: 지친 마음을 위로해 줄 성장 소설"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <button type="submit" className="primary" disabled={!trimmed || submitting}>
-              책 추천받기 <span aria-hidden="true">→</span>
-            </button>
+            <div className="searchbox-input">
+              <span className="searchbox-icon" aria-hidden="true">
+                ⌕
+              </span>
+              {/* 글자 라벨은 화면에서 숨기지만, 화면 낭독기는 읽어 준다 */}
+              <label htmlFor="query" className="visually-hidden">
+                어떤 책을 읽고 싶나요?
+              </label>
+              <textarea
+                id="query"
+                ref={queryRef}
+                rows={2}
+                maxLength={500}
+                placeholder="예: 지친 마음을 위로해 줄 성장 소설"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <div className="searchbox-tools">
+              {/* type="button": 눌러도 검색(제출)하지 않고 모달만 연다. aria-haspopup: 화면 낭독기가 "대화 상자"라고 알려 줌 */}
+              <button type="button" className="secondary prefs-open" aria-haspopup="dialog" onClick={(e) => onOpenPreferences(e.currentTarget)}>
+                {preferenceCount > 0 ? `취향 수정 (${preferenceCount})` : '취향 선택'}
+              </button>
+              <button type="submit" className="primary" disabled={!trimmed || submitting}>
+                책 추천받기 <span aria-hidden="true">→</span>
+              </button>
+            </div>
           </div>
 
         </form>

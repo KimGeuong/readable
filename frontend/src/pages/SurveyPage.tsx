@@ -10,22 +10,17 @@
 //     셋 합 1개 이상이면 버튼을 누를 수 있다 (장르 없이 분위기 · 주제만 골라도 됨). 0개면 "하나 이상 골라 주세요."
 //   고른 것은 App 이 들고 있어서 앱이 켜져 있는 동안만 기억한다 (다시 들어와도 체크가 남음, 새로고침하면 사라짐).
 //   어디에도 저장하지 않는다 (작업지시서 0장)
+//   L6-2 2단계: 칩 넣기 · 빼기 · 3개 제한은 취향 모달과 같은 togglePreference 를 쓴다 (3단계에서 이 화면은 없어짐)
 import { useRef, useState, type FormEvent } from 'react'
-import { countSelected, emptyPreferences, GENRE_MAX, labelOf, PREFERENCE_GROUPS } from '../constants/preferences.ts'
+import { countSelected, emptyPreferences, GENRE_MAX, labelOf, LIMIT_NOTICE, PREFERENCE_GROUPS } from '../constants/preferences.ts'
 import type { PreferenceKey, Preferences } from '../types/api.ts'
+import { togglePreference } from '../utils/preferenceRules.ts'
 
 interface Props {
   value: Preferences
   onChange: (next: Preferences) => void
   /** "이 취향으로 추천 보기" */
   onSubmit: (preferences: Preferences) => void
-}
-
-/** 4번째를 눌렀을 때 그 묶음 아래 안내 (장르 문구는 L5 그대로) */
-const LIMIT_NOTICE: Record<PreferenceKey, string> = {
-  genres: `장르는 ${GENRE_MAX}개까지 고를 수 있어요`,
-  moods: '분위기는 3개까지 고를 수 있어요',
-  topics: '주제는 3개까지 고를 수 있어요',
 }
 
 export function SurveyPage({ value, onChange, onSubmit }: Props) {
@@ -40,20 +35,10 @@ export function SurveyPage({ value, onChange, onSubmit }: Props) {
   const canSubmit = selected > 0
   const hintId = 'survey-hint'
 
-  function toggleChip(key: PreferenceKey, option: string, options: readonly string[], max: number) {
-    const on = value[key].includes(option)
-    if (!on && value[key].length >= max) {
-      setLimitHit(key) // 안 골라지고 안내만
-      return
-    }
-    setLimitHit(null)
-    if (key === 'genres') {
-      // 장르: 누른 순서 = 순위 → 뒤에 붙인다. 빼면 뒤 순위가 하나씩 당겨진다
-      onChange({ ...value, genres: on ? value.genres.filter((g) => g !== option) : [...value.genres, option] })
-    } else {
-      // 분위기 · 주제: 목록 순서를 지키며 넣고 뺀다 (요약이 항상 같은 순서가 되게)
-      onChange({ ...value, [key]: options.filter((o) => (o === option ? !on : value[key].includes(o))) })
-    }
+  function toggleChip(key: PreferenceKey, option: string) {
+    const { next, limited } = togglePreference(value, key, option)
+    setLimitHit(limited ? key : null) // 4번째면 안 골라지고 안내만
+    if (!limited) onChange(next)
   }
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -91,7 +76,7 @@ export function SurveyPage({ value, onChange, onSubmit }: Props) {
                     <input
                       type="checkbox"
                       checked={value[group.key].includes(option)}
-                      onChange={() => toggleChip(group.key, option, group.options, group.max)}
+                      onChange={() => toggleChip(group.key, option)}
                     />
                     <span>{labelOf(option)}</span>
                     {rank > 0 && <span className="choice-rank">{rank}순위</span>}

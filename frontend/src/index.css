@@ -220,11 +220,11 @@ a {
   margin-top: 28px;
 }
 
-/* 둥근 검색 상자: 아이콘 + 입력칸 + 버튼 */
+/* 둥근 검색 상자: [아이콘 + 입력칸] 줄 + [취향 선택 · 책 추천받기] 줄 (L6-2: 버튼 줄을 입력칸 아래로) */
 .searchbox {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 6px;
   padding: 9px;
   background: var(--bg);
   border: 1px solid #cbd7d2;
@@ -262,8 +262,34 @@ a {
 
 .searchbox button.primary {
   margin: 0;
-  padding: 15px 22px;
+  padding: 13px 22px;
   white-space: nowrap;
+}
+
+/* L6-2: 입력칸 줄 (아이콘 + 입력칸을 가로로) */
+.searchbox-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* L6-2: 버튼 줄 = 왼쪽 "취향 선택", 오른쪽 "책 추천받기" */
+.searchbox-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.searchbox button.prefs-open {
+  border-radius: 99px;
+  background: var(--accent-soft);
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+
+.searchbox button.prefs-open:hover {
+  background: #dce8df;
 }
 
 /* 장르 선택 (검색 상자 아래) */
@@ -1132,6 +1158,225 @@ button.secondary:hover {
   font-size: 0.88rem;
 }
 
+/* ---------- L6-2 취향 모달 (HTML 기본 <dialog>. 칩은 .choice-chip · .choice-rank 를 같이 씀) ---------- */
+/* 모달이 열린 동안 뒤 화면 스크롤 막기 (김경 허락 L6-2 ③) */
+body.modal-open {
+  overflow: hidden;
+}
+
+.pref-modal {
+  box-sizing: border-box; /* 테두리까지 넣어서 폭을 잰다 (좁은 화면에서 100% + 테두리로 넘치지 않게) */
+  width: min(660px, calc(100% - 32px));
+  max-height: min(86vh, 760px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 24px 80px rgba(26, 43, 45, 0.25);
+  overflow: hidden;
+}
+
+/* 열려 있을 때: [머리 · 탭] 고정 / 가운데만 스크롤 / [아래 버튼] 고정 */
+.pref-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 모달 뒤 어두운 배경 */
+.pref-modal::backdrop {
+  background: rgba(32, 43, 53, 0.45);
+}
+
+.pref-modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 24px 24px 14px;
+}
+
+.pref-modal-head h2 {
+  margin: 4px 0 6px;
+  font-size: 1.4rem;
+  letter-spacing: -0.8px;
+}
+
+.pref-modal-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.pref-modal-close {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  margin-left: auto;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: #f0f4f1;
+  color: var(--outline-text);
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.pref-modal-close:hover {
+  background: #e2ebe4;
+}
+
+/* 탭 3개: 연한 바탕 안에 버튼 3개, 고른 탭만 흰 바탕 */
+.pref-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 24px 14px;
+  padding: 4px;
+  border-radius: 11px;
+  background: #f0f4f1;
+}
+
+.pref-tab {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-sub);
+  font-size: 0.9rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pref-tab[aria-selected='true'] {
+  border-color: var(--line);
+  background: var(--bg);
+  color: var(--accent);
+  box-shadow: 0 2px 6px rgba(37, 75, 40, 0.08);
+}
+
+.pref-tab-count {
+  color: var(--accent);
+  font-size: 0.78rem;
+}
+
+/* 가운데: 칩 · 요약 (길면 이 부분만 스크롤) */
+.pref-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 24px 18px;
+}
+
+.pref-help {
+  margin: 0 0 10px;
+}
+
+.pref-more {
+  margin-top: 10px;
+}
+
+.pref-limit {
+  min-height: 1.2em;
+  margin: 8px 0 0;
+  color: #8a4b12;
+  font-weight: 700;
+}
+
+.pref-summary {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.pref-summary-count {
+  margin: 0;
+  color: var(--text-sub);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.pref-summary-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pref-summary-list li {
+  padding: 4px 11px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--outline-text);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+/* 아래: 선택 초기화 · 취향 적용하기 */
+.pref-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 24px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.pref-modal-footer button.primary {
+  min-width: 160px;
+  margin-top: 0;
+  padding: 12px 20px;
+}
+
+.pref-modal-footer button.secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 좁은 화면: 화면 아래에서 올라오는 모양 (가로 꽉, 위 모서리만 둥글게) */
+@media (max-width: 550px) {
+  .pref-modal {
+    width: 100%;
+    max-width: none;
+    max-height: 90vh;
+    max-height: 90dvh;
+    margin: auto 0 0;
+    border-bottom: 0;
+    border-radius: 18px 18px 0 0;
+  }
+
+  .pref-modal-head {
+    padding: 20px 16px 12px;
+  }
+
+  .pref-modal-head h2 {
+    font-size: 1.2rem;
+  }
+
+  .pref-tabs {
+    margin: 0 16px 12px;
+  }
+
+  .pref-tab {
+    font-size: 0.82rem;
+  }
+
+  .pref-modal-body {
+    padding: 0 16px 16px;
+  }
+
+  .pref-modal-footer {
+    padding: 12px 16px max(16px, env(safe-area-inset-bottom));
+  }
+
+  .pref-modal-footer button.primary {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
 @media (max-width: 550px) {
   .survey-form {
     padding: 18px 14px;
@@ -1402,8 +1647,10 @@ button.secondary.myinfo-logout {
     font-size: 16px; /* 16px보다 작으면 아이폰이 입력할 때 화면을 확대해 버림 */
   }
 
+  /* L6-2: 버튼 줄에서 "책 추천받기"가 남은 폭을 모두 차지 ("취향 선택"은 왼쪽에 그대로) */
   .searchbox button.primary {
-    width: 100%;
+    flex: 1;
+    padding: 13px 14px;
   }
 
   .search-options {

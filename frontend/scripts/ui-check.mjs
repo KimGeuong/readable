@@ -546,7 +546,11 @@ try {
     await ev(`document.querySelector('.searchbox button.primary').click(), true`)
   }
   /** 키보드 한 번 누르기 (CDP 로 진짜 키 입력). Enter 의 글자는 코드 번호로 만든다 */
-  const KEYS = { Tab: ['Tab', 9, null], Space: [' ', 32, ' '], Enter: ['Enter', 13, String.fromCharCode(13)] }
+  //   L6-2 2단계: 취향 모달 점검에 쓰는 방향키 · Home · End · Esc 추가 (기존 키는 그대로)
+  const KEYS = {
+    Tab: ['Tab', 9, null], Space: [' ', 32, ' '], Enter: ['Enter', 13, String.fromCharCode(13)],
+    ArrowRight: ['ArrowRight', 39, null], ArrowLeft: ['ArrowLeft', 37, null], Home: ['Home', 36, null], End: ['End', 35, null], Escape: ['Escape', 27, null],
+  }
   async function press(name) {
     const [key, code, text] = KEYS[name]
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: name, windowsVirtualKeyCode: code, ...(text ? { text } : {}) })
@@ -900,6 +904,212 @@ try {
   await waitFor(onSurvey)
   await noHScroll('[L3] 설문 화면 + 헤더 "취향으로 찾기"', 375)
   await shot('19_survey_375')
+  await viewport(1280)
+
+  // ----- L6-2 2단계 새 점검 (위의 기존 점검은 그대로): 취향 모달 (검색 상자 안 "취향 선택") -----
+  //   mock 화면. 모달 안 칩은 설문과 같은 .choice-chip 이라 pickChip 을 그대로 쓴다 (모달이 열려 있을 때는 설문 화면이 없음)
+  const MODAL = 'dialog.pref-modal'
+  const modalOpen = `!!document.querySelector('${MODAL}')?.open`
+  const modalClosed = `!document.querySelector('${MODAL}')`
+  const prefsButton = () => ev(`document.querySelector('.searchbox .prefs-open')?.textContent ?? null`)
+  const openPrefs = async () => {
+    await ev(`document.querySelector('.searchbox .prefs-open').click(), true`)
+    return waitFor(modalOpen)
+  }
+  const modalTabs = () =>
+    ev(`[...document.querySelectorAll('${MODAL} [role=tab]')].map(t => ({ name: t.querySelector('.pref-tab-name').textContent, count: t.querySelector('.pref-tab-count')?.textContent.trim() ?? '', selected: t.getAttribute('aria-selected'), tabIndex: t.tabIndex }))`)
+  const activeTab = () => ev(`document.querySelector('${MODAL} [role=tab][aria-selected=true] .pref-tab-name')?.textContent ?? null`)
+  const focusedTab = () => ev(`document.activeElement?.getAttribute('role') === 'tab' ? document.activeElement.querySelector('.pref-tab-name').textContent : null`)
+  const clickTab = (name) =>
+    ev(`(() => { const t = [...document.querySelectorAll('${MODAL} [role=tab]')].find(x => x.querySelector('.pref-tab-name').textContent === ${JSON.stringify(name)}); if (!t) return false; t.click(); return true })()`)
+  const modalChips = () => ev(`[...document.querySelectorAll('${MODAL} .choice-chip')].map(c => c.querySelector('input + span').textContent)`)
+  const modalChecked = () =>
+    ev(`[...document.querySelectorAll('${MODAL} .choice-chip')].filter(c => c.querySelector('input').checked).map(c => c.querySelector('input + span').textContent)`)
+  const modalRanks = () =>
+    ev(`[...document.querySelectorAll('${MODAL} .choice-chip')].filter(c => c.querySelector('.choice-rank')).map(c => [c.querySelector('input + span').textContent, c.querySelector('.choice-rank').textContent]).sort((a, b) => a[1].localeCompare(b[1]))`)
+  const modalLimit = () => ev(`(() => { const p = document.querySelector('${MODAL} .pref-limit'); return p ? [p.textContent, p.getAttribute('role')] : null })()`)
+  const modalFooter = () =>
+    ev(`(() => { const b = [...document.querySelectorAll('${MODAL} .pref-modal-footer button')]; return { apply: b.find(x => x.textContent.startsWith('취향 적용하기'))?.textContent ?? null, reset: b.find(x => x.textContent === '선택 초기화')?.disabled ?? null, count: document.querySelector('${MODAL} .pref-summary-count')?.textContent ?? null, summary: [...document.querySelectorAll('${MODAL} .pref-summary-list li')].map(l => l.textContent) } })()`)
+  const moreButton = () => ev(`(() => { const b = document.querySelector('${MODAL} .pref-more'); return b ? [b.textContent, b.getAttribute('aria-expanded')] : null })()`)
+  const focusIsPrefsButton = `document.activeElement === document.querySelector('.searchbox .prefs-open')`
+  /** 모달 바깥(어두운 배경)을 진짜 마우스로 누르기 (화면 왼쪽 끝) */
+  async function clickBackdrop() {
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 5, y: 400, button: 'left', clickCount: 1 })
+    await sleep(100)
+  }
+
+  await go(MOCK)
+  await setValue('#query', '비 오는 날 읽을 책')
+  ok(
+    '[L6-2] 검색 상자 안: 입력칸 아래 줄 왼쪽 "취향 선택"(type=button, aria-haspopup=dialog) · 오른쪽 "책 추천받기"',
+    await ev(`(() => { const box = document.querySelector('.searchbox').getBoundingClientRect(), t = document.querySelector('#query').getBoundingClientRect();
+      const p = document.querySelector('.searchbox .prefs-open'), s = document.querySelector('.searchbox button.primary'); if (!p || !s) return false;
+      const pr = p.getBoundingClientRect(), sr = s.getBoundingClientRect();
+      return p.textContent === '취향 선택' && p.type === 'button' && p.getAttribute('aria-haspopup') === 'dialog' && s.type === 'submit' &&
+        pr.top >= t.bottom - 1 && sr.top >= t.bottom - 1 && pr.right <= sr.left && pr.left >= box.left && sr.right <= box.right && pr.bottom <= box.bottom })()`),
+  )
+  const opened = await openPrefs()
+  ok(
+    '[L6-2] "취향 선택" → 모달(:modal) 열림: 제목 · 설명 그대로, 첫 탭 "세부 장르"에 포커스, 뒤 화면 스크롤 막힘',
+    opened &&
+      (await ev(`(() => { const d = document.querySelector('${MODAL}'); return d.matches(':modal') && d.querySelector('h2').textContent === '어떤 책을 찾고 있나요?' && d.querySelector('.pref-modal-desc').textContent === '끌리는 것을 골라 주세요. 여러 개 골라도 돼요.' && document.getElementById(d.getAttribute('aria-labelledby')) === d.querySelector('h2') && getComputedStyle(document.body).overflow === 'hidden' })()`)) &&
+      (await focusedTab()) === '세부 장르',
+  )
+  await shot('40_prefs_modal_genres_1280')
+  const tabs0 = await modalTabs()
+  ok(
+    '[L6-2] 탭 3개(role=tab) "세부 장르 · 글의 분위기 · 관심 주제": 첫 탭만 선택 · Tab 키로 들어감, 패널이 그 탭을 가리킴, 장르 칩 14개',
+    JSON.stringify(tabs0.map((t) => [t.name, t.selected, t.tabIndex])) === JSON.stringify([['세부 장르', 'true', 0], ['글의 분위기', 'false', -1], ['관심 주제', 'false', -1]]) &&
+      (await ev(`document.querySelector('${MODAL} [role=tabpanel]').getAttribute('aria-labelledby') === document.querySelector('${MODAL} [role=tab][aria-selected=true]').id`)) &&
+      (await modalChips()).length === 14,
+    JSON.stringify(tabs0),
+  )
+  await press('ArrowRight')
+  const afterRight = [await activeTab(), await focusedTab(), (await modalChips()).length]
+  await press('End')
+  const afterEnd = [await activeTab(), await focusedTab()]
+  await press('Home')
+  const afterHome = [await activeTab(), await focusedTab()]
+  await press('ArrowLeft')
+  const afterLeft = [await activeTab(), await focusedTab()]
+  ok(
+    '[L6-2] 탭 방향키: → 글의 분위기(칩 9개) · End 관심 주제 · Home 세부 장르 · 첫 탭에서 ← 는 마지막 탭 (포커스도 같이)',
+    JSON.stringify([afterRight, afterEnd, afterHome, afterLeft]) ===
+      JSON.stringify([['글의 분위기', '글의 분위기', 9], ['관심 주제', '관심 주제'], ['세부 장르', '세부 장르'], ['관심 주제', '관심 주제']]),
+    JSON.stringify([afterRight, afterEnd, afterHome, afterLeft]),
+  )
+  const topicsFolded = [(await modalChips()).length, await moreButton()]
+  await clickText(`${MODAL} .pref-more`, '더보기')
+  const topicsOpen = [await modalChips(), await moreButton()]
+  ok(
+    '[L6-2] 관심 주제: 처음 12개 + "더보기"(aria-expanded=false) → 누르면 16개(끝 "문학과 예술"), "접기"(aria-expanded=true)',
+    JSON.stringify(topicsFolded) === JSON.stringify([12, ['더보기', 'false']]) &&
+      topicsOpen[0].length === 16 && topicsOpen[0][15] === '문학과 예술' && JSON.stringify(topicsOpen[1]) === JSON.stringify(['접기', 'true']),
+    JSON.stringify([topicsFolded, topicsOpen[0].length, topicsOpen[1]]),
+  )
+  await shot('41_prefs_modal_topics_1280')
+
+  // 4번째 막힘: 세 탭 모두 (설문 화면과 같은 안내 문구, role=status)
+  for (const label of ['사랑과 연애', '가족과 부모·자녀', '과학과 미래']) await pickChip(label)
+  await pickChip('문학과 예술')
+  ok(
+    '[L6-2] 관심 주제 4번째는 안 골라지고 "주제는 3개까지 고를 수 있어요"(role=status), 탭 개수 3',
+    JSON.stringify(await modalChecked()) === JSON.stringify(['사랑과 연애', '가족과 부모·자녀', '과학과 미래']) &&
+      JSON.stringify(await modalLimit()) === JSON.stringify(['주제는 3개까지 고를 수 있어요', 'status']) &&
+      (await modalTabs())[2].count === '3개 고름',
+    JSON.stringify([await modalChecked(), await modalLimit()]),
+  )
+  await clickTab('글의 분위기')
+  for (const label of ['따뜻하고 위로되는', '밝고 유쾌한', '감동적이고 뭉클한']) await pickChip(label)
+  await pickChip('어둡고 무거운')
+  ok(
+    '[L6-2] 글의 분위기 4번째는 안 골라지고 "분위기는 3개까지 고를 수 있어요"(role=status)',
+    JSON.stringify(await modalChecked()) === JSON.stringify(['따뜻하고 위로되는', '밝고 유쾌한', '감동적이고 뭉클한']) &&
+      JSON.stringify(await modalLimit()) === JSON.stringify(['분위기는 3개까지 고를 수 있어요', 'status']),
+    JSON.stringify([await modalChecked(), await modalLimit()]),
+  )
+  await shot('42_prefs_modal_moods_limit_1280')
+  await clickTab('세부 장르')
+  for (const label of ['추리·스릴러', '로맨스', '문학 비평·작법']) await pickChip(label)
+  const ranks3 = await modalRanks()
+  await pickChip('SF')
+  ok(
+    '[L6-2] 세부 장르: 누른 순서대로 1·2·3순위, 4번째(SF)는 안 골라지고 "장르는 3개까지 고를 수 있어요", 순위 그대로',
+    JSON.stringify(ranks3) === JSON.stringify([['추리·스릴러', '1순위'], ['로맨스', '2순위'], ['문학 비평·작법', '3순위']]) &&
+      !(await modalChecked()).includes('SF') && JSON.stringify(await modalLimit()) === JSON.stringify(['장르는 3개까지 고를 수 있어요', 'status']) &&
+      JSON.stringify(await modalRanks()) === JSON.stringify(ranks3),
+    JSON.stringify([ranks3, await modalLimit()]),
+  )
+  await pickChip('추리·스릴러')
+  const footer8 = await modalFooter()
+  ok(
+    '[L6-2] 1순위를 빼면 당겨짐(로맨스 1 · 문학 비평·작법 2), 요약 "8개 골랐어요" + "1순위 · 로맨스" …, "취향 적용하기 (8)"',
+    JSON.stringify(await modalRanks()) === JSON.stringify([['로맨스', '1순위'], ['문학 비평·작법', '2순위']]) &&
+      footer8.count === '8개 골랐어요' && footer8.apply === '취향 적용하기 (8)' && footer8.reset === false &&
+      JSON.stringify(footer8.summary) ===
+        JSON.stringify(['1순위 · 로맨스', '2순위 · 문학 비평·작법', '따뜻하고 위로되는', '밝고 유쾌한', '감동적이고 뭉클한', '사랑과 연애', '가족과 부모·자녀', '과학과 미래']),
+    JSON.stringify(footer8),
+  )
+
+  // 취소: × · Esc · 바깥 클릭 = 적용 안 함, 연 버튼으로 포커스 복귀
+  await ev(`document.querySelector('${MODAL} .pref-modal-close').click(), true`)
+  const closedByX = (await waitFor(modalClosed)) && (await prefsButton()) === '취향 선택' && (await ev(focusIsPrefsButton))
+  await openPrefs()
+  const reopened0 = await modalFooter()
+  ok(
+    '[L6-2] × → 닫힘, 포커스는 "취향 선택"으로, 적용 안 됨 → 다시 열면 0개("취향 적용하기 (0)", 선택 초기화 막힘)',
+    closedByX && reopened0.count === '0개 골랐어요' && reopened0.apply === '취향 적용하기 (0)' && reopened0.reset === true && reopened0.summary.length === 0,
+    JSON.stringify([closedByX, reopened0]),
+  )
+  await pickChip('로맨스')
+  await press('Escape')
+  ok(
+    '[L6-2] Esc → 닫힘(적용 안 됨, "취향 선택" 그대로), 포커스 복귀',
+    (await waitFor(modalClosed)) && (await prefsButton()) === '취향 선택' && (await ev(focusIsPrefsButton)),
+    String(await prefsButton()),
+  )
+  await openPrefs()
+  await pickChip('SF')
+  await clickBackdrop()
+  ok(
+    '[L6-2] 바깥(어두운 배경) 클릭 → 닫힘(적용 안 됨)',
+    (await waitFor(modalClosed)) && (await prefsButton()) === '취향 선택',
+    String(await prefsButton()),
+  )
+
+  // 적용: 고른 값이 남고, 다시 열면 그대로 (장르 순위 · 펼친 "더보기"), 입력한 문장도 그대로
+  await openPrefs()
+  await pickChip('SF')
+  await pickChip('로맨스')
+  await clickTab('글의 분위기')
+  await pickChip('따뜻하고 위로되는')
+  await clickTab('관심 주제')
+  await clickText(`${MODAL} .pref-more`, '더보기')
+  await pickChip('마법과 상상의 세계')
+  await clickText(`${MODAL} .pref-modal-footer button`, '취향 적용하기')
+  ok(
+    '[L6-2] "취향 적용하기 (4)" → 닫힘, 버튼 "취향 수정 (4)", 포커스 복귀, 입력한 문장 그대로',
+    (await waitFor(modalClosed)) && (await prefsButton()) === '취향 수정 (4)' && (await ev(focusIsPrefsButton)) &&
+      (await ev(`document.querySelector('#query').value`)) === '비 오는 날 읽을 책',
+    String(await prefsButton()),
+  )
+  await openPrefs()
+  const reFirst = [await activeTab(), await focusedTab()]
+  const reTabs = (await modalTabs()).map((t) => [t.name, t.count])
+  const reRanks = await modalRanks()
+  await clickTab('관심 주제')
+  const reTopics = [await modalChecked(), await moreButton()]
+  ok(
+    '[L6-2] 다시 열면 적용한 것 그대로: 첫 탭부터, 탭 개수 2 · 1 · 1, SF 1순위 · 로맨스 2순위, 고른 extra 가 있어 "더보기"가 펼쳐진 채',
+    JSON.stringify(reFirst) === JSON.stringify(['세부 장르', '세부 장르']) &&
+      JSON.stringify(reTabs) === JSON.stringify([['세부 장르', '2개 고름'], ['글의 분위기', '1개 고름'], ['관심 주제', '1개 고름']]) &&
+      JSON.stringify(reRanks) === JSON.stringify([['SF', '1순위'], ['로맨스', '2순위']]) &&
+      JSON.stringify(reTopics) === JSON.stringify([['마법과 상상의 세계'], ['접기', 'true']]),
+    JSON.stringify([reFirst, reTabs, reRanks, reTopics]),
+  )
+  await clickText(`${MODAL} .pref-modal-footer button`, '선택 초기화')
+  const afterReset = await modalFooter()
+  await press('Escape')
+  ok(
+    '[L6-2] 모달 안 "선택 초기화" → 0개, 그다음 Esc(취소) → 적용한 4개 그대로 "취향 수정 (4)"',
+    afterReset.count === '0개 골랐어요' && afterReset.apply === '취향 적용하기 (0)' && (await waitFor(modalClosed)) && (await prefsButton()) === '취향 수정 (4)',
+    JSON.stringify([afterReset, await prefsButton()]),
+  )
+
+  // 좁은 화면: 아래에서 올라오는 모양
+  await viewport(375, 812)
+  await go(MOCK)
+  await openPrefs()
+  await noHScroll('[L6-2] 취향 모달', 375)
+  ok(
+    '[L6-2] 375px: 모달이 화면 아래에 붙고 가로 꽉 참 (아래에서 올라오는 모양)',
+    await ev(`(() => { const r = document.querySelector('${MODAL}').getBoundingClientRect(); return Math.abs(r.bottom - innerHeight) <= 1 && r.left <= 0.5 && Math.abs(r.right - innerWidth) <= 1 })()`),
+    JSON.stringify(await ev(`(() => { const r = document.querySelector('${MODAL}').getBoundingClientRect(); return [r.left, r.right, r.bottom, innerWidth, innerHeight] })()`)),
+  )
+  await shot('43_prefs_modal_375')
+  await press('Escape')
+  await waitFor(modalClosed)
+  await shot('44_search_prefs_button_375')
   await viewport(1280)
 
   // 실제 백엔드: 설문 → 서버가 받아서 추천 (L5 허락분(11/26): 한국문학 + 소설 → 1권 대신, 장르 2개 + 분위기 → 거르지 않아 [샘플] 3권

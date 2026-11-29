@@ -7,13 +7,14 @@
 import {
   ANSWER_TEXT_MAX,
   CLARIFY_QUESTIONS,
+  groupOf,
   labelOf,
   MAX_QUESTIONS,
   PREFERENCE_GROUPS,
   questionOf,
   type ClarifyQuestionDef,
 } from '../constants/preferences.ts'
-import type { ClarifyAnswer, Preferences } from '../types/api.ts'
+import type { ClarifyAnswer, PreferenceKey, Preferences } from '../types/api.ts'
 import { charCount, NICKNAME_FORBIDDEN } from './authRules.ts'
 
 const QUESTION_IDS = CLARIFY_QUESTIONS.map((q) => q.id) as string[]
@@ -102,6 +103,32 @@ export function hasQueryOrPreferences(query: string | null | undefined, preferen
   return preferenceCount(preferences) > 0
 }
 const QUERY_MAX = 500 // 검색 문장 최대 길이 (서버 QueryText 와 같음)
+
+// ---------------------------------------------------------------------------
+// 칩 하나 넣기 · 빼기 (L6-2: 설문 화면 · 취향 모달이 같이 씀)
+// ---------------------------------------------------------------------------
+
+/**
+ * 칩 하나를 누른 결과
+ *   - 이미 골랐으면 뺀다. 장르는 뒤 순위가 하나씩 당겨진다 (누른 순서 = 순위)
+ *   - 새로 넣는데 그 묶음이 이미 3개면 바꾸지 않고 limited: true (화면은 "…는 3개까지" 안내)
+ *   - 장르는 뒤에 붙이고(순위), 분위기 · 주제는 목록 순서를 지킨다 (요약이 항상 같은 순서가 되게)
+ */
+export function togglePreference(
+  preferences: Preferences,
+  key: PreferenceKey,
+  option: string,
+): { next: Preferences; limited: boolean } {
+  const group = groupOf(key)
+  const on = preferences[key].includes(option)
+  if (!on && preferences[key].length >= group.max) return { next: preferences, limited: true }
+  if (key === 'genres') {
+    const genres = on ? preferences.genres.filter((g) => g !== option) : [...preferences.genres, option]
+    return { next: { ...preferences, genres }, limited: false }
+  }
+  const values = group.options.filter((o) => (o === option ? !on : preferences[key].includes(o)))
+  return { next: { ...preferences, [key]: values }, limited: false }
+}
 
 // ---------------------------------------------------------------------------
 // 추가 질문 판단 (Mock) — backend/app/clarifier.py 의 MockClarifier 와 같은 규칙
