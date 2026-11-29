@@ -353,3 +353,39 @@ class BookshelfResponse(BaseModel):
 class GoogleEnabledResponse(BaseModel):
     """GET /api/auth/google/enabled 응답: 구글 로그인을 쓸 수 있는지만 (설정 값은 알려 주지 않음)"""
     enabled: bool = Field(..., description=".env 에 GOOGLE_… 설정 3개가 모두 있으면 true")
+
+
+# ---------------------------------------------------------------------------
+# L7: 회원정보 수정 (위의 기존 모양은 그대로)
+#   회원 번호 칸은 일부러 두지 않는다 → 누구를 바꿀지는 쿠키의 회원으로만 정함 (IDOR 방지)
+#   본문에 다른 칸(user_id 등)이 섞여 와도 Pydantic 이 무시한다
+# ---------------------------------------------------------------------------
+
+
+class NicknameChangeRequest(BaseModel):
+    """PATCH /api/auth/me 요청 본문: 회원가입(SignupRequest)과 같은 닉네임 규칙"""
+    # 같은 상수(NICKNAME_MIN/MAX)로 앞뒤 공백을 지운 뒤 2~20자
+    nickname: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=NICKNAME_MIN, max_length=NICKNAME_MAX)
+    ] = Field(..., description="새 닉네임: 앞뒤 공백을 뺀 2~20자")
+
+    @field_validator("nickname")
+    @classmethod
+    def _check_nickname(cls, value: str) -> str:
+        # 회원가입과 같은 금지 문자 목록 (줄바꿈 · 보이지 않는 문자 · 글자 방향 바꾸기 등)
+        if any(unicodedata.category(ch) in NICKNAME_FORBIDDEN_CATEGORIES for ch in value):
+            raise ValueError("닉네임에 쓸 수 없는 문자")
+        return value
+
+
+class PasswordChangeRequest(BaseModel):
+    """POST /api/auth/password 요청 본문
+
+    - current_password: 지금 비밀번호. 규칙(길이)은 검사하지 않는다 → 틀린 값은 422가 아니라 "현재 비밀번호가 틀렸어요"(400)
+      (LoginRequest 와 같은 이유: 규칙 오류로 단서를 주지 않음)
+    - new_password: 회원가입과 같은 8~64자. 앞뒤 공백도 지우지 않고 그대로 해시
+    """
+    current_password: str
+    new_password: str = Field(
+        ..., min_length=PASSWORD_MIN, max_length=PASSWORD_MAX, description="새 비밀번호 8~64자"
+    )

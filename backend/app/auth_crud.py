@@ -81,6 +81,25 @@ def delete_session(db: Session, token: str | None) -> None:
         db.execute(delete(UserSession).where(UserSession.token_hash == hash_session_token(token)))
 
 
+def get_valid_session(db: Session, token: str | None) -> UserSession | None:
+    """(L7 추가) 쿠키의 세션 값으로 세션 줄 찾기. 없거나 만료됐으면 None
+
+    get_user_by_session_token 과 같은 규칙인데 회원 대신 세션 줄을 돌려준다.
+    비밀번호 변경 때 "로그인 상태 유지(remember)"를 그대로 이어 받으려고 세션 줄이 필요하다.
+    """
+    if not token:
+        return None
+    session = db.scalar(select(UserSession).where(UserSession.token_hash == hash_session_token(token)))
+    if session is None or clock.as_utc(session.expires_at) <= clock.utc_now():
+        return None
+    return session
+
+
+def delete_user_sessions(db: Session, user_id: int) -> None:
+    """(L7 추가) 이 회원의 세션을 모두 지운다 = 모든 기기에서 로그아웃 (비밀번호 변경 성공 때)"""
+    db.execute(delete(UserSession).where(UserSession.user_id == user_id))
+
+
 def delete_expired_sessions(db: Session) -> None:
     """만료 시각이 지난 세션 줄을 모두 지운다 (로그인할 때 정리)"""
     db.execute(delete(UserSession).where(UserSession.expires_at <= clock.utc_now()))

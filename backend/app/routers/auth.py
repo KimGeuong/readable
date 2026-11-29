@@ -12,13 +12,15 @@ from sqlalchemy.orm import Session
 from app import auth_crud, security
 from app.config import get_cookie_secure
 from app.db import get_db
-from app.models import User
+from app.models import User, UserSession
 from app.schemas import (
     LOGIN_ID_MAX,
     PASSWORD_MAX,
     ErrorResponse,
     LoginRequest,
     MeResponse,
+    NicknameChangeRequest,
+    PasswordChangeRequest,
     SignupRequest,
     UserOut,
 )
@@ -208,3 +210,116 @@ def me(user: User | None = Depends(get_current_user)):
     if user is None:
         return MeResponse(user=None)
     return MeResponse(user=UserOut(login_id=user.login_id, nickname=user.nickname))
+
+
+# ===========================================================================
+# L7: 회원정보 수정 (위의 기존 API는 그대로)
+#   - 요청 출처 검사(403)는 origin_check.py 가 /api/auth/... 의 PATCH·POST 를 이미 검사한다
+#   - 회원 번호는 받지 않는다. 누구인지는 쿠키의 세션으로만 정한다 (IDOR 방지)
+#   ⚠️ 비밀번호 · 세션 값은 로그 · 응답에 넣지 않는다
+# ===========================================================================
+
+# bookshelf.py 의 LOGIN_REQUIRED_DETAIL 과 같은 문장 (bookshelf.py 가 이 파일을 불러오므로 여기에 따로 둠)
+LOGIN_REQUIRED_DETAIL = "로그인이 필요해요"
+WRONG_CURRENT_PASSWORD_DETAIL = "현재 비밀번호가 틀렸어요"
+SAME_PASSWORD_DETAIL = "지금 비밀번호와 다른 비밀번호를 입력해 주세요"
+NO_PASSWORD_ACCOUNT_DETAIL = "비밀번호를 바꿀 수 없는 계정이에요"
+PASSWORD_LOCKED_DETAIL = "비밀번호를 여러 번 틀렸어요. 10분 뒤에 다시 시도해 주세요."
+
+
+def _error_doc(description: str, detail: str) -> dict:
+    """/docs 설명서용 오류 응답 설명"""
+    return {"model": ErrorResponse, "description": description, "content": {"application/json": {"example": {"detail": detail}}}}
+
+
+_LOGIN_REQUIRED_DOC = _error_doc("로그인하지 않음", LOGIN_REQUIRED_DETAIL)
+
+
+def require_session(request: Request, db: Session = Depends(get_db)) -> UserSession:
+    """로그인한 요청만 통과시키고 그 세션 줄을 돌려준다 (아니면 401)
+
+    의존성(Depends)으로 두면 본문 검사(422)보다 먼저 실행된다 → 로그인 안 한 사람에게는 항상 401.
+    """
+    session = auth_crud.get_valid_session(db, request.cookies.get(SESSION_COOKIE_NAME))
+    if session is None:
+        raise HTTPException(status_code=401, detail=LOGIN_REQUIRED_DETAIL)
+    return session
+
+
+def check_current_password(db: Session, user: User, password: str) -> None:
+    """현재 비밀번호 다시 확인 (비밀번호 변경 · 탈퇴 공용). 맞으면 그냥 돌아오고, 아니면 HTTPException
+
+    로그인과 같은 잠금 칸을 쓴다 (결정기록 L7 ②):
+      1) 잠겨 있으면 검사하지 않고 429
+      2) 틀리면 횟수 +1 (5번째면 10분 잠금) 을 저장하고 400
+      3) 맞으면 횟수 · 잠금 기록을 지움
+    401 이 아니라 400 인 이유: 화면은 401을 받으면 "로그아웃됐다"고 처리함 (결정기록 L7 ④)
+    """
+    if auth_crud.locked_until(user) is not None:
+        raise HTTPException(status_code=429, detail=PASSWORD_LOCKED_DETAIL)
+    # 64자보다 긴 값은 맞을 수 없음 → 해시 계산 없이 "틀림" (아주 긴 값으로 서버를 느리게 만드는 것 방지)
+    if len(password) > PASSWORD_MAX or not security.verify_password(user.password_hash, password):
+        auth_crud.record_failed_login(user)
+        db.commit()
+        raise HTTPException(status_code=400, detail=WRONG_CURRENT_PASSWORD_DETAIL)
+    auth_crud.record_successful_login(user)
+
+
+@router.patch(
+    "/me",
+    response_model=UserOut,
+    responses={401: _LOGIN_REQUIRED_DOC, 422: _INVALID_INPUT_RESPONSE},
+)
+def change_nickname(
+    req: NicknameChangeRequest,
+    session: UserSession = Depends(require_session),
+    db: Session = Depends(get_db),
+):
+    """닉네임 변경 (아이디 회원 · 구글 회원 모두). 규칙은 회원가입과 같다. 성공하면 바뀐 내 정보"""
+    user = db.get(User, session.user_id)
+    user.nickname = req.nickname
+    db.commit()
+    return UserOut(login_id=user.login_id, nickname=user.nickname)
+
+
+@router.post(
+    "/password",
+    status_code=204,
+    responses={
+        400: _error_doc("현재 비밀번호가 틀림 · 지금과 같은 비밀번호 · 비밀번호가 없는 구글 회원", WRONG_CURRENT_PASSWORD_DETAIL),
+        401: _LOGIN_REQUIRED_DOC,
+        422: _INVALID_INPUT_RESPONSE,
+        429: _error_doc("현재 비밀번호를 연속 5번 틀려서 10분 잠김 (로그인과 같은 횟수)", PASSWORD_LOCKED_DETAIL),
+    },
+)
+def change_password(
+    req: PasswordChangeRequest,
+    session: UserSession = Depends(require_session),
+    db: Session = Depends(get_db),
+):
+    """비밀번호 변경 (아이디 회원만). 성공하면 다른 기기는 모두 로그아웃, 지금 기기는 새 세션으로 로그인 유지"""
+    user = db.get(User, session.user_id)
+
+    # 1) 구글 회원(비밀번호 없음)은 바꿀 비밀번호가 없다
+    if user.password_hash is None:
+        raise HTTPException(status_code=400, detail=NO_PASSWORD_ACCOUNT_DETAIL)
+
+    # 2) 현재 비밀번호 다시 확인 (세션을 훔친 사람은 비밀번호를 모름)
+    check_current_password(db, user, req.current_password)
+
+    # 3) 새 비밀번호가 지금과 같으면 거절 (현재 비밀번호가 맞은 뒤라 글자끼리 비교하면 됨)
+    if req.new_password == req.current_password:
+        db.commit()  # 2)에서 지운 실패 횟수는 저장 (비밀번호는 맞았으므로)
+        raise HTTPException(status_code=400, detail=SAME_PASSWORD_DETAIL)
+
+    # 4) 새 해시 저장 + 이 회원의 세션 모두 삭제(다른 기기 로그아웃) + 지금 기기는 새 세션 값
+    #    새 세션의 "로그인 상태 유지"는 지금 세션 그대로 (결정기록 L7 ⑤)
+    remember = session.remember
+    user.password_hash = hash_password(req.new_password)
+    auth_crud.delete_user_sessions(db, user.id)
+    token =auth_crud.create_session(db, user, remember=remember)
+    db.commit()
+
+    response = Response(status_code=204)
+    set_session_cookie(response, token, remember=remember)
+    return response
