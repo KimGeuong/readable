@@ -599,6 +599,26 @@ button.primary:disabled {
   overflow-wrap: anywhere;
 }
 
+/* L9: 카드 해시태그 줄 (작은 글자, 좁은 화면에서는 다음 줄로 넘어감). 검색창 취향 태그(.pref-tag)와 같은 색 */
+.card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 9px;
+}
+
+.card-tag {
+  max-width: 100%;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--outline-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 /* 카드 아래 줄: 왼쪽 점수·소장 수, 오른쪽 "자세히 보기" */
 .card-bottom {
   display: flex;

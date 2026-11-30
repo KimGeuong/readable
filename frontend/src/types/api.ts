@@ -40,6 +40,8 @@ export interface RecommendedBook {
   score: number
   reason: string
   holdings: Holding[]
+  /** L9: 카드에 보일 해시태그 (서버가 최대 3개 · confirmed 먼저로 골라 줌, 예 ["#본격 추리", "#성장"]). 태그 없는 책은 [] */
+  hashtags: string[]
 }
 
 /** schemas.RecommendResponse: POST /api/recommend 응답 */

@@ -164,6 +164,7 @@ export async function recommend(req: RecommendRequest): Promise<RecommendRespons
       score: fakeScore(scoreQuery, b.isbn13),
       reason,
       holdings: holdingsOf(b.isbn13, req.lib_codes),
+      hashtags: [], // L9: [샘플] 책은 태그가 없음 (백엔드 기본 mock 추천기와 같음) → 카드에 해시태그 줄 없음
     }))
     .sort((a, b) => b.score - a.score || a.isbn13.localeCompare(b.isbn13))
     .slice(0, topK)

@@ -471,6 +471,9 @@ try {
   await go(MOCK)
   await search('모험', 'question')
   await waitFor(`document.querySelectorAll('.card').length > 0`)
+  // L9 새 점검: mock 의 [샘플] 책은 해시태그가 빈 목록 → 카드에 해시태그 줄을 그리지 않음 (줄 자리 · "#" 글자 없음)
+  const mockTags = await ev(`({ cards: document.querySelectorAll('.card').length, rows: document.querySelectorAll('.card-tags').length, hash: [...document.querySelectorAll('.card')].some(c => c.textContent.includes('#')) })`)
+  ok('[L9] mock: [샘플] 책은 해시태그가 빈 목록 → 카드에 해시태그 줄 없음', mockTags.cards > 0 && mockTags.rows === 0 && !mockTags.hash, JSON.stringify(mockTags))
   await ev(`[...document.querySelectorAll('.card')].find(c => c.textContent.includes('[샘플] 바다로 간 고양이'))?.click(), true`)
   await waitFor(`document.querySelectorAll('.holding-list li').length > 0`)
   const emptyHome = await ev(`(() => { const li = [...document.querySelectorAll('.holding-list li')].find(l => l.textContent.includes('[샘플] 사아도서관')); return li ? { text: li.textContent.trim(), links: li.querySelectorAll('a').length, emptyHref: document.querySelectorAll('.holding-list a[href=""]').length } : null })()`)
@@ -1455,7 +1458,8 @@ try {
   // ===== 추천 이유가 빈 글자 / 공백뿐일 때 (real, 응답만 바꿔치기 — 백엔드는 그대로) =====
   // 브라우저가 받은 /api/recommend 응답에서 1번 책 reason 을 "", 2번 책을 "   " 로 바꿔 화면에 넘긴다
   await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/recommend', requestStage: 'Response' }] })
-  eventHandlers.push(async (m) => {
+  // L9: 이름을 붙여 이 구역 끝에서 뺌 (아래 L9 해시태그 바꿔치기와 겹치지 않게. 점검 내용은 그대로)
+  const blankReasons = async (m) => {
     if (m.method !== 'Fetch.requestPaused') return
     const { requestId, request, responseHeaders } = m.params
     if (request.method !== 'POST') {
@@ -1472,7 +1476,8 @@ try {
       responseHeaders,
       body: Buffer.from(JSON.stringify(data), 'utf8').toString('base64'),
     })
-  })
+  }
+  eventHandlers.push(blankReasons)
   await go(REAL)
   await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
@@ -1487,6 +1492,53 @@ try {
     await waitFor(`document.querySelectorAll('.card').length === 3`)
   }
   await send('Fetch.disable')
+  eventHandlers.splice(eventHandlers.indexOf(blankReasons), 1)
+
+  // ===== L9: 카드 해시태그 (real, 응답만 바꿔치기 — 백엔드 · DB 는 그대로) =====
+  // [샘플] 책은 서버가 빈 목록을 주므로, 브라우저가 받은 /api/recommend 응답의 hashtags 칸만 바꿔 화면에 넘긴다
+  //   1번 책: 5개 (화면은 앞 3개만) / 2번 책: 빈 목록 (줄 없음) / 3번 책: HTML 모양 글자 1개 (글자 그대로 보여야 함)
+  const L9_TAGS = [['#본격 추리', '#성장', '#사랑', '#치유', '#SF'], [], ['#<b>굵게</b>']]
+  const fakeHashtags = async (m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const { requestId, request, responseHeaders } = m.params
+    if (request.method !== 'POST') return send('Fetch.continueRequest', { requestId })
+    const body = (await send('Fetch.getResponseBody', { requestId })).result
+    const data = JSON.parse(body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body)
+    ;(data.books ?? []).forEach((b, i) => (b.hashtags = L9_TAGS[i] ?? []))
+    await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders, body: Buffer.from(JSON.stringify(data), 'utf8').toString('base64') })
+  }
+  eventHandlers.push(fakeHashtags)
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/recommend', requestStage: 'Response' }] })
+  const cardTags = () => ev(`[...document.querySelectorAll('.card')].map(c => [...c.querySelectorAll('.card-tags .card-tag')].map(t => t.textContent))`)
+  await go(REAL)
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  const shown = await cardTags()
+  ok('[L9] 카드에 해시태그 줄: 서버가 준 순서 그대로 보임', JSON.stringify(shown[0]) === JSON.stringify(['#본격 추리', '#성장', '#사랑']), JSON.stringify(shown))
+  ok('[L9] 해시태그는 카드마다 최대 3개 (5개를 받아도 3개)', shown.length === 3 && shown.every((t) => t.length <= 3), JSON.stringify(shown.map((t) => t.length)))
+  ok('[L9] 해시태그가 빈 목록인 카드는 해시태그 줄 자체가 없음', await ev(`!document.querySelectorAll('.card')[1].querySelector('.card-tags') && !!document.querySelectorAll('.card')[0].querySelector('.card-tags')`))
+  ok(
+    '[L9] 해시태그 글자는 HTML 로 해석되지 않음 (글자 그대로, 카드 안에 b 요소 · 버튼 · 링크 없음)',
+    JSON.stringify(shown[2]) === JSON.stringify(['#<b>굵게</b>']) && (await ev(`document.querySelectorAll('.card b, .card button, .card a').length === 0`)),
+    JSON.stringify(shown[2]),
+  )
+  await shot('L9_hashtags_1280')
+  await ev(`document.querySelector('.card').click(), true`)
+  await waitFor(`!!document.querySelector('.detail-title')`)
+  ok('[L9] 상세 화면에는 해시태그 없음 (결과 카드에만)', await ev(`!document.querySelector('.card-tags') && !document.querySelector('main').innerText.includes('#본격 추리')`))
+  await viewport(375, 812)
+  await go(REAL)
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  await noHScroll('[L9] 해시태그가 있는 결과', 375)
+  ok(
+    '[L9] 375px: 해시태그가 카드 밖으로 넘치지 않음',
+    await ev(`[...document.querySelectorAll('.card')].every(c => { const box = c.getBoundingClientRect(); return [...c.querySelectorAll('.card-tag')].every(t => { const r = t.getBoundingClientRect(); return r.left >= box.left - 0.5 && r.right <= box.right + 0.5 }) })`),
+  )
+  await shot('L9_hashtags_375')
+  await viewport(1280, 900)
+  await send('Fetch.disable')
+  eventHandlers.splice(eventHandlers.indexOf(fakeHashtags), 1)
 
   // =====================================================================
   // 로그인 L1 (11단계에서 새로 추가. 위의 기존 48개는 그대로)

@@ -9,8 +9,16 @@
 // 로그인 L1: ♡ 내 책장 버튼은 카드 버튼 "안"이 아니라 같은 li 안에 "나란히"(형제) 둔다.
 //   화면에서는 CSS(.card-save)로 카드 오른쪽 위에 겹쳐 보이게 위치만 맞춘다.
 //   ♡를 눌러도 상세 화면으로 가지 않는다 (카드 버튼과 다른 버튼이라서).
+//
+// L9: 추천 이유 아래에 해시태그 줄 (예: #본격 추리 #성장 #치유). 서버가 고른 순서 그대로, 최대 3개
+//   - 카드 전체가 버튼이라 해시태그도 버튼 · 링크가 아닌 글자(span)로만 (눌러서 검색은 이번 범위 밖)
+//   - 글자는 React 가 글자 그대로 넣는다 (HTML 로 해석하지 않음 → 이상한 글자가 와도 안전)
+//   - 빈 목록이면 줄 자체를 그리지 않는다 ([샘플] 책)
 import type { RecommendedBook } from '../types/api.ts'
 import { SaveButton } from './SaveButton.tsx'
+
+/** 카드 하나에 보일 해시태그 최대 개수 (서버 app/hashtags.py 의 MAX_HASHTAGS 와 같은 값, 화면에서도 한 번 더 자름) */
+const MAX_HASHTAGS = 3
 
 interface Props {
   book: RecommendedBook
@@ -28,6 +36,8 @@ interface Props {
 export function BookCard({ book, rank, onSelect, saved, saving, onToggleSave }: Props) {
   // 추천 이유가 빈 글자이거나 공백뿐이면 이유 줄을 숨긴다 (앞뒤 공백을 지운 뒤 판단)
   const reason = book.reason.trim()
+  // 해시태그: 빈 글자는 빼고 최대 3개 (칸이 없는 옛 서버 응답이면 빈 목록으로)
+  const hashtags = (book.hashtags ?? []).filter((tag) => tag.trim() !== '').slice(0, MAX_HASHTAGS)
 
   return (
     <li className="card-item">
@@ -48,6 +58,15 @@ export function BookCard({ book, rank, onSelect, saved, saving, onToggleSave }: 
           <span className="card-title">{book.title}</span>
           {/* reason 은 글자 그대로 표시 (React가 HTML로 해석하지 않으므로 안전). 비었으면 줄 자체를 그리지 않음 */}
           {reason && <span className="card-reason">{reason}</span>}
+          {hashtags.length > 0 && (
+            <span className="card-tags">
+              {hashtags.map((tag, i) => (
+                <span className="card-tag" key={`${i}-${tag}`}>
+                  {tag}
+                </span>
+              ))}
+            </span>
+          )}
           <span className="card-bottom">
             <span className="card-meta">소장 도서관 {book.holdings.length}곳</span>
             <span className="card-more">
