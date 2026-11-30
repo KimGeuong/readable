@@ -27,7 +27,7 @@ from typing import Any, Protocol
 from sqlalchemy.orm import Session
 
 from app import crud
-from app.preferences import OPTIONS_BY_ID, label_of
+from app.preferences import BUTTONS_BY_ID, label_of
 from app.recommender import filter_candidates, json_list
 
 MAX_CANDIDATES = 50  # 후보는 최대 50권 (AI 규격 top_k)
@@ -46,9 +46,9 @@ STATUS_SUCCESS = "success"
 class TasteRequest:
     """취향 모델에 보내는 것 (노션 7번 요청 그대로, to_json() 이 보내는 JSON)"""
     query: str  # 사용자가 쓴 원문 + 추가 질문의 직접 입력 글 (문장이 없으면 빈 글자 "", L6)
-    genres: list[str] = field(default_factory=list)  # 세부 장르 이름, 순서 = 순위
-    moods: list[str] = field(default_factory=list)  # 설문 분위기 ID + 추가 질문 mood 답 ID (L6)
-    keywords: list[str] = field(default_factory=list)  # 설문 주제 ID + 추가 질문 theme 답 ID (L6)
+    genres: list[str] = field(default_factory=list)  # 장르 버튼 ID(GB…), 순서 = 순위 (L8)
+    moods: list[str] = field(default_factory=list)  # 설문 스토리 버튼 ID(SB…) + 추가 질문 mood 답 (L8)
+    keywords: list[str] = field(default_factory=list)  # 설문 소재 버튼 ID(MB…) + 추가 질문 theme 답 (L8)
     exclude_genres: list[str] = field(default_factory=list)  # 이번엔 기능 없음 → 항상 [] (칸은 보냄)
     top_k: int = MAX_CANDIDATES
 
@@ -93,9 +93,9 @@ def build_taste_request(
 
     - query: 원문 뒤에 건너뛰지 않은 답의 직접 입력 글을 띄어쓰기로 붙임.
              문장이 없으면 빈 글자 "" (L6: "취향 선택: …" 같은 만든 문장을 넣지 않는다)
-    - genres: 설문 장르 이름, 순위 그대로
-    - moods: 설문 moods ID + 추가 질문 mood 답(선택지 ID), 중복 제거 · 순서 유지
-    - keywords: 설문 topics ID + 추가 질문 theme 답(선택지 ID), 중복 제거 · 순서 유지
+    - genres: 설문 장르 버튼 ID, 순위 그대로
+    - moods: 설문 moods(스토리 버튼 ID) + 추가 질문 mood 답(같은 ID 목록), 중복 제거 · 순서 유지
+    - keywords: 설문 topics(소재 버튼 ID) + 추가 질문 theme 답(같은 ID 목록), 중복 제거 · 순서 유지
     - exclude_genres: 항상 [] / top_k: 50
     """
     prefs = preferences or {}
@@ -240,24 +240,25 @@ KEYWORD_BONUS = 0.15  # 키워드 하나당 더하는 점수
 def asked_words(request: TasteRequest) -> list[str]:
     """물어본 단어: query(원문 + 직접 입력) · genres · moods · keywords 에 들어 있는 사전 단어
 
-    부분 글자로 찾는다 ("따뜻" ⊂ "따뜻하고 위로되는", "성장" ⊂ "성장·가족")
-    L6 4단계: moods · keywords 는 ID 라서 화면 글자(label)로 바꿔서 찾는다 (cue_terms 사용은 5단계)
+    부분 글자로 찾는다 ("판타지" ⊂ "판타지·모험", "성장" ⊂ "성장·인생")
+    L8 2단계: genres · moods · keywords 모두 버튼 ID 라서 화면 글자(label)로 바꿔서 찾는다
     """
-    labels = [label_of(v) for v in [*request.moods, *request.keywords]]
-    text = " ".join([request.query, *request.genres, *labels])
+    labels = [label_of(v) for v in [*request.genres, *request.moods, *request.keywords]]
+    text = " ".join([request.query, *labels])
     return [k for k in MOCK_KEYWORDS if k in text]
 
 
 def cue_words(request: TasteRequest) -> list[str]:
-    """L6 5단계: 고른 분위기 · 주제 ID 의 단서 단어(cue_terms, PM 설문 v3 원본 그대로), 고른 순서 · 중복 제거
+    """고른 스토리 · 소재 버튼의 태그 단어 (L6 cue_terms 자리, 작업지시서 L8 0-4), 고른 순서 · 중복 제거
 
-    PM 설문 JSON 의 matching_method 와 같은 생각: 책 키워드 · 소개에 이 단어가 있으면 그 취향과 맞는 책
+    태그 단어 = 버튼에 붙은 표준 태그의 canonical_tag + query_aliases + book_aliases (standard_tags.py)
+    책 키워드 · 소개에 이 단어가 있으면 그 취향과 맞는 책. (장르 버튼의 태그 단어 · 장르 거르기는 L8 4단계)
     """
     words: list[str] = []
-    for option_id in [*request.moods, *request.keywords]:
-        option = OPTIONS_BY_ID.get(option_id)
-        if option:
-            words.extend(option.cue_terms)
+    for button_id in [*request.moods, *request.keywords]:
+        button = BUTTONS_BY_ID.get(button_id)
+        if button:
+            words.extend(button.words())
     return _unique(words)
 
 

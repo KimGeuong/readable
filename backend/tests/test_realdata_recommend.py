@@ -281,17 +281,18 @@ def test_split과_sequential은_결과가_다름(db):
 
 
 def _many_books(db):
+    """L8 2단계: API 로 보내는 장르가 버튼 ID 가 되어 가짜 책의 장르도 버튼 ID 로 (GB03 판타지·SF · GB01 로맨스 · GB02 추리·스릴러)"""
     b = Books(db)
     for i in range(12):
-        b.add(["SF"], keywords=["로봇", "우주"] if i % 2 else ["가족"])
-        b.add(["로맨스", "SF"] if i % 3 == 0 else ["로맨스"], keywords=["첫사랑", "연애"])
-        b.add(["모험"], keywords=["여행", "모험"])
+        b.add(["GB03"], keywords=["로봇", "우주"] if i % 2 else ["가족"])
+        b.add(["GB01", "GB03"] if i % 3 == 0 else ["GB01"], keywords=["첫사랑", "연애"])
+        b.add(["GB02"], keywords=["여행", "모험"])
 
 
 @pytest.mark.parametrize("prefs", [
-    {"genres": ["SF", "로맨스"]},
-    {"genres": ["모험", "SF", "로맨스"], "topics": ["science_future"]},
-    {"moods": ["romantic"], "topics": ["love_romance"]},
+    {"genres": ["GB03", "GB01"]},
+    {"genres": ["GB02", "GB03", "GB01"], "topics": ["MB07"]},
+    {"moods": ["SB02"], "topics": ["MB01"]},
     {},
 ])
 def test_다시_돌려도_같은_결과(db, prefs):
@@ -311,10 +312,10 @@ def _mock(db, **kwargs):
 
 def test_Mock은_고른_장르를_가진_책만_후보(db):
     _many_books(db)
-    response = _mock(db, genres=["모험"])
+    response = _mock(db, genres=["GB02"])
     assert response.candidates
     for c in response.candidates:
-        assert "모험" in json.loads(db.get(Book, c.isbn13).detailed_genres_json)
+        assert "GB02" in json.loads(db.get(Book, c.isbn13).detailed_genres_json)
 
 
 def test_Mock은_장르를_안_고르면_샘플과_실데이터_LOW_모두_후보_HIGH는_아님(db):
@@ -328,16 +329,19 @@ def test_Mock은_단서_단어를_책_키워드에서_찾음(db):
     b = Books(db)
     robot = b.add(["SF"], keywords=["로봇", "인공지능"])
     plain = b.add(["SF"], keywords=["가족"])
-    by_isbn = {c.isbn13: c for c in _mock(db, keywords=["science_future"]).candidates}  # 주제 ID → cue_terms
-    assert by_isbn[robot].matched_keywords == ["로봇", "인공지능"]
+    # L8: 소재 버튼 ID → 버튼의 태그 단어 (MB07 과학·미래사회: 외계인 · 인공지능 · 로봇 … 순서)
+    by_isbn = {c.isbn13: c for c in _mock(db, keywords=["MB07"]).candidates}
+    assert by_isbn[robot].matched_keywords == ["인공지능", "로봇"]
     assert by_isbn[plain].matched_keywords == []
 
 
 def test_Mock은_단서_단어를_소개에서도_찾음(db):
     b = Books(db)
-    warm = b.add(["일상·힐링"], description="지친 마음을 포근하게 감싸는 이야기")
-    c = {c.isbn13: c for c in _mock(db, moods=["warm_comforting"]).candidates}[warm]
-    assert c.matched_keywords == ["포근"]
+    warm = b.add(["일상·힐링"], description="지친 마음을 따뜻하게 위로하는 이야기")
+    # L8: 스토리 버튼 SB07 따뜻하고 편안한 분위기 (L6 예: 포근 — 새 사전에 없음)
+    #   글자 "따뜻하고 …"의 사전 단어 "따뜻"이 먼저, 그다음 태그 단어 "위로" · "따뜻하게"(따뜻함의 다른 말)
+    c = {c.isbn13: c for c in _mock(db, moods=["SB07"]).candidates}[warm]
+    assert c.matched_keywords == ["따뜻", "위로", "따뜻하게"]
 
 
 # ---------- 후보 50권 제한 (결정기록 L6 ⑪, 김경 요청) ----------
@@ -346,7 +350,7 @@ def test_Mock은_단서_단어를_소개에서도_찾음(db):
 def _crowded(db):
     """1순위 장르(SF) 책 55권이 단서 단어로 점수가 높고, 2순위(로맨스)는 3권 · 3순위(모험)는 2권뿐"""
     b = Books(db)
-    cues = ["로봇", "우주", "인공지능", "외계", "과학"]  # science_future 의 단서 단어 5개 → +0.75 → 1.0
+    cues = ["외계인", "인공지능", "로봇", "디스토피아", "아포칼립스"]  # MB07 태그 단어 5개 → +0.75 → 1.0 (L8)
     return ([b.add(["SF"], keywords=cues) for _ in range(55)],
             [b.add(["로맨스"]) for _ in range(3)], [b.add(["모험"]) for _ in range(2)])
 
@@ -354,7 +358,7 @@ def _crowded(db):
 def test_장르를_한_번에_보내면_후보_50권을_1순위가_다_차지(db):
     """왜 장르마다 따로 부르는지 (결정기록 L6 ⑰): 한 번에 보내면 50권이 모두 SF, 로맨스 0권"""
     sf, ro, _ = _crowded(db)
-    request = TasteRequest(query="", genres=["SF", "로맨스"], keywords=["science_future"])
+    request = TasteRequest(query="", genres=["SF", "로맨스"], keywords=["MB07"])
     pool = [c.isbn13 for c in check_taste_output(MockTasteModel().candidates(db, request)).candidates]
     assert len(pool) == 50 and set(pool) <= set(sf) and not set(pool) & set(ro)
 
@@ -369,7 +373,7 @@ def test_1순위_장르가_많아도_장르마다_따로_불러서_몫이_채워
     _crowded(db)
     recs = MlMockRecommender(MockTasteModel(), 0.8, 0.2).recommend(
         db, "", None, None, 5,
-        context=RecommendContext(query="", preferences={"genres": genres, "moods": [], "topics": ["science_future"]}))
+        context=RecommendContext(query="", preferences={"genres": genres, "moods": [], "topics": ["MB07"]}))
     assert genre_count(db, recs, genres) == Counter(expected)
 
 
@@ -446,7 +450,7 @@ def real_factory():
 def test_API_기본_mock_추천기는_실데이터가_있어도_샘플만(real_factory, monkeypatch):
     """결정기록 L6 ⑦: ui-check 가 쓰는 기본 추천기는 실데이터를 넣어도 결과가 그대로"""
     monkeypatch.setenv("RECOMMENDER", "mock")
-    bodies = [{"query": "모험"}, {"query": "책", "top_k": 50}, {"preferences": {"genres": ["SF"]}}]
+    bodies = [{"query": "모험"}, {"query": "책", "top_k": 50}, {"preferences": {"genres": ["GB03"]}}]
     gen = _client_with(real_factory)
     client = next(gen)
     try:
@@ -469,7 +473,7 @@ def test_API_ml_mock_취향만으로_실데이터_추천(real_factory, monkeypat
     gen = _client_with(real_factory)
     client = next(gen)
     try:
-        r = client.post("/api/recommend", json={"preferences": {"genres": ["로맨스", "모험"], "moods": ["romantic"]}})
+        r = client.post("/api/recommend", json={"preferences": {"genres": ["GB01", "GB02"], "moods": ["SB02"]}})
         plain = client.post("/api/recommend", json={"query": "여행 이야기"})
     finally:
         next(gen, None)
@@ -482,8 +486,8 @@ def test_API_ml_mock_취향만으로_실데이터_추천(real_factory, monkeypat
     # L6 7단계: 실데이터 책의 이유는 [시험용] 으로 시작하고 [샘플] 이 없음
     assert all(b["reason"].startswith("[시험용] ") and "[샘플]" not in b["reason"] for b in books), [b["reason"] for b in books]
     with real_factory() as s:
-        assert genre_count(s, [type("R", (), {"isbn13": b["isbn13"]}) for b in books], ["로맨스", "모험"]) == \
-            Counter({"로맨스": 3, "모험": 2})
+        assert genre_count(s, [type("R", (), {"isbn13": b["isbn13"]}) for b in books], ["GB01", "GB02"]) == \
+            Counter({"GB01": 3, "GB02": 2})
     assert plain.json()["books"]  # 문장만도 실데이터 책이 나옴
     assert all(b["reason"].startswith("[시험용] ") for b in plain.json()["books"])
 

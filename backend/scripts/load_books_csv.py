@@ -27,8 +27,15 @@ from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from app.models import Book, Holding, Library
-from app.preferences import GENRES
 from scripts.load_demand_csv import BOM, ISBN_PATTERN, RowError, _check_isbn
+
+# 책 CSV detailed_genres 의 세부 장르 14개 (L6 설문 v3 장르 이름, 글자 하나까지 같음)
+# L8 2단계: 설문은 버튼 30개로 바뀌어 app.preferences 에서 빠졌지만, 책 데이터의 이 칸은 호환용으로 남아 있어서
+#   검사 목록을 여기로 옮겼다 (L8 3단계에서 새 도서 마스터 형식으로 로더를 바꿀 때 다시 정리)
+GENRES: tuple[str, ...] = (
+    "로맨스", "판타지·무협", "SF", "추리·스릴러", "공포·호러", "역사·전쟁", "모험",
+    "성장·가족", "일상·힐링", "사회·심리", "동화·그림책", "에세이·기록", "시·희곡", "문학 비평·작법",
+)
 
 # PM v3 책 CSV 칸 이름 (C:\dev\v3\01_도서정보\도서정보_스키마.md)
 COLUMNS = (

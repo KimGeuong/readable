@@ -61,7 +61,7 @@ def _no_duplicates(values: list[str]) -> bool:
 class ClarifyAnswer(BaseModel):
     """추가 질문에 대한 답 하나
 
-    - choices: 고른 선택지 ID (그 질문의 선택지 안의 값만, 중복 금지. L6 4단계: 설문 v3 ID)
+    - choices: 고른 선택지 ID (그 질문의 선택지 안의 값만, 중복 금지. L8: mood = 스토리 버튼 SB…, theme = 소재 버튼 MB…)
     - text: 직접 입력 (선택). 앞뒤 공백을 지운 뒤 1~100자, 비면 null. 줄바꿈·제어·보이지 않는 서식 문자 금지
     - skipped: "잘 모르겠어요/상관없어요" → true 면 choices 는 비고 text 는 null
     """
@@ -115,20 +115,21 @@ AnswerList = Annotated[
 
 
 class Preferences(BaseModel):
-    """취향 설문에서 고른 값 (3묶음, L5 11/26 → L6 4단계 설문 v3)
+    """취향 설문에서 고른 값 (3묶음, L5 11/26 → L6 설문 v3 → L8 취향 버튼 30개)
 
-    - genres: 세부 장르 이름 0~3개, 순서 = 순위 (0번째가 1순위, 받은 순서 그대로 둔다)
-    - moods: 분위기 ID 0~3개 / topics: 주제 ID 0~3개 (칸을 안 보내면 빈 목록)
-    - L6: 장르 0개도 된다 (분위기 · 주제만 골라도 됨). "셋 합 1개 이상"은 RecommendRequest 가 문장과 함께 본다
+    - 칸 이름은 API 약속이라 그대로, 값만 버튼 ID (L8 1단계 C-1)
+    - genres: 장르 버튼 ID(GB01~GB07) 0~3개, 순서 = 순위 (0번째가 1순위, 받은 순서 그대로 둔다)
+    - moods: 스토리 버튼 ID(SB01~SB11) 0~3개 / topics: 소재 버튼 ID(MB01~MB12) 0~3개 (칸을 안 보내면 빈 목록)
+    - 장르 0개도 된다. "셋 합 1개 이상"은 RecommendRequest 가 문장과 함께 본다
     - 모르는 묶음 이름(옛 regions · forms · story_types 포함)은 422 (extra="forbid")
-    - 값은 preferences.py 목록 안에서만 (옛 표시 글자 "따뜻하고 잔잔한" 등도 422), 중복 금지
-    - 오류 메시지에는 사용자가 보낸 값을 넣지 않는다
+    - 값은 preferences.py 목록 안에서만 (옛 14장르 이름 · 분위기 · 주제 ID · 화면 글자도 422), 중복 금지
+    - 오류 메시지(msg)에는 사용자가 보낸 값을 넣지 않는다 (input 칸은 FastAPI 기본 그대로, 결정기록 L8 ③)
     """
     model_config = ConfigDict(extra="forbid")
 
-    genres: list[str] = Field(default_factory=list, description="세부 장르 이름 (0~3개, 순서 = 순위)")
-    moods: list[str] = Field(default_factory=list, description="글의 분위기 ID (0~3개, 예: warm_comforting)")
-    topics: list[str] = Field(default_factory=list, description="관심 주제 ID (0~3개, 예: family)")
+    genres: list[str] = Field(default_factory=list, description="장르 버튼 ID (0~3개, 순서 = 순위, 예: GB01)")
+    moods: list[str] = Field(default_factory=list, description="스토리 버튼 ID (0~3개, 예: SB01)")
+    topics: list[str] = Field(default_factory=list, description="소재 버튼 ID (0~3개, 예: MB01)")
 
     @model_validator(mode="after")
     def _check_values(self) -> "Preferences":
