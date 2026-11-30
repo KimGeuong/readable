@@ -44,6 +44,12 @@ class Book(Base):
     genre_group_status: Mapped[str | None] = mapped_column(String(30), default=None)  # 장르 근거 구분 (예: best_fit)
     dataset_version: Mapped[str | None] = mapped_column(String(50), default=None)  # 데이터 판 이름 (수요 파일과 맞춰 봄)
 
+    # --- L8 3단계: 장르 버튼 칸 "추가만" (결정기록 L8 ④) ---
+    # 이 책이 속한 장르 버튼 = 도서 마스터 major_1~3_genre_id 순서대로 (JSON 배열 글자, 예: ["GB05","GB07"])
+    # NULL = 새 도서 마스터로 불러오지 않은 책 (샘플 책 · L6 판). 이미 있는 DB에는 scripts/create_tables 가 붙인다
+    # (서버를 켜는 것만으로는 붙지 않음)
+    major_genre_ids_json: Mapped[str | None] = mapped_column(Text, default=None)
+
 
 class Holding(Base):
     """어느 도서관이 어떤 책을 가지고 있는지 (도서관 ↔ 책 연결 표)"""
@@ -172,25 +178,30 @@ class DemandScore(Base):
 
 
 class GenreDemandScore(Base):
-    """책 · 장르마다의 수요 점수 (PM v3 수요 CSV와 같은 11칸, (책, 장르) 1쌍 = 1줄)
+    """책 · 장르마다의 수요 점수 ((책, 장르) 1쌍 = 1줄)
 
-    - 한 책이 장르를 여러 개 가지면 장르마다 점수가 따로 있다 (예: SF 0.9 · 로맨스 0.4)
-    - demand_percentile_within_genre = 같은 장르 안에서의 상대 위치 0~1 (확률이 아님)
-    채우는 곳: scripts/load_genre_demand_csv.py (CSV 전체 교체)
-    쓰는 곳: 5단계 추천 연결 (실데이터 LOW 책의 수요 점수)
+    L6: PM v3 수요 CSV 11칸 그대로 (장르 = 세부 장르 14개 이름, 점수 = 장르 안 상대 위치 0~1)
+    L8 3단계 (결정기록 L8 ⑤ ⑥) — 표는 바꾸지 않고 넣는 값만 바뀜:
+      - genre = 장르 버튼 ID (GB01~GB07, 책의 major_genre_ids_json 에서)
+      - demand_percentile_within_genre: 이름은 percentile이지만 값은 월간 대출량 예측(0 이상 실수)
+        (PM 통합 파일 predicted_monthly_demand_selected, 책 하나에 점수 하나 → 그 책의 장르 줄마다 같은 값)
+      - 점수가 없는 책은 줄을 만들지 않는다 (0으로 채우지 않음)
+    채우는 곳: scripts/load_genre_demand_csv.py (표 전체 교체)
+    쓰는 곳: ml_mock 추천기 (실데이터 LOW 책의 수요 점수)
     """
     __tablename__ = "genre_demand_scores"
 
     # (책, 장르) 쌍이 한 줄을 구분하는 기준 = 복합 기본키. 책이 지워지면 이 줄도 같이 지운다 (demand_scores 와 같은 규칙)
     isbn13: Mapped[str] = mapped_column(ForeignKey("books.isbn13", ondelete="CASCADE"), primary_key=True)
-    genre: Mapped[str] = mapped_column(String(20), primary_key=True)  # 세부 장르 14개 중 하나 (그 책의 장르)
-    demand_percentile_within_genre: Mapped[float]  # 장르 안 상대 수요 위치 0~1
-    genre_candidate_count: Mapped[int]  # 순위를 매긴 그 장르의 책 수 (분모)
-    demand_model_version: Mapped[str] = mapped_column(String(60))  # 수요 모델 이름
-    ranking_population_id: Mapped[str] = mapped_column(String(80))  # 순위를 매긴 모집단 이름
+    genre: Mapped[str] = mapped_column(String(20), primary_key=True)  # 장르 버튼 ID (L8, 그 책의 major 장르. L6 은 세부 장르 이름)
+    # 이름은 percentile이지만 값은 월간 대출량 예측(0 이상 실수) — L8 (L6 은 장르 안 상대 위치 0~1)
+    demand_percentile_within_genre: Mapped[float]
+    genre_candidate_count: Mapped[int]  # 그 장르의 줄 수 (L8: 넣는 줄 중 그 장르 권수)
+    demand_model_version: Mapped[str] = mapped_column(String(60))  # 수요 모델 이름 (L8: selected_ranking_model)
+    ranking_population_id: Mapped[str] = mapped_column(String(80))  # 모집단 이름 (L8: "LOW-major")
     dataset_version: Mapped[str] = mapped_column(String(50))  # 책 표의 dataset_version 과 같아야 함
-    normalization_version: Mapped[str] = mapped_column(String(40))  # 0~1 로 바꾼 방식 이름
-    as_of_date: Mapped[date]  # 모델 기준일
-    prediction_period: Mapped[str] = mapped_column(String(30))  # 대상 기간 글자 (예: 2026-01_to_2026-10)
-    score_status: Mapped[str] = mapped_column(String(40))  # 점수 상태 (예: VERIFIED_RETROSPECTIVE)
+    normalization_version: Mapped[str] = mapped_column(String(40))  # 바꾼 방식 이름 (L8: "none-monthly-demand" = 바꾸지 않음)
+    as_of_date: Mapped[date]  # 모델 기준일 (L8: prediction_cutoff)
+    prediction_period: Mapped[str] = mapped_column(String(30))  # 대상 기간 글자 (L8 예: 2026-01-01~2026-10-31)
+    score_status: Mapped[str] = mapped_column(String(40))  # 점수 상태 (L8: score_source, 예: genre_rank_crosschecked)
     loaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 불러온 시각 (서버가 넣음)
