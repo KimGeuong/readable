@@ -20,7 +20,7 @@
   - **시각(UTC)**: 날짜 + 시간 + 시간대. `2026-11-24 03:00:00+00`. 로그인용 표는 모두 UTC(세계 표준시, 한국 시간 −9시간)로 저장합니다
   - **참/거짓**: `true` 또는 `false`
 
-## 표 10개 한눈에 보기 (책·도서관 4개 + 로그인 3개 + 구글 로그인 1개 + 수요 점수 2개)
+## 표 11개 한눈에 보기 (책·도서관 4개 + 로그인 3개 + 구글 로그인 1개 + 수요 점수 2개 + 도서 태그 1개)
 
 | 표 | 무엇을 저장 | 줄 하나 = | 기본키 |
 |---|---|---|---|
@@ -34,6 +34,7 @@
 | `oauth_accounts` | 구글 계정 ↔ 우리 회원 연결 (구글 로그인 L2) | 구글 계정 1개 | `id` (자동 번호) |
 | `demand_scores` | 책마다의 수요 예측 점수 (ML 규격 Mock L4, 지금은 [샘플] 책용) | 책 1권 | `isbn13` |
 | `genre_demand_scores` | 실데이터 책 · 장르마다의 수요 점수 (L6) | (책, 장르) 한 쌍 | `isbn13` + `genre` (둘을 합쳐서) |
+| `book_tags` | 책마다 붙은 표준 태그 → 결과 카드 해시태그 (L9) | (책, 태그) 한 쌍 | `isbn13` + `tag_id` (둘을 합쳐서) |
 
 > **L6(11/29) 실데이터**: PM v3 책 8,731권(LOW 4,088 · HIGH 4,643)은 `books`에 `source_group`(LOW/HIGH)이 붙어 들어가고, 장르별 수요는 새 표 `genre_demand_scores`에 들어갑니다. [샘플] 책은 `source_group`이 비어(NULL) 있어서 구분됩니다. 기존 표는 칸을 **추가만** 했고 지우거나 바꾸지 않았습니다 (결정기록 L6 ②⑥).
 
@@ -263,6 +264,21 @@ PM v3 수요 CSV(`demand_scores_LOW_by_genre_STAGING_REVIEW_ONLY.csv`)와 **같�
   - 글자 검사(0~1 · (책, 장르) 중복 · 판 하나) + 책 표와 대조(없는 책 · LOW 아님 · 그 책 장르 아님 · 판 다름 → 오류) → **표 전체 교체**(한 번에), 0줄이면 멈춤
 - 둘 다 파일 SHA-256 과 판 이름을 출력합니다. 사용법 · 시연 순서는 `backend/README.md`
 
+## 11. `book_tags` — 도서별 표준 태그 (L9, 12/01)
+
+책마다 붙은 표준 태그 200개 중 몇 개를 저장합니다. 추천 응답의 `hashtags` 칸(결과 카드 해시태그, 최대 3개)을 만드는 데 씁니다 (결정기록 L9 ③). 기존 표는 바꾸지 않고 **새 표만 추가**했습니다 (`create_tables`가 만듦).
+
+| 칸 | 형식 | 비어도 됨? | 뜻 | 예 |
+|---|---|---|---|---|
+| `isbn13` 🔑🔗 | 글자(13) | — | 책 번호 → `books.isbn13` (책을 지우면 같이 삭제) | `9791155400968` |
+| `tag_id` 🔑 | 글자(10) | — | 표준 태그 ID (`G001`~ 장르 · `S001`~ 스토리 · `M001`~ 소재) | `G004` |
+| `tag_status` | 글자(20) | 아니오 | `confirmed`(근거로 확인됨) / `similar`(비슷하다고 계산됨) | `confirmed` |
+| `dataset_version` | 글자(50) | 아니오 | 태그 파일 판 이름 = `book-tags-sha256-<파일 SHA 앞 12글자>` | `book-tags-sha256-53e2dfb68882` |
+
+- **저장하지 않는 것**: 태그 이름 · 종류 · 버튼은 태그 사전(`app/standard_tags.py`)에서 꺼낼 수 있어서 저장하지 않음 (로더가 사전과 같은지 검사만). PM 파일의 근거 글 · 출처 주소 · 점수 칸은 화면에 쓰지 않아서 저장하지 않음
+- 실데이터: 19,286줄 (confirmed 3,482 · similar 15,804), 태그가 붙은 책 8,731권. 추천 대상(점수 있는 LOW) 3,854권 중 confirmed 가 있는 책 1,271권
+- 불러오기: `python -m scripts.load_book_tags_csv <파일> [--dry-run] [--expect-sha256 64글자]` — 머리줄 정확히 17칸 · ISBN 13자리 · tag_id 사전 200개 안 · 이름 · 종류 · 버튼이 사전과 같음 · confirmed/similar 만 · (책, 태그) 중복 금지 · 책 표에 없는 ISBN → "도서 마스터를 먼저 적재해 주세요". 한 줄이라도 오류면 아무것도 안 씀, **표 전체 교체**. 순서: create_tables → 도서 → 수요 → **태그** (`backend/README.md`)
+
 ---
 
 ## 표끼리 연결
@@ -284,6 +300,9 @@ demand_scores (수요 점수, L4)
 genre_demand_scores (장르별 수요 점수, L6)
   isbn13 + genre ─▶ books.isbn13   (같이 삭제)
 
+book_tags (도서별 표준 태그, L9)
+  isbn13 + tag_id ▶ books.isbn13   (같이 삭제)
+
 users (회원) ◀──── sessions.user_id        (로그인 상태, 같이 삭제)
      ▲ ◀──────── oauth_accounts.user_id  (구글 계정 연결, 같이 삭제)
      ▲
@@ -302,6 +321,7 @@ users (회원) ◀──── sessions.user_id        (로그인 상태, 같이
 | `bookshelf.isbn13` → `books.isbn13` | 외래키 | 책 1권은 여러 회원의 책장에 있을 수 있다 |
 | `demand_scores.isbn13` → `books.isbn13` | 외래키 (같이 삭제) | 책 1권에 수요 점수는 한 줄뿐 (L4) |
 | `genre_demand_scores.isbn13` → `books.isbn13` | 외래키 (같이 삭제) | 책 1권에 장르마다 한 줄 (L6) |
+| `book_tags.isbn13` → `books.isbn13` | 외래키 (같이 삭제) | 책 1권에 태그마다 한 줄 (L9) |
 
 `holdings`가 도서관과 책을 이어주는 "다리" 역할을 합니다. 이런 관계를 다대다(N:M)라고 부릅니다.
 
@@ -310,7 +330,7 @@ users (회원) ◀──── sessions.user_id        (로그인 상태, 같이
 2. 그중 `popularity_snapshots`에 없고, `source_group`이 `HIGH`가 아닌 책 = 숨은 책 (L6)
 3. `books.kdc`로 장르 거르기 (옛 `genre` 칸을 보냈을 때만)
 4. (`ml_mock`) 수요 점수가 있는 책만: 실데이터 LOW 책은 `genre_demand_scores`, [샘플] 책은 `demand_scores`. 세부 장르를 골랐으면 `books.detailed_genres_json`으로 장르 채우기 (L6)
-5. `books`에서 제목을, `holdings`와 `libraries`에서 도서관 홈페이지를 붙여서 응답
+5. `books`에서 제목을, `holdings`와 `libraries`에서 도서관 홈페이지를, `book_tags`에서 해시태그(최대 3개, L9)를 붙여서 응답
 - 기본 추천기 `mock`은 [샘플] 책(`source_group` 없음)만 봅니다 → 실데이터를 넣어 둬도 시연 · 자동 점검 결과가 그대로 (L6 ⑦)
 
 ---

@@ -28,9 +28,10 @@
      │  로그인·책장 API의 POST·DELETE는 요청 출처 검사 (http://localhost:5173 만)
      ▼
  [PostgreSQL 16]  127.0.0.1:5432      ── Docker 컨테이너 readable-db
-        표 10개: 책·도서관 4개 (libraries / books / holdings / popularity_snapshots)
+        표 11개: 책·도서관 4개 (libraries / books / holdings / popularity_snapshots)
               + 로그인 4개 (users / sessions / bookshelf / oauth_accounts)
               + 수요 점수 2개 (demand_scores: [샘플]용 / genre_demand_scores: 실데이터, L8: 책 × 장르 버튼)
+              + 도서 태그 1개 (book_tags: 책 × 표준 태그, L9: 결과 카드 해시태그 최대 3개)
         데이터는 Docker 볼륨(pgdata)에 저장 → 컨테이너를 꺼도 남음
 
  구글 로그인: [브라우저] → /api/auth/google/start → [구글 로그인 화면] → /api/auth/google/callback → 화면
@@ -184,8 +185,9 @@ docker compose exec api python -m scripts.seed_literature_sample --remove   # �
 
 ### 7-2) (선택) 실데이터 불러오기 · 시연 — 내 PC 전용 (L8: PM 최종 데이터 11/30)
 PM이 준 실데이터(저장소 밖 `C:\dev\v5\`, **커밋하지 않음**)를 내 PC DB에 불러와 `ml_mock`으로 시연합니다. **운영 VM 적재: PM 허락 받음(11/30 20:33), VM 업데이트 때 적재** (순서는 `backend/README.md` "L8 데이터 적재 안내").
-- 순서: ① `docker compose up -d --build` → `create_tables`(L8 새 칸 `major_genre_ids_json`) ② **도서 마스터** 로더 `--dry-run` → 불러오기 ③ **통합 수요** 로더 `--dry-run` → 불러오기 (도서가 먼저) ④ `RECOMMENDER=ml_mock` → 시연 ⑤ `RECOMMENDER`를 되돌리고 ui-check
-- 명령 · 파일 · SHA-256 · 기대 숫자(책 8,731 · LOW 4,088 · 수요 3,904줄 · 점수 있는 LOW 3,854권): [backend/README.md](backend/README.md) "L8 데이터 적재 안내"
+- 순서: ① `docker compose up -d --build` → `create_tables`(L8 새 칸 `major_genre_ids_json`, L9 새 표 `book_tags`) ② **도서 마스터** 로더 `--dry-run` → 불러오기 ③ **통합 수요** 로더 `--dry-run` → 불러오기 (도서가 먼저) ④ **도서별 태그**(L9) 로더 `--dry-run` → 불러오기 ⑤ `RECOMMENDER=ml_mock` → 시연 (카드마다 해시태그 2~3개) ⑥ `RECOMMENDER`를 되돌리고 ui-check
+- 명령 · 파일 · SHA-256 · 기대 숫자(책 8,731 · LOW 4,088 · 수요 3,904줄 · 점수 있는 LOW 3,854권 · 태그 19,286줄): [backend/README.md](backend/README.md) "L8 데이터 적재 안내"
+- L9 해시태그: 최대 3개 · confirmed 먼저 · 모자라면 similar 로 채움. confirmed 만 쓰려면 `backend/app/hashtags.py`의 `HASHTAG_FILL_WITH_SIMILAR = False` (결정기록 L9 ①)
 - 실데이터는 DB에 남겨 둬도 됩니다. 기본 `mock` 추천기는 [샘플] 책만 봐서 화면 · ui-check 결과가 그대로입니다
 
 ## 끄기
@@ -258,7 +260,7 @@ cd C:\dev\readable\backend
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 
-.venv\Scripts\python -m pytest -q     # 1272개 passed 면 성공 (L8. 원본 CSV 가 없는 PC 에서는 원본 대조 테스트 9개가 건너뜀). 메모리 SQLite를 써서 Docker가 꺼져 있어도 되고, 실제 DB·진짜 구글에 접속하지 않음
+.venv\Scripts\python -m pytest -q     # 1335개 passed 면 성공 (L9. 원본 CSV 가 없는 PC 에서는 원본 대조 테스트 9개가 건너뜀). 메모리 SQLite를 써서 Docker가 꺼져 있어도 되고, 실제 DB·진짜 구글에 접속하지 않음
 
 # 프론트엔드
 cd C:\dev\readable\frontend
@@ -266,12 +268,12 @@ npm run lint      # 코드 검사 (oxlint)
 npm run build     # 타입 검사 + 배포용 파일 만들기 (dist/)
 npm run ui-check  # 화면 자동 점검 (개발 서버와 백엔드가 켜져 있어야 함)
 ```
-- `ui-check`는 구글 설정이 있으면 **206개**, 없으면 **209개**를 확인합니다 (L8. L7은 204 / 207, L6-2는 183 / 186). 설정이 없을 때만 "구글 버튼이 보이는 모양"을 응답 바꿔치기로 확인하는 3개가 더 돕니다 (설정이 있으면 진짜 버튼을 확인).
+- `ui-check`는 구글 설정이 있으면 **214개**, 없으면 **217개**를 확인합니다 (L9. L8은 206 / 209, L7은 204 / 207, L6-2는 183 / 186). 설정이 없을 때만 "구글 버튼이 보이는 모양"을 응답 바꿔치기로 확인하는 3개가 더 돕니다 (설정이 있으면 진짜 버튼을 확인).
   - 5초 지연 안내 등을 기다리느라 한 번 도는 데 몇 분 걸립니다. 백엔드 코드를 바꿨다면 먼저 `docker compose up -d --build`
   - **`RECOMMENDER=mock` + 문학 샘플 없음** 상태에서 돌립니다 (7) 참고). 실데이터는 들어 있어도 됩니다
-  - 백엔드 테스트 1272개: L3까지 549 + L4 172(수요 CSV 61 · 취향 모델 46 · ml_mock 49 · 문학 샘플 16) + L5 122(설문 +9 · AI 규격 이름 +37 · 장르 채우기 +76, 언어권·형식 테스트를 지운 뒤의 순증) + L5 보완 67(장르 2개 3·2 · 점수 순) + L6 208(책 로더 56 · 장르별 수요 58 · 설문 v3 50 · 추천 연결 41 · 이유 앞머리 3) + L7 114(닉네임 · 비밀번호 변경 72 · 탈퇴 42, 이름에 공격 이름) + L8 40(버튼 · 태그 CSV 대조 +11 · 새 로더 +32 · 책 점수 하나 −3: 없어진 장르 평균 규칙 7가지가 새 규칙 3개로)
+  - 백엔드 테스트 1335개: L8까지 1272 + L9 63(태그 로더 45 · 해시태그 고르기 · API 18). L8까지 내역: L3까지 549 + L4 172(수요 CSV 61 · 취향 모델 46 · ml_mock 49 · 문학 샘플 16) + L5 122(설문 +9 · AI 규격 이름 +37 · 장르 채우기 +76, 언어권·형식 테스트를 지운 뒤의 순증) + L5 보완 67(장르 2개 3·2 · 점수 순) + L6 208(책 로더 56 · 장르별 수요 58 · 설문 v3 50 · 추천 연결 41 · 이유 앞머리 3) + L7 114(닉네임 · 비밀번호 변경 72 · 탈퇴 42, 이름에 공격 이름) + L8 40(버튼 · 태그 CSV 대조 +11 · 새 로더 +32 · 책 점수 하나 −3: 없어진 장르 평균 규칙 7가지가 새 규칙 3개로)
   - ui-check 의 L7 real 점검은 매번 `l7…` 새 계정을 가입시켜 닉네임 · 비밀번호 변경 · 탈퇴까지 하고, 끝에 그 계정이 남았으면 지웁니다 (`sample01` 등 기존 계정은 그대로). 실제 DB 에 쓰므로 백엔드를 새 코드로 켠 뒤 돌리세요
-  - 점검 목록: 디자인 v2 48개 + 로그인 L1 30개 + 구글 L2 11개 + 추가 질문·로딩 L3 53개 + 세부 장르 L5 7개 + L5 보완 2개(카드 순서 = 서버 순서 · 화면에 점수 숫자 없음) + L6 8개(설문 v3 글자 · 묶음마다 3개 · 요청에 문장 없음 · 빈 홈페이지 도서관 등) + L6-2 27개(취향 모달 17 · 검색창 태그 · 헤더 · 구글 복귀 6 · 세 가지 요청 4. 설문 점검 28개는 같은 뜻의 모달 점검으로 바꿈) + L7 21개(내 정보 수정 · 탈퇴: mock 15 · real 새 계정 4 · 구글 회원 2) + L8 2개(real 옛 설문 값 → 422 · 스토리/소재 "사랑·연애" 구분. 버튼 30개로 바뀌며 40개 점검의 글자 · 개수를 같은 뜻으로 바꿈) (자세한 내용: frontend/README.md)
+  - 점검 목록: 디자인 v2 48개 + 로그인 L1 30개 + 구글 L2 11개 + 추가 질문·로딩 L3 53개 + 세부 장르 L5 7개 + L5 보완 2개(카드 순서 = 서버 순서 · 화면에 점수 숫자 없음) + L6 8개(설문 v3 글자 · 묶음마다 3개 · 요청에 문장 없음 · 빈 홈페이지 도서관 등) + L6-2 27개(취향 모달 17 · 검색창 태그 · 헤더 · 구글 복귀 6 · 세 가지 요청 4. 설문 점검 28개는 같은 뜻의 모달 점검으로 바꿈) + L7 21개(내 정보 수정 · 탈퇴: mock 15 · real 새 계정 4 · 구글 회원 2) + L8 2개(real 옛 설문 값 → 422 · 스토리/소재 "사랑·연애" 구분. 버튼 30개로 바뀌며 40개 점검의 글자 · 개수를 같은 뜻으로 바꿈) + L9 8개(카드 해시태그: 순서 · 최대 3개 · 빈 목록이면 줄 없음 · HTML 로 해석 안 함 · 상세에는 없음 · 375px 2개 · mock [샘플] 줄 없음) (자세한 내용: frontend/README.md)
   - ⚠️ `연결 복구 후 "다시 시도" → 카드` 점검이 가끔 실패하는 것으로 의심됩니다 (원인 미확인). 한 번 실패하면 다시 돌려 보세요
 
 ## 문서
@@ -282,7 +284,7 @@ npm run ui-check  # 화면 자동 점검 (개발 서버와 백엔드가 켜져 �
 | [frontend/README.md](frontend/README.md) | 화면 실행, mock/real 전환, 상태 화면 확인 주소, 폴더 구조 |
 | [docs/API명세.md](docs/API명세.md) | API 18개(기존 4 + 로그인 4 + 내 책장 3 + 구글 3 + 추가 질문 1 + L7 회원정보 수정 · 탈퇴 3)의 요청·응답 예시, 쿠키, 오류 코드, `/api/recommend`의 선택 칸 `answers`·`preferences` |
 | [docs/L7_보안점검표.md](docs/L7_보안점검표.md) | L7 회원정보 수정 · 탈퇴: 공격별 막는 코드 위치 · 테스트 이름 · 결과, 점검을 점검하기, 남은 한계, 증거 캡처 방법 |
-| [docs/DB구조.md](docs/DB구조.md) | 표 10개(책·도서관 4 + 로그인 4 + 수요 점수 2), 표 연결, AI팀 CSV 칸과 주의사항, 수요 예측 CSV 불러오기, 실데이터 칸 · 수요 · 로더 (L8: 장르 버튼 칸 · 월간 대출량) |
+| [docs/DB구조.md](docs/DB구조.md) | 표 11개(책·도서관 4 + 로그인 4 + 수요 점수 2 + 도서 태그 1), 표 연결, AI팀 CSV 칸과 주의사항, 수요 예측 CSV 불러오기, 실데이터 칸 · 수요 · 로더 (L8: 장르 버튼 칸 · 월간 대출량, L9: `book_tags`) |
 | [docs/AI연동규약.md](docs/AI연동규약.md) | AI 추천 모델 입출력, 전달 방식 비교, 회의에서 정할 것, 추가 질문 판단기(Clarifier) 약속·취향 항목·ML팀 답변(11/25), L4 취향 모델 약속·출력 검사·`ml_mock` |
 | [docs/AI팀_연동가이드.md](docs/AI팀_연동가이드.md) | **AI팀용 한 장 정리**: 바꿀 파일·클래스·`RECOMMENDER` 이름, 요청·응답 JSON, 백엔드 거르기 규칙, 수요 CSV·오류 메시지, 점수 식·설정·10초 제한, 확인 체크리스트 |
 | [docs/VM배포메모.md](docs/VM배포메모.md) | Azure VM(Ubuntu) 배포: Docker, Nginx, HTTPS, 방화벽, 프론트 올리기 |

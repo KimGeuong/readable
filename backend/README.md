@@ -112,11 +112,12 @@ docker compose exec api python -m scripts.seed_literature_sample --remove  # 지
 | `book_db_master.csv` | 8,731 | `eebb5c8fb26010cf00886a9297c8922cd110c4eb4ff66caa1b3671afcab3610a` | 도서 로더 → `books` (추가/갱신) |
 | `book_demand_integrated_rank_2026.csv` | 8,490 | `6ba46897d4cabe4a1307c3ffe61d90d1cb0aa3e73833cad75f6f0a5d7001bb9c` | 수요 로더 → `genre_demand_scores` (전체 교체) |
 | `book_demand_rank_by_genre_2026.csv` | 11,654 | `fed4aaee6d8fe54e91c84c784cfb2437548c036b3bb7eaf46045abb294437422` | 쓰지 않음 (통합 파일과 점수가 같음, detail · G 계열이 섞여 있음) |
-| `book_standard_tags.csv` · `tag_button_mapping.csv` | 19,286 · 190 | `53e2dfb6…3ddf` · `060c7aa9…f458fea` | 이번엔 쓰지 않음 (책별 태그는 L9). mapping 은 태그 사전 대조 테스트에만 |
+| `book_standard_tags.csv` | 19,286 | `53e2dfb688828da943e0445f731a39e03cd10942d753cce4888be3d5df203ddf` | **L9** 태그 로더 → `book_tags` (전체 교체) → 결과 카드 해시태그 |
+| `tag_button_mapping.csv` | 190 | `060c7aa9…f458fea` | 적재하지 않음. 태그 사전 대조 테스트에만 |
 
 버튼 · 태그 사전(`C:\dev\v4\`)은 적재하지 않습니다 — 코드 상수(`app/preferences.py` · `app/standard_tags.py`)로 들어 있고 `tests/test_survey_v4.py`가 원본과 대조합니다.
 
-**순서: ① create_tables → ② 도서 → ③ 수요** (수요 로더는 책 표의 장르 버튼 칸을 읽으므로 도서가 먼저. 거꾸로 하면 "도서 마스터를 먼저 적재해 주세요"로 멈춤)
+**순서: ① create_tables → ② 도서 → ③ 수요 → ④ 태그 (L9)** (수요 · 태그 로더는 책 표를 보므로 도서가 먼저. 거꾸로 하면 "도서 마스터를 먼저 적재해 주세요"로 멈춤. 태그는 수요 뒤에 넣어야 dry-run 의 "추천 대상 중 confirmed 있는 책" 숫자가 맞게 나옴)
 ```powershell
 # 0) 새 코드 반영 (API 컨테이너)
 docker compose up -d --build
@@ -139,18 +140,28 @@ docker compose exec api python -m scripts.load_genre_demand_csv /tmp/demand.csv 
 docker compose exec api python -m scripts.load_genre_demand_csv /tmp/demand.csv --expect-sha256 6ba46897d4cabe4a1307c3ffe61d90d1cb0aa3e73833cad75f6f0a5d7001bb9c
 #   기대: 점수 있는 LOW 책 3854권 → 3904줄 (GB01 16 · GB02 67 · GB03 54 · GB04 100 · GB05 1820 · GB06 462 · GB07 1385)
 #         HIGH 4636줄 안 넣음 · 점수 없는 LOW 234권 줄 없음 · 장르 버튼(GB) 없는 책 0권 (0이어야 정상)
+
+# ④ 도서별 태그 (L9): 같은 방식 (늘 --dry-run 먼저, 표 전체 교체). ①의 create_tables 가 새 표 book_tags 를 만들어 둬야 함
+docker compose cp C:\dev\v5\book_standard_tags.csv api:/tmp/tags.csv
+docker compose exec api python -m scripts.load_book_tags_csv /tmp/tags.csv --dry-run --expect-sha256 53e2dfb688828da943e0445f731a39e03cd10942d753cce4888be3d5df203ddf
+docker compose exec api python -m scripts.load_book_tags_csv /tmp/tags.csv --expect-sha256 53e2dfb688828da943e0445f731a39e03cd10942d753cce4888be3d5df203ddf
+#   기대: 넣을 줄 19286줄 — confirmed 3482 · similar 15804 · 태그가 붙은 책 8731권 (HIGH 4643 · LOW 4088)
+#         추천 대상(수요 점수 있는 LOW) 3854권 중 confirmed 태그가 있는 책 1271권 · dataset_version book-tags-sha256-53e2dfb68882
 ```
 - **VM 에서는** `docker compose cp` 앞의 파일 경로(`C:\dev\v5\…`)만 VM 에 올려 둔 파일 경로로 바꾸면 됩니다. 나머지 명령 · SHA-256 · 기대 숫자는 같습니다
 - 내 PC 대안 (`.venv`가 있을 때): `.venv\Scripts\python -m scripts.create_tables`, `.venv\Scripts\python -m scripts.load_books_csv "C:\dev\v5\book_db_master.csv" --dry-run --expect-sha256 …` 처럼 `docker compose exec api python` 대신 `.venv\Scripts\python`, 파일은 원래 경로 그대로 (`.env`의 DB 정보로 `127.0.0.1:5432`에 접속)
 - 수요 표 칸 `demand_percentile_within_genre`: **이름은 percentile이지만 값은 월간 대출량 예측(0 이상 실수)** (결정기록 L8 ⑤)
 - 로더 공통: 한 줄이라도 오류면 아무것도 안 씀(줄 번호 · 이유만, 값은 안 보임). 옛(L6) 형식 파일 · 장르별 수요 파일을 주면 알아듣는 안내로 멈춤
-- 김경 PC: 11/30 적재 완료 (도서 8,731권 갱신 · 수요 3,904줄)
+- 김경 PC: 11/30 적재 완료 (도서 8,731권 갱신 · 수요 3,904줄), 12/01 태그 19,286줄 (L9)
+- 태그 로더: 태그 이름 · 종류 · 버튼이 태그 사전과 다르거나 사전 밖 태그면 줄 오류. 근거 글 · 점수 칸은 읽지 않음 (결정기록 L9 ⑤)
+- **VM 적재 (L9)**: 강의실에서 따로 — 새 코드 반영 뒤 ① create_tables(새 표 `book_tags`) → ④ 태그만 넣으면 됨 (도서 · 수요가 이미 들어 있으면 ② ③ 은 다시 안 해도 됨)
 - 운영 VM 적재: PM 허락 받음(11/30 20:33). VM 업데이트 때 이 순서대로
 
 **시연 (실데이터 추천, L8)** — `.env`는 직접 고칩니다
 1. `backend/.env`에 `RECOMMENDER=ml_mock` → `docker compose up -d --force-recreate api` → `docker compose ps`가 (healthy)
-2. 화면에서 취향 모달 → 장르 1 · 2 · 3개(로맨스 포함) · 스토리 · 소재를 골라 결과 확인 (5권, [시험용] 이유)
-3. 끝나면 `.env`의 `RECOMMENDER`를 `mock`(또는 줄 삭제) → `docker compose up -d --force-recreate api` → `frontend`에서 `npm run ui-check` (206개). 실데이터는 DB에 남겨 둬도 됨 (기본 `mock` 추천기는 [샘플] 책만 봄)
+2. 화면에서 취향 모달 → 장르 1 · 2 · 3개(로맨스 포함) · 스토리 · 소재를 골라 결과 확인 (5권, [시험용] 이유, L9: 카드마다 해시태그 2~3개)
+3. 끝나면 `.env`의 `RECOMMENDER`를 `mock`(또는 줄 삭제) → `docker compose up -d --force-recreate api` → `frontend`에서 `npm run ui-check` (L9: 214개). 실데이터는 DB에 남겨 둬도 됨 (기본 `mock` 추천기는 [샘플] 책만 봄 → 해시태그 줄 없음)
+- 코드를 바꾼 뒤(L9 처럼)는 `--force-recreate` 대신 `docker compose up -d --build` (API 이미지를 새로 만듦)
 
 ### L6 실데이터 불러오기 · 시연 · 되돌리기 (L8 부터는 위 안내를 씀 — 아래 파일 · 명령은 옛 형식이라 지금 로더가 거절함, 기록용)
 
@@ -222,7 +233,8 @@ backend/
     crud.py        DB 조회 함수 (책, 소장, 도서관)
     recommender.py 추천 모듈 (isbn13 + score 반환, 나중에 AI로 교체)
     preferences.py 취향 버튼 30개(장르 7 GB · 스토리 11 SB · 소재 12 MB, L8) + 추가 질문 2개 정의 (서버에는 여기 한 곳만, L3)
-    standard_tags.py 표준 태그 200개 (버튼마다, Mock 취향 모델의 단어 사전, L8)
+    standard_tags.py 표준 태그 200개 (버튼마다, Mock 취향 모델의 단어 사전, L8 · 해시태그 글자, L9)
+    hashtags.py    결과 카드 해시태그 고르기: 최대 3개 · confirmed 먼저 · 스위치 HASHTAG_FILL_WITH_SIMILAR (L9)
     clarifier.py   추가 질문 판단 모듈 (Mock 단어 규칙, 나중에 AI로 교체, L3)
     taste_model.py 취향 모델 약속(PM 노션 7번 이름, L5) + 요청 만들기 + 가짜 취향 모델(L8: 버튼 태그 단어 · 장르 버튼) + 응답 검사(틀리면 전체 거절) (L4 → L8)
     genre_fill.py  장르 순위로 N권 채우기 split · sequential (L5, L6에서 ml_mock 에 연결, L8: 장르 버튼)
@@ -235,6 +247,7 @@ backend/
     load_demand_csv.py ML팀 수요 예측 CSV 검사 + demand_scores 표 전체 교체 (L4)
     load_books_csv.py PM 도서 마스터(65칸) 검사 + books 추가/갱신(지우지 않음) + MAPO_CENTRAL 소장 (L6 → L8)
     load_genre_demand_csv.py PM 통합 수요 파일 검사 · 책 표(장르 버튼)와 맞춰 줄 만들기 + genre_demand_scores 표 전체 교체 (L6 → L8)
+    load_book_tags_csv.py PM 도서-태그 파일(17칸) 검사 · 태그 사전 대조 + book_tags 표 전체 교체 (L9)
     seed_literature_sample.py [샘플] 문학책 15권 + 가짜 수요 넣기 / --remove (시연용, 따로 실행할 때만, L4)
   tests/
     conftest.py    테스트 준비 (메모리 SQLite + 샘플 데이터)
@@ -258,6 +271,8 @@ backend/
     test_recommend_preferences.py 추천의 answers·preferences 테스트 (전과 같음, 묶음마다 0~3개 · 순서, 로그, L3 → L6)
     test_books_csv.py 도서 마스터 로더 · books 칸 붙이기(L5 DB · 서버 시작으로는 안 붙음) · 빈 홈페이지 도서관 API (L6 → L8)
     test_genre_demand_csv.py 수요 표 · 통합 수요 로더 (점수 없는 책 줄 없음 · major 만 · 도서 먼저) (L6 → L8)
+    test_book_tags_csv.py 태그 표 · 태그 로더 (사전 밖 · 버튼 다름 · 도서 없음 거부, 출력에 값 없음) (L9)
+    test_hashtags.py 해시태그 고르기 (confirmed 먼저 · 최대 3 · 안 B) · 추천 응답 hashtags 칸 · 로그에 안 남음 (L9)
     test_survey_v4.py 버튼 30 · 태그 200 상수 ↔ PM 원본 CSV 대조(파일 없으면 건너뜀) · 요청 규칙 · 요청 JSON 모양 (L8, L6 test_survey_v3 대신)
     test_realdata_recommend.py 실데이터 추천: 책 점수 하나 · 장르 버튼 채우기 · 버튼마다 부르기 · 점수 없는 책 제외 · HIGH 제외 (L6 → L8)
     fixtures/      가짜 실데이터 CSV (ISBN 990…, 몇 줄). 실제 데이터 파일은 저장소에 넣지 않음

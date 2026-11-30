@@ -104,7 +104,8 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
       "reason": "[샘플] '모험' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)",
       "holdings": [
         { "lib_code": "SAMPLE002", "homepage": "https://example.com/lib2" }
-      ]
+      ],
+      "hashtags": []
     },
     {
       "isbn13": "9790000000001",
@@ -114,7 +115,8 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
       "holdings": [
         { "lib_code": "SAMPLE001", "homepage": "https://example.com/lib1" },
         { "lib_code": "SAMPLE002", "homepage": "https://example.com/lib2" }
-      ]
+      ],
+      "hashtags": []
     },
     {
       "isbn13": "9790000000002",
@@ -123,7 +125,8 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
       "reason": "[샘플] '모험' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)",
       "holdings": [
         { "lib_code": "SAMPLE001", "homepage": "https://example.com/lib1" }
-      ]
+      ],
+      "hashtags": []
     }
   ]
 }
@@ -139,6 +142,15 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
 | `books[].holdings` | 목록 | 예 | 이 책이 있는 도서관 (`lib_codes`를 보냈으면 그 도서관만) |
 | `holdings[].lib_code` | 글자 | 예 | 도서관 코드 |
 | `holdings[].homepage` | 글자 | 예 | 도서관 홈페이지. 화면은 `https://`로 시작하는 주소만 새 탭 링크로 보여줌 |
+| `books[].hashtags` | 글자 목록 | 예 (없으면 `[]`) | **L9(12/01) 새 칸, 맨 끝에 추가만.** 결과 카드에 보일 해시태그 **최대 3개** (예: `["#본격 추리", "#성장", "#치유"]`). 아래 "해시태그 규칙" |
+
+**해시태그 규칙 (L9, 결정기록 L9 ① ②)**
+- 책마다 붙은 표준 태그(`book_tags` 표, PM `book_standard_tags.csv`)에서 서버가 고름. mock · ml_mock 모두 같은 함수(`app/hashtags.py`)
+- **confirmed(근거로 확인된 태그) 먼저**, 3개가 안 되면 similar(비슷하다고 계산된 태그)로 채움. 같은 상태 안에서는 장르 → 스토리 → 소재 → 태그 사전 순서 (confidence 점수는 쓰지 않음)
+- 글자는 태그 사전(`app/standard_tags.py`)의 고정 글자 = `"#" + 태그 이름` (최대 9자). confirmed/similar 구분은 응답에 넣지 않음
+- 스위치 `HASHTAG_FILL_WITH_SIMILAR`(`app/hashtags.py`): `True`(지금) = 위 규칙 / `False` = confirmed 만 (confirmed 없는 책은 `[]`). PM 이 confirmed 만 원하면 이 상수만 바꿈
+- [샘플] 책 · 태그가 없는 책은 `[]` → 화면은 해시태그 줄을 그리지 않음. 상세 API(`/api/books/{isbn13}`)에는 없음
+- 실데이터 예 (`RECOMMENDER=ml_mock`, 장르 "추리·스릴러"): `["#본격 추리", "#연쇄살인", "#탐정"]` · `["#반전", "#탐정"]` 처럼 카드마다 2~3개 (김경 PC 실제 DB, 12/01) (5단계 확인: 13가지 조합 카드 65장 모두 2~3개)
 
 **지금 추천 규칙** (Mock 추천기, AI가 오기 전 임시)
 1. 도서관에 **소장 중인** 책만
@@ -165,7 +177,8 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
       "holdings": [
         { "lib_code": "SAMPLE001", "homepage": "https://example.com/lib1" },
         { "lib_code": "SAMPLE002", "homepage": "https://example.com/lib2" }
-      ]
+      ],
+      "hashtags": []
     }
   ]
 }
