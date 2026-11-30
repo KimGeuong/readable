@@ -87,7 +87,7 @@ def test_답이_있어도_응답_모양은_그대로(client):
     r = _rec(client, query="모험", answers=[_answer("theme", ["MB02"], text="고양이")])
     assert r.status_code == 200
     assert set(r.json()) == {"books"}
-    assert set(r.json()["books"][0]) == {"isbn13", "title", "score", "reason", "holdings"}
+    assert set(r.json()["books"][0]) == {"isbn13", "title", "score", "reason", "holdings", "hashtags"}  # L9: hashtags 추가
 
 
 # ---------- 합친 문장 규칙 ----------

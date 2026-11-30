@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app import crud
 from app.db import get_db
+from app.hashtags import get_hashtags
 from app.models import Book
 from app.preferences import CLARIFY_QUESTIONS_BY_ID, label_of
 from app.recommender import RecommendContext, Recommender, get_recommender, reason_label
@@ -91,6 +92,7 @@ def recommend(
     isbns = [r.isbn13 for r in recs]
     books = crud.get_books(db, isbns)
     holdings = crud.get_holdings(db, isbns, req.lib_codes)
+    hashtags = get_hashtags(db, isbns)  # L9: 책마다 해시태그 (mock · ml_mock 모두 여기서 같은 함수로)
 
     results = []
     for r in recs:  # 추천기가 정한 순서(점수 순)를 그대로 유지
@@ -105,6 +107,7 @@ def recommend(
                 # 추천기가 이유를 줬으면 그것을 글자 그대로, 없거나 공백뿐이면 기본 문장을 사용 (원문 query)
                 reason=r.reason if has_text(r.reason) else make_reason(query, book),
                 holdings=holdings[r.isbn13],
+                hashtags=hashtags.get(r.isbn13, []),
             )
         )
     return RecommendResponse(books=results)

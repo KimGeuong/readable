@@ -216,6 +216,9 @@ class RecommendedBook(BaseModel):
     score: float
     reason: str
     holdings: list[Holding]
+    # L9 3단계: 카드에 보일 해시태그 (최대 3개, 예 ["#본격 추리", "#성장"]). 태그 없는 책은 빈 목록
+    # 기존 칸 뒤에 "추가만" — 기존 칸 · 이름 · 순서는 그대로 (결정기록 L9 ②)
+    hashtags: list[str] = Field(default_factory=list)
 
 
 class RecommendResponse(BaseModel):

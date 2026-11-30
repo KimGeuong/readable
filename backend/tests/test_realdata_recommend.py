@@ -525,7 +525,7 @@ def test_API_ml_mock_취향만으로_실데이터_추천(real_factory, monkeypat
     assert r.status_code == 200 and plain.status_code == 200
     books = r.json()["books"]
     assert len(books) == 5
-    assert all(set(b) == {"isbn13", "title", "score", "reason", "holdings"} for b in books)  # 응답 모양 그대로
+    assert all(set(b) == {"isbn13", "title", "score", "reason", "holdings", "hashtags"} for b in books)  # 응답 모양 그대로 (L9: hashtags 추가)
     assert all(b["holdings"] == [{"lib_code": MAPO, "homepage": ""}] for b in books)
     assert [b["score"] for b in books] == sorted((b["score"] for b in books), reverse=True)
     # L6 7단계: 실데이터 책의 이유는 [시험용] 으로 시작하고 [샘플] 이 없음
