@@ -163,7 +163,7 @@ export type ClarifyQuestionId = 'mood' | 'theme'
 /** schemas.ClarifyAnswer: 추가 질문에 대한 답 하나 */
 export interface ClarifyAnswer {
   question_id: ClarifyQuestionId
-  /** 고른 선택지 ID (그 질문의 선택지 안의 값만, 중복 금지. L6: 예 warm_comforting) */
+  /** 고른 선택지 ID (그 질문의 선택지 안의 값만, 중복 금지. L8: mood = 스토리 버튼 예 SB07, theme = 소재 버튼 예 MB02) */
   choices: string[]
   /** 직접 입력 (앞뒤 공백을 뺀 1~100자, 없으면 null) */
   text: string | null
@@ -174,7 +174,8 @@ export interface ClarifyAnswer {
 /** 설문 묶음 이름 (schemas.Preferences 의 칸 이름, L5: 언어권 · 형식 삭제, story_types → genres) */
 export type PreferenceKey = 'genres' | 'moods' | 'topics'
 
-/** schemas.Preferences: 취향 설문에서 고른 값 (L6: 묶음마다 0~3개, genres 는 이름 · 순서 = 순위, moods · topics 는 ID) */
+/** schemas.Preferences: 취향 설문에서 고른 값 (묶음마다 0~3개, 순서 = 순위인 것은 genres 만)
+ *  L8: 모두 버튼 ID — genres = 장르 GB01~07, moods = 스토리 SB01~11, topics = 소재 MB01~12 (칸 이름은 그대로) */
 export type Preferences = Record<PreferenceKey, string[]>
 
 /** schemas.ClarifyRequest: POST /api/preferences/clarify 요청 본문 */

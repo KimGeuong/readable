@@ -1,8 +1,8 @@
 // 취향 선택 모달 (L6-2, 작업지시서 0-2). 홈 화면 위에 뜨는 팝업
 //
-//   탭 3개(세부 장르 · 글의 분위기 · 관심 주제), 탭마다 0~3개. 4번째는 안 골라지고 탭 아래 안내 (설문 화면과 같은 문구)
-//   장르만 누른 순서 = 1 · 2 · 3순위 표시. 관심 주제의 extra 4개는 "더보기"를 눌러야 보임
-//   아래: 고른 취향 요약 · 선택 초기화 · "취향 적용하기 (n)"
+//   탭 3개(L8: 장르 7 · 스토리 11 · 소재 12 버튼), 탭마다 0~3개. 4번째는 안 골라지고 탭 아래 안내
+//   장르만 누른 순서 = 1 · 2 · 3순위 표시. L8: "더보기" 없음 (모든 버튼이 보임, 결정기록 L8 ⑩)
+//   아래: 고른 취향 요약(검색 상자 태그와 같은 글자: "1순위 · ○○" · "스토리 · ○○" · "소재 · ○○") · 선택 초기화 · "취향 적용하기 (n)"
 //
 //   이 화면은 "고르는 중인 값(draft)"만 들고 있다. "취향 적용하기"를 눌러야 부모(App)에 넘긴다.
 //     × · Esc · 바깥 클릭 = 적용 안 한 변경은 버림 (부모의 값은 그대로)
@@ -18,10 +18,10 @@ import {
   countSelected,
   emptyPreferences,
   GENRE_MAX,
-  isExtraOption,
   labelOf,
   LIMIT_NOTICE,
   PREFERENCE_GROUPS,
+  preferenceTags,
 } from '../constants/preferences.ts'
 import type { PreferenceKey, Preferences } from '../types/api.ts'
 import { togglePreference } from '../utils/preferenceRules.ts'
@@ -39,13 +39,9 @@ interface Props {
   getReturnFocus?: () => HTMLElement | null
 }
 
-/** 화면에 보일 요약 글자: 장르는 "1순위 · ○○", 분위기 · 주제는 표시 글자 (목록 순서) */
+/** 화면에 보일 요약 글자: 검색 상자 태그와 같은 글자 (장르 "1순위 · ○○", 스토리 · 소재는 질문 이름 붙임, L8 ②) */
 function summaryOf(preferences: Preferences): string[] {
-  return [
-    ...preferences.genres.map((genre, i) => `${i + 1}순위 · ${genre}`),
-    ...preferences.moods.map(labelOf),
-    ...preferences.topics.map(labelOf),
-  ]
+  return preferenceTags(preferences).map((tag) => tag.label)
 }
 
 export function PreferenceModal({ value, onApply, onClose, getReturnFocus }: Props) {
@@ -61,8 +57,6 @@ export function PreferenceModal({ value, onApply, onClose, getReturnFocus }: Pro
   const [draft, setDraft] = useState<Preferences>(value)
   const [active, setActive] = useState(0) // 지금 탭 번호
   const [limitHit, setLimitHit] = useState<PreferenceKey | null>(null) // 4번째를 눌렀던 묶음
-  // "더보기": extra 를 이미 골라 두었으면 펼친 채로 연다 (고른 칩이 숨지 않게)
-  const [showExtra, setShowExtra] = useState(() => value.topics.some(isExtraOption))
   // 바깥(어두운 배경)에서 누르기 시작했는지. 안에서 끌다가 밖에서 손을 떼면 닫지 않으려고
   const backdropDownRef = useRef(false)
 
@@ -86,8 +80,7 @@ export function PreferenceModal({ value, onApply, onClose, getReturnFocus }: Pro
 
   const group = PREFERENCE_GROUPS[active]
   const selected = countSelected(draft)
-  const hasExtra = group.options.some(isExtraOption)
-  const options = hasExtra && !showExtra ? group.options.filter((o) => !isExtraOption(o)) : group.options
+  const options = group.options
   const summary = summaryOf(draft)
 
   function toggleChip(key: PreferenceKey, option: string) {
@@ -195,17 +188,6 @@ export function PreferenceModal({ value, onApply, onClose, getReturnFocus }: Pro
               )
             })}
           </div>
-          {hasExtra && (
-            <button
-              type="button"
-              className="link-button pref-more"
-              aria-expanded={showExtra}
-              aria-controls="pref-panel"
-              onClick={() => setShowExtra((v) => !v)}
-            >
-              {showExtra ? '접기' : '더보기'}
-            </button>
-          )}
           {/* 화면 낭독기도 읽도록 늘 있는 상자 안에서 글만 바꾼다 (설문 화면과 같은 방식) */}
           <p className="field-hint pref-limit" role="status" aria-live="polite" data-group={group.key}>
             {limitHit === group.key ? LIMIT_NOTICE[group.key] : ''}

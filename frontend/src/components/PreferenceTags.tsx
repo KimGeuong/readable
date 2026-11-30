@@ -1,8 +1,8 @@
 // 검색 상자 안 "적용한 취향" 태그 (L6-2 3단계, 작업지시서 0-2)
-//   장르는 "1순위 · ○○" (순위 순), 분위기 · 주제는 표시 글자 (목록 순서)
+//   장르는 "1순위 · ○○" (순위 순), L8: 스토리 · 소재는 질문 이름을 붙임 ("스토리 · 사랑·연애" · "소재 · 사랑·연애", 결정기록 L8 ②)
 //   태그마다 × 버튼: 그 취향 하나만 뺀다. 장르를 빼면 뒤 순위가 당겨진다 (빼는 계산은 부모가 togglePreference 로)
 //   하나도 없으면 아무것도 그리지 않는다
-import { labelOf } from '../constants/preferences.ts'
+import { preferenceTags } from '../constants/preferences.ts'
 import type { PreferenceKey, Preferences } from '../types/api.ts'
 
 interface Props {
@@ -11,17 +11,8 @@ interface Props {
   onRemove: (key: PreferenceKey, value: string) => void
 }
 
-/** 화면에 그릴 태그 목록 (장르 → 분위기 → 주제 순) */
-function tagsOf(preferences: Preferences): { key: PreferenceKey; value: string; label: string }[] {
-  return [
-    ...preferences.genres.map((value, i) => ({ key: 'genres' as const, value, label: `${i + 1}순위 · ${value}` })),
-    ...preferences.moods.map((value) => ({ key: 'moods' as const, value, label: labelOf(value) })),
-    ...preferences.topics.map((value) => ({ key: 'topics' as const, value, label: labelOf(value) })),
-  ]
-}
-
 export function PreferenceTags({ preferences, onRemove }: Props) {
-  const tags = tagsOf(preferences)
+  const tags = preferenceTags(preferences) // 장르 → 스토리 → 소재 순
   if (tags.length === 0) return null
   return (
     <ul className="pref-tags" aria-label="적용한 취향">

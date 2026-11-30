@@ -279,10 +279,9 @@ async function applyPrefs() {
   await clickText(`${MODAL} .pref-modal-footer button`, '취향 적용하기')
   return waitFor(modalClosed)
 }
-/** 탭 이름 → 칩 글자들을 차례로 누름 (관심 주제는 "더보기"를 먼저 펼침) */
+/** 탭 이름 → 칩 글자들을 차례로 누름 (L8: "더보기"가 없어져 펼치는 단계 없음) */
 async function pickInTab(tab, labels) {
   await clickTab(tab)
-  if (tab === '관심 주제' && (await moreButton())?.[1] === 'false') await clickText(`${MODAL} .pref-more`, '더보기')
   for (const label of labels) await pickChip(label)
 }
 /** 검색 상자 안 적용한 취향 태그 글자 (장르는 "1순위 · ○○") */
@@ -383,12 +382,12 @@ try {
   // L6-2 허락분(11/30, 표 #2): 설문 화면 → 머리말 "취향으로 찾기" 모달에서 SF 적용 → "책 추천받기"
   //   (검색 상자에 "모험"이 남아 있어 문장 + 취향 요청 → 추가 질문 없이 결과. 결과 없음 화면을 보는 뜻은 그대로)
   await openPrefsFromHeader()
-  await pickChip('SF')
+  await pickChip('판타지·SF') // L8 허락분(11/30): 옛 장르 "SF" → 장르 버튼 "판타지·SF" (값만, 아래도 같음)
   await applyPrefs()
   eventHandlers.push(emptyRecommend)
   await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/recommend', requestStage: 'Response' }] })
   await submitSearch()
-  ok('[샘플] 취향 모달 "SF" 적용 → 책 추천받기 → (응답을 빈 목록으로 바꿔) 결과 없음 화면', await waitFor(`!!document.querySelector('.status-empty')`)) // L5 허락분(11/26) · L6-2 허락분(11/30)
+  ok('[샘플] 취향 모달 "판타지·SF" 적용 → 책 추천받기 → (응답을 빈 목록으로 바꿔) 결과 없음 화면', await waitFor(`!!document.querySelector('.status-empty')`)) // L5 허락분(11/26) · L6-2 허락분(11/30)
   await send('Fetch.disable')
   eventHandlers.splice(eventHandlers.indexOf(emptyRecommend), 1)
   ok('결과 없음 문구', (await texts('.status-empty .status-title'))[0] === '조건에 맞는 숨은 책을 찾지 못했어요')
@@ -398,12 +397,12 @@ try {
   // L6-2 허락분(11/30, 표 #3): 설문 화면 대신 홈 + 취향 모달 (고른 것 유지 → 로맨스로 바꾸면 다시 나온다는 뜻은 그대로)
   await clickText('.status-empty button', '취향 다시 고르기')
   const keptSf =
-    (await waitFor(modalOpen)) && (await ev(`!!document.querySelector('.home-hero')`)) && JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · SF'])
-  await pickChip('SF')
+    (await waitFor(modalOpen)) && (await ev(`!!document.querySelector('.home-hero')`)) && JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 판타지·SF'])
+  await pickChip('판타지·SF')
   await pickChip('로맨스')
   await applyPrefs()
   await submitSearch()
-  ok('"취향 다시 고르기" → 홈 + 취향 모달(고른 것 유지) → 로맨스로 바꿔 적용 · 추천받기 → 카드 3장', keptSf && (await waitFor(`document.querySelectorAll('.card').length === 3`))) // L5 허락분(11/26) · L6-2 허락분(11/30)
+  ok('"취향 다시 고르기" → 홈 + 취향 모달(고른 것 유지 "1순위 · 판타지·SF") → 로맨스로 바꿔 적용 · 추천받기 → 카드 3장', keptSf && (await waitFor(`document.querySelectorAll('.card').length === 3`))) // L5 허락분(11/26) · L6-2 허락분(11/30)
   await clickText('.site-nav-button', '책 찾기')
   // L6-2 허락분(11/30, 표 #4): 문장 "모험"과 함께 적용한 태그 "1순위 · 로맨스"도 그대로
   ok(
@@ -593,8 +592,9 @@ try {
   )
 
   // ----- L3 5단계에서 새로 추가 (위의 기존 점검은 그대로): 추가 질문 화면 -----
-  const Q_MOOD = '어떤 분위기의 책을 읽고 싶나요?'
-  const Q_THEME = '어떤 이야기에 관심이 있나요?'
+  // L8 허락분(11/30): 추가 질문 문구 = 스토리 · 소재 질문 (id 는 mood · theme 그대로, 결정기록 L8 ⑧)
+  const Q_MOOD = '어떤 이야기를 읽고 싶나요?'
+  const Q_THEME = '어떤 소재에 관심이 있나요?'
   const CLARIFY_FAILED = '질문을 불러오지 못했어요. 다시 시도하거나 질문 없이 추천받을 수 있어요.'
   const CLARIFY_EMPTY_NEXT = '하나를 고르거나 직접 적어 주세요. 잘 모르겠으면 "잘 모르겠어요"를 눌러 주세요.'
   const FUNNY = '재미있는 책 추천해 줘'
@@ -628,15 +628,16 @@ try {
   await go(MOCK)
   await startClarify(FUNNY)
   ok(
-    '[L3] 질문 1: "추가 질문 1 / 최대 2" + 분위기 질문 + "처음 요청: “…”" + 설명 문장',
+    '[L3] 질문 1: "추가 질문 1 / 최대 2" + 스토리 질문 + "처음 요청: “…”" + 설명 문장',
     (await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))) &&
       (await ev(`document.querySelector('.clarify-query').textContent === ${JSON.stringify(`처음 요청: “${FUNNY}”`)} && document.querySelector('.clarify-desc')?.textContent === '조금 더 알려 주시면 더 잘 맞는 책을 찾을 수 있어요.'`)),
   )
   // L6 허락분(11/29): 분위기 선택지 8개 → 설문 v3 9개 (개수를 확인하는 뜻은 그대로)
+  // L8 허락분(11/30): 9개 → 스토리 버튼 11개
   ok(
-    '[L3] 질문 화면: 질문 제목에 초점 + fieldset/legend + 체크박스 9개 + 직접 입력 칸(라벨·100자)',
+    '[L3] 질문 화면: 질문 제목에 초점 + fieldset/legend + 체크박스 11개 + 직접 입력 칸(라벨·100자)',
     await ev(`(() => { const t = document.querySelector('.clarify-title'); const input = document.querySelector('.clarify-text input'); const label = document.querySelector('label[for="' + input.id + '"]')
-      return document.activeElement === t && !!document.querySelector('.clarify-question fieldset > legend') && document.querySelectorAll('.clarify-question fieldset input[type=checkbox]').length === 9
+      return document.activeElement === t && !!document.querySelector('.clarify-question fieldset > legend') && document.querySelectorAll('.clarify-question fieldset input[type=checkbox]').length === 11
         && label?.textContent === '원하는 답이 없다면 직접 적어 주세요 (선택, 100자까지)' && input.maxLength === 100 })()`),
   )
   await clarifyClick('다음')
@@ -646,43 +647,45 @@ try {
   )
   // L6 허락분(11/29): 이 묶음의 선택지 글자를 설문 v3 로 (유쾌하고 가벼운 → 밝고 유쾌한, 가족 → 가족과 부모·자녀,
   //   위로와 공감 → 따뜻하고 위로되는). 누르는 순서 · 확인하는 뜻은 그대로
-  await pickChoice('밝고 유쾌한')
+  // L8 허락분(11/30): 스토리 · 소재 버튼 글자로 (밝고 유쾌한 → 즐겁고 설레는 분위기, 따뜻하고 위로되는 → 따뜻하고 편안한 분위기,
+  //   가족과 부모·자녀 → 가족·인간관계), 요약의 질문 이름 분위기 → 스토리 · 이야기 → 소재. 누르는 순서 · 뜻은 그대로
+  await pickChoice('즐겁고 설레는 분위기')
   await clarifyClick('다음')
   ok(
-    '[L3] 분위기를 고르고 "다음" → 질문 2(이야기) "추가 질문 2 / 최대 2", 버튼은 "책 추천받기", 고른 답 요약',
+    '[L3] 스토리를 고르고 "다음" → 질문 2(소재) "추가 질문 2 / 최대 2", 버튼은 "책 추천받기", 고른 답 요약',
     (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) &&
-      (await ev(`document.querySelector('.clarify-question button[type=submit]').textContent === '책 추천받기' && [...document.querySelectorAll('.clarify-query')].some(p => p.textContent === '고른 답: 분위기 – 밝고 유쾌한')`)),
+      (await ev(`document.querySelector('.clarify-question button[type=submit]').textContent === '책 추천받기' && [...document.querySelectorAll('.clarify-query')].some(p => p.textContent === '고른 답: 스토리 – 즐겁고 설레는 분위기')`)),
   )
-  await pickChoice('가족과 부모·자녀')
+  await pickChoice('가족·인간관계')
   await clarifyClick('이전')
-  const backKeeps = (await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))) && JSON.stringify(await checkedChoices()) === JSON.stringify(['밝고 유쾌한'])
+  const backKeeps = (await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))) && JSON.stringify(await checkedChoices()) === JSON.stringify(['즐겁고 설레는 분위기'])
   ok('[L3] 질문 2에서 "이전" → 질문 1, 고른 답 유지', backKeeps, JSON.stringify(await checkedChoices()))
   await clarifyClick('다음')
   ok(
-    '[L3] 바꾸지 않고 다시 "다음" → 질문 2, 고르던 답("가족과 부모·자녀") 유지',
-    (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) && JSON.stringify(await checkedChoices()) === JSON.stringify(['가족과 부모·자녀']),
+    '[L3] 바꾸지 않고 다시 "다음" → 질문 2, 고르던 답("가족·인간관계") 유지',
+    (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) && JSON.stringify(await checkedChoices()) === JSON.stringify(['가족·인간관계']),
   )
   await clarifyClick('이전')
   await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
-  await pickChoice('밝고 유쾌한') // 끄기
-  await pickChoice('따뜻하고 위로되는')
+  await pickChoice('즐겁고 설레는 분위기') // 끄기
+  await pickChoice('따뜻하고 편안한 분위기')
   await clarifyClick('다음')
   ok(
     '[L3] 앞 답을 바꾸고 "다음" → 다시 판단, 뒤 답은 지워짐 (요약도 새 답)',
     (await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))) &&
       JSON.stringify(await checkedChoices()) === '[]' &&
-      (await ev(`[...document.querySelectorAll('.clarify-query')].some(p => p.textContent === '고른 답: 분위기 – 따뜻하고 위로되는')`)),
+      (await ev(`[...document.querySelectorAll('.clarify-query')].some(p => p.textContent === '고른 답: 스토리 – 따뜻하고 편안한 분위기')`)),
   )
-  await pickChoice('가족과 부모·자녀')
+  await pickChoice('가족·인간관계')
   await setClarifyText('비 오는 날')
   const countOk = await ev(`document.querySelector('.clarify-count')?.textContent === '6 / 100자'`)
   await clarifyClick('책 추천받기')
   ok(
-    '[L3] 질문 2번 → 결과: "처음 요청" + "추가로 고른 취향: 분위기 – …, 이야기 – …" (직접 입력 글자 수 표시)',
+    '[L3] 질문 2번 → 결과: "처음 요청" + "추가로 고른 취향: 스토리 – …, 소재 – …" (직접 입력 글자 수 표시)',
     countOk &&
       (await waitFor(`document.querySelectorAll('.card').length > 0`)) &&
       (await texts('.results-query strong'))[0] === FUNNY &&
-      (await answersLine()) === '추가로 고른 취향: 분위기 – 따뜻하고 위로되는, 이야기 – 가족과 부모·자녀, 비 오는 날',
+      (await answersLine()) === '추가로 고른 취향: 스토리 – 따뜻하고 편안한 분위기, 소재 – 가족·인간관계, 비 오는 날',
     String(await answersLine()),
   )
   await shot('16_results_with_answers_1280')
@@ -690,11 +693,11 @@ try {
   await go(MOCK)
   await startClarify('긴장감 있는 소설')
   const themeFirst = (await waitFor(isQuestion(Q_THEME, '추가 질문 1 / 최대 2'))) && (await ev(`document.querySelector('.clarify-question button[type=submit]').textContent === '다음'`))
-  await pickChoice('성장과 자아 찾기') // L6 허락분(11/29): 희망과 꿈 → 설문 v3 성장과 자아 찾기
+  await pickChoice('자아·심리') // L6 허락분(11/29): 희망과 꿈 → 설문 v3 성장과 자아 찾기 / L8 허락분: → 소재 버튼 자아·심리
   await clarifyClick('다음')
   ok(
-    '[L3] "긴장감 있는 소설" → 이야기 질문 1번만 → 결과 (요약 "이야기 – 성장과 자아 찾기")',
-    themeFirst && (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === '추가로 고른 취향: 이야기 – 성장과 자아 찾기',
+    '[L3] "긴장감 있는 소설" → 소재 질문 1번만 → 결과 (요약 "소재 – 자아·심리")',
+    themeFirst && (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === '추가로 고른 취향: 소재 – 자아·심리',
     String(await answersLine()),
   )
 
@@ -725,14 +728,14 @@ try {
   await go(MOCK)
   await startClarify(FUNNY)
   await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
-  await pickChoice('긴장감 있고 몰입되는') // L6 허락분(11/29): 몰입감 있는 → 긴장감 있고 몰입되는
+  await pickChoice('긴장감 있고 어두운 분위기') // L6 허락분(11/29): 몰입감 있는 → 긴장감 있고 몰입되는 / L8 허락분: → 스토리 버튼
   await clarifyClick('다음')
   await waitFor(isQuestion(Q_THEME, '추가 질문 2 / 최대 2'))
-  await pickChoice('가족과 부모·자녀') // 고르기만 하고 내지 않음 → 결과에 들어가지 않음
+  await pickChoice('가족·인간관계') // 고르기만 하고 내지 않음 → 결과에 들어가지 않음
   await clarifyClick('지금 바로 추천받기')
   ok(
-    '[L3] 질문 2에서 "지금 바로 추천받기" → 지금까지의 답(분위기)만으로 결과',
-    (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === '추가로 고른 취향: 분위기 – 긴장감 있고 몰입되는',
+    '[L3] 질문 2에서 "지금 바로 추천받기" → 지금까지의 답(스토리)만으로 결과',
+    (await waitFor(`document.querySelectorAll('.card').length > 0`)) && (await answersLine()) === '추가로 고른 취향: 스토리 – 긴장감 있고 어두운 분위기',
     String(await answersLine()),
   )
 
@@ -766,7 +769,7 @@ try {
   await press('Tab')
   const tabToFirst = await ev(`document.activeElement === document.querySelector('.choice-chip input')`)
   await press('Space')
-  const spaceChecked = JSON.stringify(await checkedChoices()) === JSON.stringify(['따뜻하고 위로되는']) // L6 허락분: 첫 선택지 글자
+  const spaceChecked = JSON.stringify(await checkedChoices()) === JSON.stringify(['성장·인생']) // L6 · L8 허락분: 첫 선택지 글자 (SB01)
   for (let i = 0; i < 15 && !(await ev(`document.activeElement?.textContent === '다음'`)); i++) await press('Tab')
   await press('Enter')
   ok(
@@ -790,12 +793,13 @@ try {
   await waitFor(isQuestion(Q_MOOD, '추가 질문 1 / 최대 2'))
   // L6 새 점검: 실제 서버는 선택지를 ID 로 주는데, 화면에는 표시 글자가 보인다 (ID 글자가 그대로 보이지 않음)
   const realChips = await ev(`[...document.querySelectorAll('.clarify-question .choice-chip')].map(c => c.textContent.trim())`)
+  // L8 허락분(11/30): 9개 → 스토리 버튼 11개, 첫 칸 "성장·인생", 버튼 ID(SB01 등) 글자가 보이지 않음
   ok(
-    '[L6] (real) 추가 질문 선택지: 서버가 준 ID 대신 표시 글자 9개 (첫 칸 "따뜻하고 위로되는", 영어 ID 없음)',
-    realChips.length === 9 && realChips[0] === '따뜻하고 위로되는' && !realChips.some((t) => /^[a-z_]+$/.test(t)),
+    '[L6] (real) 추가 질문 선택지: 서버가 준 버튼 ID 대신 표시 글자 11개 (첫 칸 "성장·인생", ID 글자 없음)',
+    realChips.length === 11 && realChips[0] === '성장·인생' && !realChips.some((t) => /^[A-Za-z_]+\d*$/.test(t)),
     JSON.stringify(realChips),
   )
-  await pickChoice('밝고 유쾌한') // L6 허락분(11/29, 결정기록 L6 ⑯-1): 유쾌하고 가벼운 → 밝고 유쾌한 (서버가 ID 로 주는 선택지를 화면이 글자로 보여 줌)
+  await pickChoice('즐겁고 설레는 분위기') // L6 허락분(11/29, 결정기록 L6 ⑯-1): 유쾌하고 가벼운 → 밝고 유쾌한 / L8 허락분: → 스토리 버튼
   const clarifyPosts = []
   const countClarify = (m) => {
     if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && m.params.request.url.endsWith('/api/preferences/clarify')) clarifyPosts.push(m.params.request.postData ?? '')
@@ -820,34 +824,36 @@ try {
     await ev(`(() => { const d = document.querySelector('${MODAL}'); const h = [...document.querySelectorAll('.site-nav-button')].find(b => b.textContent === '취향으로 찾기'); return !!d && d.tagName === 'DIALOG' && d.matches(':modal') && d.querySelector('h2').textContent === '어떤 책을 찾고 있나요?' && d.querySelector('.pref-modal-desc').textContent === '끌리는 것을 골라 주세요. 여러 개 골라도 돼요.' && h?.getAttribute('aria-haspopup') === 'dialog' && !h.hasAttribute('aria-current') })()`),
   )
   // #6 (옛: 3묶음 fieldset/legend, 체크박스 14·9·16)
+  // L8 허락분(11/30): 탭 "장르 · 스토리 · 소재", 체크박스 7 · 11 · 12개, "더보기" 없음 (결정기록 L8 ⑩)
   const chipCounts = []
-  for (const tab of ['세부 장르', '글의 분위기', '관심 주제']) {
+  for (const tab of ['장르', '스토리', '소재']) {
     await clickTab(tab)
-    chipCounts.push((await modalChips()).length)
+    chipCounts.push(await ev(`document.querySelectorAll('${MODAL} .choice-chip input[type=checkbox]').length`))
   }
-  await clickText(`${MODAL} .pref-more`, '더보기')
-  chipCounts.push(await ev(`document.querySelectorAll('${MODAL} .choice-chip input[type=checkbox]').length`))
   ok(
-    '[L6-2] 탭 3개(role=tab) "세부 장르 · 글의 분위기 · 관심 주제", 체크박스 14 · 9 · 16개 (관심 주제는 접힌 12 → 더보기 16)',
-    JSON.stringify((await modalTabs()).map((t) => t.name)) === JSON.stringify(['세부 장르', '글의 분위기', '관심 주제']) &&
-      JSON.stringify(chipCounts) === JSON.stringify([14, 9, 12, 16]),
+    '[L6-2] 탭 3개(role=tab) "장르 · 스토리 · 소재", 체크박스 7 · 11 · 12개 (L8: "더보기" 없이 모두 보임)',
+    JSON.stringify((await modalTabs()).map((t) => t.name)) === JSON.stringify(['장르', '스토리', '소재']) &&
+      JSON.stringify(chipCounts) === JSON.stringify([7, 11, 12]) && (await moreButton()) === null,
     JSON.stringify(chipCounts),
   )
   // #7 (L6 새 점검: 분위기 · 주제 칩은 서버 ID 가 아니라 표시 글자, 설문 v3 원본 순서)
-  const MOODS_9 = ['따뜻하고 위로되는', '밝고 유쾌한', '잔잔하고 서정적인', '감동적이고 뭉클한', '설레고 낭만적인', '긴장감 있고 몰입되는', '어둡고 무거운', '신비롭고 상상력을 자극하는', '생각할 거리를 주는']
-  const topicLabels = await modalChips() // 관심 주제, 더보기 펼친 상태
-  await clickTab('글의 분위기')
+  // L8 허락분(11/30): 스토리 11 · 소재 12 버튼 글자 · CSV 순서 (backend/app/preferences.py 와 같은 글자)
+  const STORIES_11 = ['성장·인생', '사랑·연애', '관계·갈등', '사건·범죄', '판타지·모험', '경험·실화', '따뜻하고 편안한 분위기', '즐겁고 설레는 분위기', '슬프고 감성적인 분위기', '긴장감 있고 어두운 분위기', '비판적 이야기']
+  const MATERIALS_12 = ['사랑·연애', '가족·인간관계', '자아·심리', '일상·취미·생활', '추리·범죄 소재', '판타지·초자연적 존재', '과학·미래사회', '사회문제·가치관', '역사·시대적 배경', '공간·생활 배경', '인물·직업', '기타 관심 소재']
+  const topicLabels = await modalChips() // 소재 탭
+  await clickTab('스토리')
   const moodLabels = await modalChips()
   ok(
-    '[L6] 분위기 9개 · 주제 16개: 표시 글자 · 원본 순서 (주제 첫 칸 "사랑과 연애", 끝 칸 "문학과 예술") — L6-2: 모달 탭 안',
-    JSON.stringify(moodLabels) === JSON.stringify(MOODS_9) && topicLabels.length === 16 && topicLabels[0] === '사랑과 연애' && topicLabels[15] === '문학과 예술',
+    '[L6] 스토리 11개 · 소재 12개: 버튼 ID 가 아니라 표시 글자 · CSV 순서 — L6-2: 모달 탭 안 (L8 허락분)',
+    JSON.stringify(moodLabels) === JSON.stringify(STORIES_11) && JSON.stringify(topicLabels) === JSON.stringify(MATERIALS_12),
     JSON.stringify([moodLabels, topicLabels]),
   )
   // #8 (L5: 장르 14개가 서버와 글자 하나까지 같은 순서)
-  const GENRES_14 = ['로맨스', '판타지·무협', 'SF', '추리·스릴러', '공포·호러', '역사·전쟁', '모험', '성장·가족', '일상·힐링', '사회·심리', '동화·그림책', '에세이·기록', '시·희곡', '문학 비평·작법']
-  await clickTab('세부 장르')
+  // L8 허락분(11/30): 장르 버튼 7개
+  const GENRES_7 = ['로맨스', '추리·스릴러', '판타지·SF', '역사·시대물', '일반 문학', '에세이', '기타 문학 형식']
+  await clickTab('장르')
   const genreLabels = await modalChips()
-  ok('[L5] 세부 장르 14개: 서버와 같은 글자 · 같은 순서 — L6-2: 모달 "세부 장르" 탭', JSON.stringify(genreLabels) === JSON.stringify(GENRES_14), JSON.stringify(genreLabels))
+  ok('[L5] 장르 7개: 서버와 같은 글자 · 같은 순서 — L6-2: 모달 "장르" 탭 (L8 허락분)', JSON.stringify(genreLabels) === JSON.stringify(GENRES_7), JSON.stringify(genreLabels))
   // #9 (옛: 0개 → 추천 보기 · 초기화 막힘 + "하나 이상 골라 주세요.") → 모달 0개 + 홈은 문장 · 취향 둘 다 없으면 막힘
   const footer0 = await modalFooter()
   await press('Escape')
@@ -859,14 +865,14 @@ try {
       (await ev(`document.querySelector('.searchbox button.primary').disabled`)),
     JSON.stringify(footer0),
   )
-  // #10 (L6: 장르 없이 분위기 · 주제만 → 됨)
+  // #10 (L6: 장르 없이 분위기 · 주제만 → 됨) — L8 허락분: 스토리 · 소재 버튼으로
   await openPrefs()
-  await pickInTab('글의 분위기', ['따뜻하고 위로되는'])
-  await pickInTab('관심 주제', ['가족과 부모·자녀'])
+  await pickInTab('스토리', ['따뜻하고 편안한 분위기'])
+  await pickInTab('소재', ['가족·인간관계'])
   const footer2 = await modalFooter()
   await applyPrefs()
   ok(
-    '[L6] 장르 없이 분위기 · 주제만 2개 → "2개 골랐어요", 적용하면 홈 "취향 수정 (2)" + 문장 없이도 "책 추천받기" 켜짐',
+    '[L6] 장르 없이 스토리 · 소재만 2개 → "2개 골랐어요", 적용하면 홈 "취향 수정 (2)" + 문장 없이도 "책 추천받기" 켜짐',
     footer2.count === '2개 골랐어요' && footer2.apply === '취향 적용하기 (2)' && (await prefsButton()) === '취향 수정 (2)' &&
       (await ev(`document.querySelector('#query').value === '' && !document.querySelector('.searchbox button.primary').disabled`)),
     JSON.stringify([footer2, await prefsButton()]),
@@ -877,33 +883,34 @@ try {
   await applyPrefs()
 
   // #11~#13 (L6: 분위기 · 주제도 3개까지, 4번째는 안 골라지고 그 탭 아래 안내)
+  // L8 허락분(11/30): 스토리 · 소재 버튼 글자, 안내 "스토리는 · 소재는 3개까지" (서버 422 문구와 같은 말)
   await openPrefs()
-  await pickInTab('글의 분위기', ['따뜻하고 위로되는', '밝고 유쾌한', '감동적이고 뭉클한'])
-  await pickChip('어둡고 무거운')
+  await pickInTab('스토리', ['따뜻하고 편안한 분위기', '즐겁고 설레는 분위기', '슬프고 감성적인 분위기'])
+  await pickChip('긴장감 있고 어두운 분위기')
   ok(
-    '[L6] 4번째 분위기를 누르면 안 골라지고 "분위기는 3개까지 고를 수 있어요" (role=status), 3개는 그대로 — L6-2: 모달 탭',
-    JSON.stringify(await modalChecked()) === JSON.stringify(['따뜻하고 위로되는', '밝고 유쾌한', '감동적이고 뭉클한']) &&
-      JSON.stringify(await modalLimit()) === JSON.stringify(['분위기는 3개까지 고를 수 있어요', 'status']),
+    '[L6] 4번째 스토리를 누르면 안 골라지고 "스토리는 3개까지 고를 수 있어요" (role=status), 3개는 그대로 — L6-2: 모달 탭',
+    JSON.stringify(await modalChecked()) === JSON.stringify(['따뜻하고 편안한 분위기', '즐겁고 설레는 분위기', '슬프고 감성적인 분위기']) &&
+      JSON.stringify(await modalLimit()) === JSON.stringify(['스토리는 3개까지 고를 수 있어요', 'status']),
     JSON.stringify([await modalChecked(), await modalLimit()]),
   )
-  await pickInTab('관심 주제', ['사랑과 연애', '가족과 부모·자녀', '과학과 미래'])
-  await pickChip('문학과 예술')
+  await pickInTab('소재', ['사랑·연애', '가족·인간관계', '과학·미래사회'])
+  await pickChip('기타 관심 소재')
   const topicLimit = await modalLimit()
   const topicChecked = await modalChecked()
-  await clickTab('글의 분위기')
+  await clickTab('스토리')
   const moodLimitAfter = await modalLimit()
   ok(
-    '[L6] 4번째 주제를 누르면 안 골라지고 "주제는 3개까지 고를 수 있어요", 분위기 안내는 사라짐, "6개 골랐어요" — L6-2: 모달 탭',
-    JSON.stringify(topicLimit) === JSON.stringify(['주제는 3개까지 고를 수 있어요', 'status']) && !topicChecked.includes('문학과 예술') &&
+    '[L6] 4번째 소재를 누르면 안 골라지고 "소재는 3개까지 고를 수 있어요", 스토리 안내는 사라짐, "6개 골랐어요" — L6-2: 모달 탭',
+    JSON.stringify(topicLimit) === JSON.stringify(['소재는 3개까지 고를 수 있어요', 'status']) && !topicChecked.includes('기타 관심 소재') &&
       moodLimitAfter?.[0] === '' && (await modalFooter()).count === '6개 골랐어요',
     JSON.stringify([topicLimit, topicChecked, moodLimitAfter]),
   )
-  await pickChip('감동적이고 뭉클한') // 하나 빼면
-  await pickChip('어둡고 무거운') // 다시 고를 수 있음
-  ok('[L6] 분위기 하나를 빼면 다시 고를 수 있음 — L6-2: 모달 탭', (await modalChecked()).includes('어둡고 무거운') && (await modalLimit())?.[0] === '')
+  await pickChip('슬프고 감성적인 분위기') // 하나 빼면
+  await pickChip('긴장감 있고 어두운 분위기') // 다시 고를 수 있음
+  ok('[L6] 스토리 하나를 빼면 다시 고를 수 있음 — L6-2: 모달 탭', (await modalChecked()).includes('긴장감 있고 어두운 분위기') && (await modalLimit())?.[0] === '')
   // #14 · #15 (L3: 2개 고름 / 선택 초기화)
   await clickText(`${MODAL} .pref-modal-footer button`, '선택 초기화')
-  await pickInTab('세부 장르', ['로맨스', 'SF'])
+  await pickInTab('장르', ['로맨스', '판타지·SF'])
   const footer2b = await modalFooter()
   ok(
     '[L3] 2개 고름 → "2개 골랐어요", "취향 적용하기 (2)", 선택 초기화 켜짐, 탭에 "2개 고름" — L6-2: 모달',
@@ -916,44 +923,45 @@ try {
     JSON.stringify(await modalChecked()) === '[]' && (await modalFooter()).count === '0개 골랐어요' && (await modalFooter()).summary.length === 0,
   )
 
-  // #16~#19 (L5: 장르 순위 · 3개 제한 · 빼면 당겨짐)
-  for (const label of ['추리·스릴러', '로맨스', '문학 비평·작법']) await pickChip(label)
+  // #16~#19 (L5: 장르 순위 · 3개 제한 · 빼면 당겨짐) — L8 허락분: 문학 비평·작법 → 기타 문학 형식, SF → 판타지·SF
+  //   (누르는 순서가 화면 순서와 다르다는 뜻은 그대로: 추리·스릴러(2번째) → 로맨스(1번째) → 기타 문학 형식(7번째))
+  for (const label of ['추리·스릴러', '로맨스', '기타 문학 형식']) await pickChip(label)
   ok(
     '[L5] 장르 3개: 누른 순서대로 "1순위 / 2순위 / 3순위" 표시 (화면 순서가 아니라 누른 순서) — L6-2: 모달',
-    JSON.stringify(await modalRanks()) === JSON.stringify([['추리·스릴러', '1순위'], ['로맨스', '2순위'], ['문학 비평·작법', '3순위']]) && (await modalLimit())?.[0] === '',
+    JSON.stringify(await modalRanks()) === JSON.stringify([['추리·스릴러', '1순위'], ['로맨스', '2순위'], ['기타 문학 형식', '3순위']]) && (await modalLimit())?.[0] === '',
     JSON.stringify(await modalRanks()),
   )
   await shot('22_prefs_genres3_1280')
-  await pickChip('SF')
+  await pickChip('판타지·SF')
   ok(
     '[L5] 4번째 장르를 누르면 안 골라지고 "장르는 3개까지 고를 수 있어요" (role=status), 순위는 그대로 — L6-2: 모달',
-    !(await modalChecked()).includes('SF') && JSON.stringify(await modalLimit()) === JSON.stringify(['장르는 3개까지 고를 수 있어요', 'status']) &&
-      JSON.stringify(await modalRanks()) === JSON.stringify([['추리·스릴러', '1순위'], ['로맨스', '2순위'], ['문학 비평·작법', '3순위']]),
+    !(await modalChecked()).includes('판타지·SF') && JSON.stringify(await modalLimit()) === JSON.stringify(['장르는 3개까지 고를 수 있어요', 'status']) &&
+      JSON.stringify(await modalRanks()) === JSON.stringify([['추리·스릴러', '1순위'], ['로맨스', '2순위'], ['기타 문학 형식', '3순위']]),
     JSON.stringify(await modalLimit()),
   )
   await shot('23_prefs_genre_limit_1280')
   await pickChip('추리·스릴러')
   ok(
-    '[L5] 1순위를 빼면 뒤 순위가 당겨짐 (로맨스 1순위 · 문학 비평·작법 2순위), 제한 안내 사라짐 — L6-2: 모달',
-    JSON.stringify(await modalRanks()) === JSON.stringify([['로맨스', '1순위'], ['문학 비평·작법', '2순위']]) && (await modalLimit())?.[0] === '',
+    '[L5] 1순위를 빼면 뒤 순위가 당겨짐 (로맨스 1순위 · 기타 문학 형식 2순위), 제한 안내 사라짐 — L6-2: 모달',
+    JSON.stringify(await modalRanks()) === JSON.stringify([['로맨스', '1순위'], ['기타 문학 형식', '2순위']]) && (await modalLimit())?.[0] === '',
     JSON.stringify(await modalRanks()),
   )
-  await pickChip('SF')
-  ok('[L5] 뺀 뒤에는 다시 고를 수 있고 맨 뒤 순위 (SF 3순위) — L6-2: 모달', JSON.stringify(await modalRanks()) === JSON.stringify([['로맨스', '1순위'], ['문학 비평·작법', '2순위'], ['SF', '3순위']]))
+  await pickChip('판타지·SF')
+  ok('[L5] 뺀 뒤에는 다시 고를 수 있고 맨 뒤 순위 (판타지·SF 3순위) — L6-2: 모달', JSON.stringify(await modalRanks()) === JSON.stringify([['로맨스', '1순위'], ['기타 문학 형식', '2순위'], ['판타지·SF', '3순위']]))
   await press('Escape') // 적용하지 않고 닫음
   await waitFor(modalClosed)
 
   // #20 (L3: 다른 화면에 갔다 와도 고른 것 유지) → 적용 → 다른 화면 → 머리말 "취향으로 찾기" → 홈 + 모달, 그대로
   await openPrefs()
   await pickChip('로맨스')
-  await pickChip('SF')
+  await pickChip('판타지·SF')
   await applyPrefs()
   await clickText('.site-nav-button', '내 책장')
   await waitFor(`!document.querySelector('.home-hero')`)
   await openPrefsFromHeader()
   ok(
     '[L3] 다른 화면에 갔다 와도 고른 것 유지 (앱이 켜져 있는 동안) — L6-2: 내 책장에서 머리말 "취향으로 찾기" → 홈 + 모달, 적용한 것 그대로',
-    (await ev(`!!document.querySelector('.home-hero')`)) && JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 로맨스', '2순위 · SF']),
+    (await ev(`!!document.querySelector('.home-hero')`)) && JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 로맨스', '2순위 · 판타지·SF']),
     JSON.stringify(await modalSummary()),
   )
   // #21 (L3: 새로고침하면 사라짐)
@@ -967,14 +975,15 @@ try {
     JSON.stringify([tagsAfterReload, buttonAfterReload]),
   )
   // #22 (L3: 설문 → 결과, 추가 질문 없음) → 취향만 적용 → "책 추천받기" → 질문 없이 결과
-  await pickInTab('세부 장르', ['성장·가족', '로맨스'])
-  await pickInTab('글의 분위기', ['따뜻하고 위로되는'])
+  // L8 허락분(11/30): 성장·가족 → 일반 문학, 따뜻하고 위로되는 → 스토리 버튼 (요약에는 "스토리 · " 붙음, 결정기록 L8 ②)
+  await pickInTab('장르', ['일반 문학', '로맨스'])
+  await pickInTab('스토리', ['따뜻하고 편안한 분위기'])
   await applyPrefs()
   await submitSearch()
   ok(
-    '[L3] 취향만 → 결과 (추가 질문 없음): "고른 취향: 성장·가족, 로맨스, 따뜻하고 위로되는"(장르는 순위 순) + "취향 다시 고르기", [샘플] 3권 — L6-2: 모달 적용 → 책 추천받기',
+    '[L3] 취향만 → 결과 (추가 질문 없음): "고른 취향: 일반 문학, 로맨스, 스토리 · 따뜻하고 편안한 분위기"(장르는 순위 순) + "취향 다시 고르기", [샘플] 3권 — L6-2: 모달 적용 → 책 추천받기',
     (await waitFor(`document.querySelectorAll('.card').length === 3`)) &&
-      (await preferencesLine()) === '고른 취향: 성장·가족, 로맨스, 따뜻하고 위로되는' &&
+      (await preferencesLine()) === '고른 취향: 일반 문학, 로맨스, 스토리 · 따뜻하고 편안한 분위기' &&
       (await ev(`[...document.querySelectorAll('.results-intro button')].some(b => b.textContent === '취향 다시 고르기') && !document.querySelector('.results-answers') && !document.querySelector('.clarify')`)),
     String(await preferencesLine()),
   )
@@ -984,8 +993,8 @@ try {
   ok(
     '[L3] 결과의 "취향 다시 고르기" → 고른 것 그대로 (장르 순위도) — L6-2: 홈 + 취향 모달',
     (await waitFor(modalOpen)) && (await ev(`!!document.querySelector('.home-hero')`)) &&
-      JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 성장·가족', '2순위 · 로맨스', '따뜻하고 위로되는']) &&
-      JSON.stringify(await modalRanks()) === JSON.stringify([['성장·가족', '1순위'], ['로맨스', '2순위']]),
+      JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 일반 문학', '2순위 · 로맨스', '스토리 · 따뜻하고 편안한 분위기']) &&
+      JSON.stringify(await modalRanks()) === JSON.stringify([['일반 문학', '1순위'], ['로맨스', '2순위']]),
     JSON.stringify(await modalSummary()),
   )
   // L6-2 3단계 새 점검: 연 버튼(결과 화면)이 사라졌으니 닫히면 검색 상자 "취향 선택"으로 포커스
@@ -1000,10 +1009,10 @@ try {
   await go(MOCK)
   await ev(`document.querySelector('.searchbox .prefs-open').focus(), true`)
   await press('Enter')
-  const kbOpened = (await waitFor(modalOpen)) && (await focusedTab()) === '세부 장르'
+  const kbOpened = (await waitFor(modalOpen)) && (await focusedTab()) === '장르' // L8 허락분: 탭 이름
   await press('ArrowRight')
   await press('ArrowLeft')
-  const kbTabBack = (await focusedTab()) === '세부 장르'
+  const kbTabBack = (await focusedTab()) === '장르'
   await press('Tab') // 고른 탭 다음 = 첫 칩
   await press('Space')
   const kbChecked = JSON.stringify(await modalChecked()) === JSON.stringify(['로맨스'])
@@ -1041,17 +1050,18 @@ try {
   await submitSearch()
   ok('[L6-2] 문장만(모호한 "재미있는 책 추천해 줘") → 추가 질문 화면 (지금과 같음)', await waitFor(`!!document.querySelector('.clarify-question')`))
 
+  // L8 허락분(11/30): SF → 판타지·SF, 밝고 유쾌한 → 스토리 "즐겁고 설레는 분위기" (요약 · 태그는 "스토리 · " 붙음)
   await go(MOCK)
   await openPrefs()
-  await pickInTab('세부 장르', ['SF'])
-  await pickInTab('글의 분위기', ['밝고 유쾌한'])
+  await pickInTab('장르', ['판타지·SF'])
+  await pickInTab('스토리', ['즐겁고 설레는 분위기'])
   await applyPrefs()
   await watchClarify()
   await submitSearch()
   const prefsOnlyShown = await waitFor(`document.querySelectorAll('.card').length > 0`)
   ok(
-    '[L6-2] 취향만 → 추가 질문 없이 결과: "고른 취향: SF, 밝고 유쾌한" 한 줄, "처음 요청" 줄 없음',
-    prefsOnlyShown && !(await sawClarify()) && (await preferencesLine()) === '고른 취향: SF, 밝고 유쾌한' && (await queryLine()) === null,
+    '[L6-2] 취향만 → 추가 질문 없이 결과: "고른 취향: 판타지·SF, 스토리 · 즐겁고 설레는 분위기" 한 줄, "처음 요청" 줄 없음',
+    prefsOnlyShown && !(await sawClarify()) && (await preferencesLine()) === '고른 취향: 판타지·SF, 스토리 · 즐겁고 설레는 분위기' && (await queryLine()) === null,
     JSON.stringify([await sawClarify(), await preferencesLine(), await queryLine()]),
   )
   await clickText('.link-button', '다시 검색')
@@ -1062,23 +1072,24 @@ try {
   await submitSearch()
   const bothShown = await waitFor(`document.querySelectorAll('.card').length > 0`)
   ok(
-    '[L6-2] 문장(모호해도) + 취향 → 추가 질문 없이 결과: "처음 요청: “재미있는 책 추천해 줘”" + "고른 취향: SF, 밝고 유쾌한" 두 줄 + "취향 다시 고르기"',
-    JSON.stringify(homeAfterPrefsOnly) === JSON.stringify(['', ['1순위 · SF', '밝고 유쾌한']]) && // 취향만 보낸 뒤 돌아오면 문장 빈 칸 · 태그 그대로 (결정기록 L6-2 ⑧)
-      bothShown && !(await sawClarify()) && (await queryLine()) === `처음 요청: “${FUNNY}”` && (await preferencesLine()) === '고른 취향: SF, 밝고 유쾌한' &&
+    '[L6-2] 문장(모호해도) + 취향 → 추가 질문 없이 결과: "처음 요청: “재미있는 책 추천해 줘”" + "고른 취향: 판타지·SF, 스토리 · 즐겁고 설레는 분위기" 두 줄 + "취향 다시 고르기"',
+    JSON.stringify(homeAfterPrefsOnly) === JSON.stringify(['', ['1순위 · 판타지·SF', '스토리 · 즐겁고 설레는 분위기']]) && // 취향만 보낸 뒤 돌아오면 문장 빈 칸 · 태그 그대로 (결정기록 L6-2 ⑧)
+      bothShown && !(await sawClarify()) && (await queryLine()) === `처음 요청: “${FUNNY}”` && (await preferencesLine()) === '고른 취향: 판타지·SF, 스토리 · 즐겁고 설레는 분위기' &&
       (await ev(`[...document.querySelectorAll('.results-intro button')].some(b => b.textContent === '취향 다시 고르기')`)),
     JSON.stringify([homeAfterPrefsOnly, await sawClarify(), await queryLine(), await preferencesLine()]),
   )
   await shot('46_results_query_prefs_1280')
 
   // ----- L6-2 3단계 새 점검: 검색 상자 태그 · × · 버튼 켜짐 · 머리말에서 연 모달의 포커스 -----
+  // L8 허락분(11/30): SF → 판타지·SF, 밝고 유쾌한 → "스토리 · 즐겁고 설레는 분위기"
   await go(MOCK)
   await openPrefs()
-  await pickInTab('세부 장르', ['추리·스릴러', '로맨스', 'SF'])
-  await pickInTab('글의 분위기', ['밝고 유쾌한'])
+  await pickInTab('장르', ['추리·스릴러', '로맨스', '판타지·SF'])
+  await pickInTab('스토리', ['즐겁고 설레는 분위기'])
   await applyPrefs()
   ok(
-    '[L6-2] 적용하면 검색 상자 안 태그: "1순위 · 추리·스릴러" · "2순위 · 로맨스" · "3순위 · SF" · "밝고 유쾌한", × 는 "○○ 삭제"로 읽힘',
-    JSON.stringify(await homeTags()) === JSON.stringify(['1순위 · 추리·스릴러', '2순위 · 로맨스', '3순위 · SF', '밝고 유쾌한']) &&
+    '[L6-2] 적용하면 검색 상자 안 태그: "1순위 · 추리·스릴러" · "2순위 · 로맨스" · "3순위 · 판타지·SF" · "스토리 · 즐겁고 설레는 분위기", × 는 "○○ 삭제"로 읽힘',
+    JSON.stringify(await homeTags()) === JSON.stringify(['1순위 · 추리·스릴러', '2순위 · 로맨스', '3순위 · 판타지·SF', '스토리 · 즐겁고 설레는 분위기']) &&
       (await ev(`document.querySelector('.searchbox .pref-tag-remove')?.getAttribute('aria-label') === '1순위 · 추리·스릴러 삭제' && document.querySelector('.searchbox .pref-tags')?.getAttribute('aria-label') === '적용한 취향'`)),
     JSON.stringify(await homeTags()),
   )
@@ -1091,9 +1102,9 @@ try {
   await press('Escape')
   await waitFor(modalClosed)
   ok(
-    '[L6-2] 1순위 태그 × → 뒤 순위가 당겨짐("1순위 · 로맨스" · "2순위 · SF"), "취향 수정 (3)", 포커스는 "취향 수정"으로, 모달에도 같은 순위',
-    JSON.stringify(tagsAfterRemove) === JSON.stringify(['1순위 · 로맨스', '2순위 · SF', '밝고 유쾌한']) && focusAfterRemove && (await prefsButton()) === '취향 수정 (3)' &&
-      JSON.stringify(ranksAfterRemove) === JSON.stringify([['로맨스', '1순위'], ['SF', '2순위']]),
+    '[L6-2] 1순위 태그 × → 뒤 순위가 당겨짐("1순위 · 로맨스" · "2순위 · 판타지·SF"), "취향 수정 (3)", 포커스는 "취향 수정"으로, 모달에도 같은 순위',
+    JSON.stringify(tagsAfterRemove) === JSON.stringify(['1순위 · 로맨스', '2순위 · 판타지·SF', '스토리 · 즐겁고 설레는 분위기']) && focusAfterRemove && (await prefsButton()) === '취향 수정 (3)' &&
+      JSON.stringify(ranksAfterRemove) === JSON.stringify([['로맨스', '1순위'], ['판타지·SF', '2순위']]),
     JSON.stringify([tagsAfterRemove, focusAfterRemove, ranksAfterRemove]),
   )
   await setValue('#query', '   ')
@@ -1128,18 +1139,19 @@ try {
   )
   const opened = await openPrefs()
   ok(
-    '[L6-2] "취향 선택" → 모달(:modal) 열림: 제목 · 설명 그대로, 첫 탭 "세부 장르"에 포커스, 뒤 화면 스크롤 막힘',
+    '[L6-2] "취향 선택" → 모달(:modal) 열림: 제목 · 설명 그대로, 첫 탭 "장르"에 포커스, 뒤 화면 스크롤 막힘',
     opened &&
       (await ev(`(() => { const d = document.querySelector('${MODAL}'); return d.matches(':modal') && d.querySelector('h2').textContent === '어떤 책을 찾고 있나요?' && d.querySelector('.pref-modal-desc').textContent === '끌리는 것을 골라 주세요. 여러 개 골라도 돼요.' && document.getElementById(d.getAttribute('aria-labelledby')) === d.querySelector('h2') && getComputedStyle(document.body).overflow === 'hidden' })()`)) &&
-      (await focusedTab()) === '세부 장르',
+      (await focusedTab()) === '장르',
   )
   await shot('40_prefs_modal_genres_1280')
   const tabs0 = await modalTabs()
+  // L8 허락분(11/30): 탭 이름 · 장르 칩 수 (14 → 7)
   ok(
-    '[L6-2] 탭 3개(role=tab) "세부 장르 · 글의 분위기 · 관심 주제": 첫 탭만 선택 · Tab 키로 들어감, 패널이 그 탭을 가리킴, 장르 칩 14개',
-    JSON.stringify(tabs0.map((t) => [t.name, t.selected, t.tabIndex])) === JSON.stringify([['세부 장르', 'true', 0], ['글의 분위기', 'false', -1], ['관심 주제', 'false', -1]]) &&
+    '[L6-2] 탭 3개(role=tab) "장르 · 스토리 · 소재": 첫 탭만 선택 · Tab 키로 들어감, 패널이 그 탭을 가리킴, 장르 칩 7개',
+    JSON.stringify(tabs0.map((t) => [t.name, t.selected, t.tabIndex])) === JSON.stringify([['장르', 'true', 0], ['스토리', 'false', -1], ['소재', 'false', -1]]) &&
       (await ev(`document.querySelector('${MODAL} [role=tabpanel]').getAttribute('aria-labelledby') === document.querySelector('${MODAL} [role=tab][aria-selected=true]').id`)) &&
-      (await modalChips()).length === 14,
+      (await modalChips()).length === 7,
     JSON.stringify(tabs0),
   )
   await press('ArrowRight')
@@ -1151,61 +1163,61 @@ try {
   await press('ArrowLeft')
   const afterLeft = [await activeTab(), await focusedTab()]
   ok(
-    '[L6-2] 탭 방향키: → 글의 분위기(칩 9개) · End 관심 주제 · Home 세부 장르 · 첫 탭에서 ← 는 마지막 탭 (포커스도 같이)',
+    '[L6-2] 탭 방향키: → 스토리(칩 11개) · End 소재 · Home 장르 · 첫 탭에서 ← 는 마지막 탭 (포커스도 같이)',
     JSON.stringify([afterRight, afterEnd, afterHome, afterLeft]) ===
-      JSON.stringify([['글의 분위기', '글의 분위기', 9], ['관심 주제', '관심 주제'], ['세부 장르', '세부 장르'], ['관심 주제', '관심 주제']]),
+      JSON.stringify([['스토리', '스토리', 11], ['소재', '소재'], ['장르', '장르'], ['소재', '소재']]),
     JSON.stringify([afterRight, afterEnd, afterHome, afterLeft]),
   )
-  const topicsFolded = [(await modalChips()).length, await moreButton()]
-  await clickText(`${MODAL} .pref-more`, '더보기')
-  const topicsOpen = [await modalChips(), await moreButton()]
+  // L8 허락분(11/30, 결정기록 L8 ⑩): 옛 "관심 주제: 처음 12개 + 더보기 → 16개" → "소재: 12개가 처음부터 모두 보이고 더보기 · 접기 버튼 없음"
+  //   (숨은 선택지 없이 모두 고를 수 있는지 확인하는 뜻은 그대로)
+  const topicsAll = [await modalChips(), await moreButton(), await ev(`[...document.querySelectorAll('${MODAL} button')].some(b => b.textContent === '더보기' || b.textContent === '접기')`)]
   ok(
-    '[L6-2] 관심 주제: 처음 12개 + "더보기"(aria-expanded=false) → 누르면 16개(끝 "문학과 예술"), "접기"(aria-expanded=true)',
-    JSON.stringify(topicsFolded) === JSON.stringify([12, ['더보기', 'false']]) &&
-      topicsOpen[0].length === 16 && topicsOpen[0][15] === '문학과 예술' && JSON.stringify(topicsOpen[1]) === JSON.stringify(['접기', 'true']),
-    JSON.stringify([topicsFolded, topicsOpen[0].length, topicsOpen[1]]),
+    '[L6-2] 소재: 처음부터 12개 모두 보임(끝 "기타 관심 소재"), "더보기" · "접기" 버튼 없음 (L8 허락분)',
+    topicsAll[0].length === 12 && topicsAll[0][11] === '기타 관심 소재' && topicsAll[1] === null && topicsAll[2] === false,
+    JSON.stringify([topicsAll[0].length, topicsAll[1], topicsAll[2]]),
   )
   await shot('41_prefs_modal_topics_1280')
 
-  // 4번째 막힘: 세 탭 모두 (설문 화면과 같은 안내 문구, role=status)
-  for (const label of ['사랑과 연애', '가족과 부모·자녀', '과학과 미래']) await pickChip(label)
-  await pickChip('문학과 예술')
+  // 4번째 막힘: 세 탭 모두 (설문 화면과 같은 안내 문구, role=status) — L8 허락분: 버튼 글자 · 안내 "소재는 · 스토리는"
+  for (const label of ['사랑·연애', '가족·인간관계', '과학·미래사회']) await pickChip(label)
+  await pickChip('기타 관심 소재')
   ok(
-    '[L6-2] 관심 주제 4번째는 안 골라지고 "주제는 3개까지 고를 수 있어요"(role=status), 탭 개수 3',
-    JSON.stringify(await modalChecked()) === JSON.stringify(['사랑과 연애', '가족과 부모·자녀', '과학과 미래']) &&
-      JSON.stringify(await modalLimit()) === JSON.stringify(['주제는 3개까지 고를 수 있어요', 'status']) &&
+    '[L6-2] 소재 4번째는 안 골라지고 "소재는 3개까지 고를 수 있어요"(role=status), 탭 개수 3',
+    JSON.stringify(await modalChecked()) === JSON.stringify(['사랑·연애', '가족·인간관계', '과학·미래사회']) &&
+      JSON.stringify(await modalLimit()) === JSON.stringify(['소재는 3개까지 고를 수 있어요', 'status']) &&
       (await modalTabs())[2].count === '3개 고름',
     JSON.stringify([await modalChecked(), await modalLimit()]),
   )
-  await clickTab('글의 분위기')
-  for (const label of ['따뜻하고 위로되는', '밝고 유쾌한', '감동적이고 뭉클한']) await pickChip(label)
-  await pickChip('어둡고 무거운')
+  await clickTab('스토리')
+  for (const label of ['따뜻하고 편안한 분위기', '즐겁고 설레는 분위기', '슬프고 감성적인 분위기']) await pickChip(label)
+  await pickChip('긴장감 있고 어두운 분위기')
   ok(
-    '[L6-2] 글의 분위기 4번째는 안 골라지고 "분위기는 3개까지 고를 수 있어요"(role=status)',
-    JSON.stringify(await modalChecked()) === JSON.stringify(['따뜻하고 위로되는', '밝고 유쾌한', '감동적이고 뭉클한']) &&
-      JSON.stringify(await modalLimit()) === JSON.stringify(['분위기는 3개까지 고를 수 있어요', 'status']),
+    '[L6-2] 스토리 4번째는 안 골라지고 "스토리는 3개까지 고를 수 있어요"(role=status)',
+    JSON.stringify(await modalChecked()) === JSON.stringify(['따뜻하고 편안한 분위기', '즐겁고 설레는 분위기', '슬프고 감성적인 분위기']) &&
+      JSON.stringify(await modalLimit()) === JSON.stringify(['스토리는 3개까지 고를 수 있어요', 'status']),
     JSON.stringify([await modalChecked(), await modalLimit()]),
   )
   await shot('42_prefs_modal_moods_limit_1280')
-  await clickTab('세부 장르')
-  for (const label of ['추리·스릴러', '로맨스', '문학 비평·작법']) await pickChip(label)
+  await clickTab('장르')
+  for (const label of ['추리·스릴러', '로맨스', '기타 문학 형식']) await pickChip(label)
   const ranks3 = await modalRanks()
-  await pickChip('SF')
+  await pickChip('판타지·SF')
   ok(
-    '[L6-2] 세부 장르: 누른 순서대로 1·2·3순위, 4번째(SF)는 안 골라지고 "장르는 3개까지 고를 수 있어요", 순위 그대로',
-    JSON.stringify(ranks3) === JSON.stringify([['추리·스릴러', '1순위'], ['로맨스', '2순위'], ['문학 비평·작법', '3순위']]) &&
-      !(await modalChecked()).includes('SF') && JSON.stringify(await modalLimit()) === JSON.stringify(['장르는 3개까지 고를 수 있어요', 'status']) &&
+    '[L6-2] 장르: 누른 순서대로 1·2·3순위, 4번째(판타지·SF)는 안 골라지고 "장르는 3개까지 고를 수 있어요", 순위 그대로',
+    JSON.stringify(ranks3) === JSON.stringify([['추리·스릴러', '1순위'], ['로맨스', '2순위'], ['기타 문학 형식', '3순위']]) &&
+      !(await modalChecked()).includes('판타지·SF') && JSON.stringify(await modalLimit()) === JSON.stringify(['장르는 3개까지 고를 수 있어요', 'status']) &&
       JSON.stringify(await modalRanks()) === JSON.stringify(ranks3),
     JSON.stringify([ranks3, await modalLimit()]),
   )
   await pickChip('추리·스릴러')
   const footer8 = await modalFooter()
+  // L8: 요약은 검색 상자 태그와 같은 글자 (스토리 · 소재에 질문 이름, 결정기록 L8 ②)
   ok(
-    '[L6-2] 1순위를 빼면 당겨짐(로맨스 1 · 문학 비평·작법 2), 요약 "8개 골랐어요" + "1순위 · 로맨스" …, "취향 적용하기 (8)"',
-    JSON.stringify(await modalRanks()) === JSON.stringify([['로맨스', '1순위'], ['문학 비평·작법', '2순위']]) &&
+    '[L6-2] 1순위를 빼면 당겨짐(로맨스 1 · 기타 문학 형식 2), 요약 "8개 골랐어요" + "1순위 · 로맨스" … "스토리 · …" "소재 · …", "취향 적용하기 (8)"',
+    JSON.stringify(await modalRanks()) === JSON.stringify([['로맨스', '1순위'], ['기타 문학 형식', '2순위']]) &&
       footer8.count === '8개 골랐어요' && footer8.apply === '취향 적용하기 (8)' && footer8.reset === false &&
       JSON.stringify(footer8.summary) ===
-        JSON.stringify(['1순위 · 로맨스', '2순위 · 문학 비평·작법', '따뜻하고 위로되는', '밝고 유쾌한', '감동적이고 뭉클한', '사랑과 연애', '가족과 부모·자녀', '과학과 미래']),
+        JSON.stringify(['1순위 · 로맨스', '2순위 · 기타 문학 형식', '스토리 · 따뜻하고 편안한 분위기', '스토리 · 즐겁고 설레는 분위기', '스토리 · 슬프고 감성적인 분위기', '소재 · 사랑·연애', '소재 · 가족·인간관계', '소재 · 과학·미래사회']),
     JSON.stringify(footer8),
   )
 
@@ -1227,7 +1239,7 @@ try {
     String(await prefsButton()),
   )
   await openPrefs()
-  await pickChip('SF')
+  await pickChip('판타지·SF')
   await clickBackdrop()
   ok(
     '[L6-2] 바깥(어두운 배경) 클릭 → 닫힘(적용 안 됨)',
@@ -1235,15 +1247,15 @@ try {
     String(await prefsButton()),
   )
 
-  // 적용: 고른 값이 남고, 다시 열면 그대로 (장르 순위 · 펼친 "더보기"), 입력한 문장도 그대로
+  // 적용: 고른 값이 남고, 다시 열면 그대로 (장르 순위 · 고른 소재), 입력한 문장도 그대로
+  // L8 허락분(11/30): SF → 판타지·SF, 따뜻하고 위로되는 → 따뜻하고 편안한 분위기, 마법과 상상의 세계(더보기 쪽) → 판타지·초자연적 존재
   await openPrefs()
-  await pickChip('SF')
+  await pickChip('판타지·SF')
   await pickChip('로맨스')
-  await clickTab('글의 분위기')
-  await pickChip('따뜻하고 위로되는')
-  await clickTab('관심 주제')
-  await clickText(`${MODAL} .pref-more`, '더보기')
-  await pickChip('마법과 상상의 세계')
+  await clickTab('스토리')
+  await pickChip('따뜻하고 편안한 분위기')
+  await clickTab('소재')
+  await pickChip('판타지·초자연적 존재')
   await clickText(`${MODAL} .pref-modal-footer button`, '취향 적용하기')
   ok(
     '[L6-2] "취향 적용하기 (4)" → 닫힘, 버튼 "취향 수정 (4)", 포커스 복귀, 입력한 문장 그대로',
@@ -1255,14 +1267,15 @@ try {
   const reFirst = [await activeTab(), await focusedTab()]
   const reTabs = (await modalTabs()).map((t) => [t.name, t.count])
   const reRanks = await modalRanks()
-  await clickTab('관심 주제')
+  await clickTab('소재')
   const reTopics = [await modalChecked(), await moreButton()]
+  // L8 허락분(11/30, 결정기록 L8 ⑩): 옛 "고른 extra 가 있어 더보기가 펼쳐진 채" → "고른 소재가 그대로 체크, 더보기 버튼 없음"
   ok(
-    '[L6-2] 다시 열면 적용한 것 그대로: 첫 탭부터, 탭 개수 2 · 1 · 1, SF 1순위 · 로맨스 2순위, 고른 extra 가 있어 "더보기"가 펼쳐진 채',
-    JSON.stringify(reFirst) === JSON.stringify(['세부 장르', '세부 장르']) &&
-      JSON.stringify(reTabs) === JSON.stringify([['세부 장르', '2개 고름'], ['글의 분위기', '1개 고름'], ['관심 주제', '1개 고름']]) &&
-      JSON.stringify(reRanks) === JSON.stringify([['SF', '1순위'], ['로맨스', '2순위']]) &&
-      JSON.stringify(reTopics) === JSON.stringify([['마법과 상상의 세계'], ['접기', 'true']]),
+    '[L6-2] 다시 열면 적용한 것 그대로: 첫 탭부터, 탭 개수 2 · 1 · 1, 판타지·SF 1순위 · 로맨스 2순위, 고른 소재 그대로 (더보기 없음)',
+    JSON.stringify(reFirst) === JSON.stringify(['장르', '장르']) &&
+      JSON.stringify(reTabs) === JSON.stringify([['장르', '2개 고름'], ['스토리', '1개 고름'], ['소재', '1개 고름']]) &&
+      JSON.stringify(reRanks) === JSON.stringify([['판타지·SF', '1순위'], ['로맨스', '2순위']]) &&
+      JSON.stringify(reTopics) === JSON.stringify([['판타지·초자연적 존재'], null]),
     JSON.stringify([reFirst, reTabs, reRanks, reTopics]),
   )
   await clickText(`${MODAL} .pref-modal-footer button`, '선택 초기화')
@@ -1285,6 +1298,11 @@ try {
     JSON.stringify(await ev(`(() => { const r = document.querySelector('${MODAL}').getBoundingClientRect(); return [r.left, r.right, r.bottom, innerWidth, innerHeight] })()`)),
   )
   await shot('43_prefs_modal_375')
+  // L8 5단계: 탭 3개를 375px 로 사진만 (점검 아님, 작업지시서 5단계 "스크린샷(탭 3개, 375px)")
+  await clickTab('스토리')
+  await shot('48_prefs_modal_story_375')
+  await clickTab('소재')
+  await shot('49_prefs_modal_material_375')
   await press('Escape')
   await waitFor(modalClosed)
   await shot('44_search_prefs_button_375')
@@ -1293,10 +1311,11 @@ try {
   // 실제 백엔드: 설문 → 서버가 받아서 추천 (L5 허락분(11/26): 한국문학 + 소설 → 1권 대신, 장르 2개 + 분위기 → 거르지 않아 [샘플] 3권
   //   = 서버가 새 genres 칸을 422 없이 받는지 확인. 옛 regions 를 보내면 422 인지는 아래 [L5] 점검)
   // L6-2 허락분(11/30, 표 #26 · #27): 설문 화면 대신 머리말 "취향으로 찾기" 모달에서 적용 → "책 추천받기" (문장 없음 = 취향만, 기대값 그대로)
+  // L8 허락분(11/30): 모험 → 역사·시대물(GB04), 성장·가족 → 일반 문학(GB05), 따뜻하고 위로되는 → 따뜻하고 편안한 분위기(SB07)
   await go(REAL)
   await openPrefsFromHeader()
-  await pickInTab('세부 장르', ['모험', '성장·가족'])
-  await pickInTab('글의 분위기', ['따뜻하고 위로되는']) // L6 허락분(11/29, 결정기록 L6 ⑯-2): 따뜻하고 잔잔한 → 따뜻하고 위로되는
+  await pickInTab('장르', ['역사·시대물', '일반 문학'])
+  await pickInTab('스토리', ['따뜻하고 편안한 분위기']) // L6 허락분(11/29, 결정기록 L6 ⑯-2): 따뜻하고 잔잔한 → 따뜻하고 위로되는
   await applyPrefs()
   // L6 새 점검: 설문이 보내는 요청 본문 (문장 없음, 분위기는 ID) — 화면이 보낸 것을 옆에서 읽기만 함
   const surveyBodies = []
@@ -1306,15 +1325,15 @@ try {
   eventHandlers.push(readSurveyBody)
   await submitSearch()
   ok(
-    '[L3] (real) 취향(L6-2: 모달) 모험 · 성장·가족 + 따뜻하고 위로되는 → 서버 200, [샘플] 3권 + "고른 취향: 모험, 성장·가족, 따뜻하고 위로되는"',
-    (await waitFor(`document.querySelectorAll('.card').length === 3`)) && (await preferencesLine()) === '고른 취향: 모험, 성장·가족, 따뜻하고 위로되는',
+    '[L3] (real) 취향(L6-2: 모달) 역사·시대물 · 일반 문학 + 따뜻하고 편안한 분위기 → 서버 200, [샘플] 3권 + "고른 취향: 역사·시대물, 일반 문학, 스토리 · 따뜻하고 편안한 분위기"',
+    (await waitFor(`document.querySelectorAll('.card').length === 3`)) && (await preferencesLine()) === '고른 취향: 역사·시대물, 일반 문학, 스토리 · 따뜻하고 편안한 분위기',
     JSON.stringify(await texts('.card-title')),
   )
   eventHandlers.splice(eventHandlers.indexOf(readSurveyBody), 1)
   const sentBody = (() => { try { return JSON.parse(surveyBodies[0] ?? 'null') } catch { return null } })()
   ok(
-    '[L6] (real) 취향만 요청(L6-2: 모달 → 책 추천받기): query 칸 없음("취향 선택: …" 문장 안 만듦), 분위기는 ID ["warm_comforting"], 장르는 순위 순 이름',
-    !!sentBody && !('query' in sentBody) && JSON.stringify(sentBody.preferences) === JSON.stringify({ genres: ['모험', '성장·가족'], moods: ['warm_comforting'], topics: [] }) &&
+    '[L6] (real) 취향만 요청(L6-2: 모달 → 책 추천받기): query 칸 없음("취향 선택: …" 문장 안 만듦), L8: 모두 버튼 ID (장르는 순위 순 ["GB04","GB05"], 스토리 ["SB07"])',
+    !!sentBody && !('query' in sentBody) && JSON.stringify(sentBody.preferences) === JSON.stringify({ genres: ['GB04', 'GB05'], moods: ['SB07'], topics: [] }) &&
       !JSON.stringify(sentBody).includes('취향 선택'),
     String(surveyBodies[0]),
   )
@@ -1339,26 +1358,69 @@ try {
   ok(
     '[L6-2] (real) 문장 + 취향 → 요청 본문에 query(앞뒤 공백 뺌) · preferences(분위기 ID) 둘 다, 추가 질문 판단 요청 0번, 서버 200, 결과 위 두 줄',
     realBothShown && clarifyCalls.length === 0 && bothBody?.query === '비 오는 날 읽을 책' &&
-      JSON.stringify(bothBody?.preferences) === JSON.stringify({ genres: ['모험', '성장·가족'], moods: ['warm_comforting'], topics: [] }) &&
-      (await queryLine()) === '처음 요청: “비 오는 날 읽을 책”' && (await preferencesLine()) === '고른 취향: 모험, 성장·가족, 따뜻하고 위로되는',
+      JSON.stringify(bothBody?.preferences) === JSON.stringify({ genres: ['GB04', 'GB05'], moods: ['SB07'], topics: [] }) &&
+      (await queryLine()) === '처음 요청: “비 오는 날 읽을 책”' && (await preferencesLine()) === '고른 취향: 역사·시대물, 일반 문학, 스토리 · 따뜻하고 편안한 분위기',
     JSON.stringify([bothBodies[0], clarifyCalls.length, await queryLine()]),
   )
   // L5 새 점검 → L6 허락분(11/29, 결정기록 L6 ⑯-3): 예전 "장르 없음 → 422"는 옛 분위기 글자 때문에 422 였음 (이유가 바뀐 통과)
   //   → 새 규칙으로 나눠 확인: 장르 없음 + 새 ID → 200 / 옛 글자 → 422 / 문장 · 취향 둘 다 없음 → 422
+  // L8 허락분(11/30): 값만 버튼 ID 로 (장르 4개 · 장르 없이 스토리 ID · 스토리 4개 · 장르 3개), 순서 · 기대 상태는 그대로
   const realStatuses = await ev(`Promise.all([
     { query: '취향 선택', preferences: { regions: ['한국문학'] } },
-    { query: '취향 선택', preferences: { genres: ['로맨스', 'SF', '모험', '공포·호러'] } },
-    { preferences: { genres: [], moods: ['warm_comforting'] } },
+    { query: '취향 선택', preferences: { genres: ['GB01', 'GB03', 'GB04', 'GB02'] } },
+    { preferences: { genres: [], moods: ['SB07'] } },
     { preferences: { moods: ['위로와 공감'] } },
     { preferences: {} },
-    { preferences: { moods: ['warm_comforting', 'moving', 'romantic', 'dark_heavy'] } },
-    { query: '취향 선택', preferences: { genres: ['문학 비평·작법', '로맨스', 'SF'] } },
+    { preferences: { moods: ['SB01', 'SB02', 'SB03', 'SB04'] } },
+    { query: '취향 선택', preferences: { genres: ['GB07', 'GB01', 'GB03'] } },
   ].map(b => fetch('/api/recommend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.status)))`)
   ok(
-    '[L6] (real) 서버: 옛 regions · 장르 4개 → 422, 장르 없이 분위기 ID → 200, 옛 분위기 글자 · 문장도 취향도 없음 · 분위기 4개 → 422, 장르 3개 → 200',
+    '[L6] (real) 서버: 옛 regions · 장르 4개 → 422, 장르 없이 스토리 ID → 200, 옛 분위기 글자 · 문장도 취향도 없음 · 스토리 4개 → 422, 장르 3개 → 200',
     JSON.stringify(realStatuses) === JSON.stringify([422, 422, 200, 422, 422, 422, 200]),
     JSON.stringify(realStatuses),
   )
+  // ----- L8 5단계 새 점검: 옛 값(L5~L7) → 422 (작업지시서 0-2 "옛 값은 이제 422") — 실제 서버 -----
+  const oldValueStatuses = await ev(`Promise.all([
+    { preferences: { genres: ['로맨스'] } },
+    { preferences: { genres: ['SF', '모험'] } },
+    { preferences: { moods: ['warm_comforting'] } },
+    { preferences: { topics: ['family'] } },
+    { query: '책', answers: [{ question_id: 'mood', choices: ['warm_comforting'], text: null, skipped: false }] },
+    { preferences: { moods: ['MB01'] } },
+    { preferences: { topics: ['SB02'] } },
+    { preferences: { genres: ['GB01'], moods: ['SB02'], topics: ['MB01'] } },
+  ].map(b => fetch('/api/recommend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.status)))`)
+  ok(
+    '[L8] (real) 옛 값 → 422: 14장르 이름 2가지 · 옛 분위기 ID · 옛 주제 ID · 옛 추가 질문 답 ID, 질문을 바꾼 버튼(소재 ID 를 스토리에 · 스토리 ID 를 소재에) → 422, 새 버튼 ID → 200',
+    JSON.stringify(oldValueStatuses) === JSON.stringify([422, 422, 422, 422, 422, 422, 422, 200]),
+    JSON.stringify(oldValueStatuses),
+  )
+  // ----- L8 5단계 새 점검: 질문 2 · 3 의 "사랑·연애" 구분 (결정기록 L8 ②) — 실제 서버, 화면 글자 · 보낸 ID 모두 -----
+  await go(REAL)
+  await openPrefsFromHeader()
+  await pickInTab('스토리', ['사랑·연애'])
+  await pickInTab('소재', ['사랑·연애'])
+  const loveSummary = await modalSummary()
+  await applyPrefs()
+  const loveTags = await homeTags()
+  const loveBodies = []
+  const readLove = (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && m.params.request.url.endsWith('/api/recommend')) loveBodies.push(m.params.request.postData ?? '')
+  }
+  eventHandlers.push(readLove)
+  await submitSearch()
+  const loveShown = await waitFor(`document.querySelectorAll('.card').length === 3`)
+  eventHandlers.splice(eventHandlers.indexOf(readLove), 1)
+  const loveBody = (() => { try { return JSON.parse(loveBodies[0] ?? 'null') } catch { return null } })()
+  ok(
+    '[L8] (real) 스토리 "사랑·연애" + 소재 "사랑·연애" → 모달 요약 · 검색 상자 태그 "스토리 · 사랑·연애" / "소재 · 사랑·연애", 결과 위 같은 구분, 요청은 moods ["SB02"] · topics ["MB01"] (서버 200)',
+    JSON.stringify(loveSummary) === JSON.stringify(['스토리 · 사랑·연애', '소재 · 사랑·연애']) &&
+      JSON.stringify(loveTags) === JSON.stringify(['스토리 · 사랑·연애', '소재 · 사랑·연애']) &&
+      loveShown && (await preferencesLine()) === '고른 취향: 스토리 · 사랑·연애, 소재 · 사랑·연애' &&
+      JSON.stringify(loveBody?.preferences) === JSON.stringify({ genres: [], moods: ['SB02'], topics: ['MB01'] }),
+    JSON.stringify([loveSummary, loveTags, await preferencesLine(), loveBodies[0]]),
+  )
+  await shot('47_love_romance_two_questions_1280')
 
   // 설문 "이 취향으로 추천 보기"를 두 번 눌러도 결과 화면은 한 번만 열림 (실제 백엔드, 추천 요청 수를 셈)
   //   검색 버튼 점검과 같은 방식: 개발 서버는 StrictMode 로 결과 화면 요청이 두 번 갈 수 있어 "한 번 누를 때와 같은 수"로 비교
@@ -1785,30 +1847,32 @@ try {
   ok(
     '[L3][구글 복귀] 상세에서 간 저장 값(추가 질문 답 포함) → 상세가 아니라 결과 화면, 답 요약 그대로',
     // L6 허락분(11/29): 저장된 답의 선택지를 ID 로 (위로와 공감 → warm_comforting, 화면 요약은 표시 글자)
-    (await returnAfterFailedGoogle(savedBase({ screen: 'detail', query: FUNNY, answers: [{ question_id: 'mood', choices: ['warm_comforting'], text: null, skipped: false }] }))) === 'results' &&
-      (await waitFor(`document.querySelector('.results-answers')?.textContent === '추가로 고른 취향: 분위기 – 따뜻하고 위로되는'`)),
+    // L8 허락분(11/30): 스토리 버튼 ID SB07, 요약 "스토리 – 따뜻하고 편안한 분위기"
+    (await returnAfterFailedGoogle(savedBase({ screen: 'detail', query: FUNNY, answers: [{ question_id: 'mood', choices: ['SB07'], text: null, skipped: false }] }))) === 'results' &&
+      (await waitFor(`document.querySelector('.results-answers')?.textContent === '추가로 고른 취향: 스토리 – 따뜻하고 편안한 분위기'`)),
   )
   // L5 허락분(11/26): 저장 값 { regions: ['한국문학'] } → { genres: ['SF', '로맨스'] } (묶음 일부만 저장한 뜻은 그대로, 순위 순서도 확인)
   // L6 허락분(11/29): 설문 결과는 문장이 없음 → 저장 값 query '취향 선택: SF, 로맨스' → null
+  // L8 허락분(11/30): 버튼 ID ['GB03', 'GB01'] → "고른 취향: 판타지·SF, 로맨스" (순위 순)
   ok(
-    '[L3][구글 복귀] 설문 결과 저장 값(묶음 일부만) → 결과 화면 "고른 취향: SF, 로맨스"',
-    (await returnAfterFailedGoogle(savedBase({ query: null, preferences: { genres: ['SF', '로맨스'] } }))) === 'results' &&
-      (await waitFor(`document.querySelector('.results-preferences')?.textContent === '고른 취향: SF, 로맨스'`)),
+    '[L3][구글 복귀] 설문 결과 저장 값(묶음 일부만) → 결과 화면 "고른 취향: 판타지·SF, 로맨스"',
+    (await returnAfterFailedGoogle(savedBase({ query: null, preferences: { genres: ['GB03', 'GB01'] } }))) === 'results' &&
+      (await waitFor(`document.querySelector('.results-preferences')?.textContent === '고른 취향: 판타지·SF, 로맨스'`)),
   )
-  // L6 새 점검: 장르 없이 분위기만 고른 설문 결과도 돌아오면 결과 화면 (예전에는 버리던 값)
+  // L6 새 점검: 장르 없이 분위기만 고른 설문 결과도 돌아오면 결과 화면 (예전에는 버리던 값) — L8 허락분: 스토리 버튼 ID
   ok(
-    '[L6][구글 복귀] 장르 없이 분위기 ID 만 저장한 설문 결과 → 결과 화면 "고른 취향: 따뜻하고 위로되는"',
-    (await returnAfterFailedGoogle(savedBase({ query: null, preferences: { moods: ['warm_comforting'] } }))) === 'results' &&
-      (await waitFor(`document.querySelector('.results-preferences')?.textContent === '고른 취향: 따뜻하고 위로되는'`)),
+    '[L6][구글 복귀] 장르 없이 스토리 ID 만 저장한 설문 결과 → 결과 화면 "고른 취향: 스토리 · 따뜻하고 편안한 분위기"',
+    (await returnAfterFailedGoogle(savedBase({ query: null, preferences: { moods: ['SB07'] } }))) === 'results' &&
+      (await waitFor(`document.querySelector('.results-preferences')?.textContent === '고른 취향: 스토리 · 따뜻하고 편안한 분위기'`)),
   )
   // L6-2 3단계 새 점검 (결정기록 L6-2 ④): 문장 + 취향을 저장한 결과에서 돌아오면, "다시 검색"했을 때 검색 상자 문장 · 태그도 그대로
-  const backFromGoogle = await returnAfterFailedGoogle(savedBase({ query: '모험', preferences: { genres: ['SF', '로맨스'], moods: ['warm_comforting'] } }))
+  const backFromGoogle = await returnAfterFailedGoogle(savedBase({ query: '모험', preferences: { genres: ['GB03', 'GB01'], moods: ['SB07'] } }))
   await waitFor(`document.querySelectorAll('.card').length > 0`)
   await clickText('.link-button', '다시 검색')
   ok(
-    '[L6-2][구글 복귀] 문장 + 취향 저장 값 → 결과 화면 → "다시 검색" → 검색 상자에 문장 "모험" + 태그 "1순위 · SF" · "2순위 · 로맨스" · "따뜻하고 위로되는"',
+    '[L6-2][구글 복귀] 문장 + 취향 저장 값 → 결과 화면 → "다시 검색" → 검색 상자에 문장 "모험" + 태그 "1순위 · 판타지·SF" · "2순위 · 로맨스" · "스토리 · 따뜻하고 편안한 분위기"',
     backFromGoogle === 'results' && (await waitFor(`document.querySelector('#query')?.value === '모험'`)) &&
-      JSON.stringify(await homeTags()) === JSON.stringify(['1순위 · SF', '2순위 · 로맨스', '따뜻하고 위로되는']) && (await prefsButton()) === '취향 수정 (3)',
+      JSON.stringify(await homeTags()) === JSON.stringify(['1순위 · 판타지·SF', '2순위 · 로맨스', '스토리 · 따뜻하고 편안한 분위기']) && (await prefsButton()) === '취향 수정 (3)',
     JSON.stringify([backFromGoogle, await homeTags()]),
   )
   const badSaved = [
@@ -1819,27 +1883,32 @@ try {
     ['모르는 질문 id', savedBase({ answers: [{ question_id: 'genre', choices: [], text: null, skipped: true }] })],
     ['답 3개', savedBase({ answers: ['mood', 'theme', 'mood'].map((q) => ({ question_id: q, choices: [], text: null, skipped: true })) })],
     // L6 허락분(11/29): 옛 '가족'(이야기 선택지) → 새 이야기 ID 'family' 를 분위기 답에 (다른 질문의 선택지라는 뜻 그대로)
-    ['선택지 밖 답', savedBase({ answers: [{ question_id: 'mood', choices: ['family'], text: null, skipped: false }] })],
+    // L8 허락분(11/30): 소재 버튼 MB02 를 스토리 질문(mood) 답에
+    ['선택지 밖 답', savedBase({ answers: [{ question_id: 'mood', choices: ['MB02'], text: null, skipped: false }] })],
     ['목록 밖 설문 값', savedBase({ preferences: { genres: ['판타지'] } })], // L5 허락분(11/26): regions 중국문학 → 옛 이야기 유형 이름
     // L6 허락분(11/29): 문장('모험')이 있으면 설문을 안 골라도 맞는 값이 됨 → 문장도 없는 경우로 (아무것도 없는 요청이라는 뜻 그대로)
     ['아무것도 안 고른 설문 (문장도 없음)', savedBase({ query: null, preferences: {} })],
     ['10분 지남', savedBase({ savedAt: Date.now() - 11 * 60 * 1000 })],
-    // L5 새로: 옛 모양 · 장르 규칙
+    // L5 새로: 옛 모양 · 장르 규칙 (L8 허락분: 장르 값만 버튼 ID)
     ['옛 모양 (regions)', savedBase({ preferences: { regions: ['한국문학'], forms: [], story_types: [], moods: [], topics: [] } })],
-    ['옛 모양 (story_types)', savedBase({ preferences: { genres: ['로맨스'], story_types: ['성장'] } })],
-    ['장르 4개', savedBase({ preferences: { genres: ['로맨스', 'SF', '모험', '공포·호러'] } })],
+    ['옛 모양 (story_types)', savedBase({ preferences: { genres: ['GB01'], story_types: ['성장'] } })],
+    ['장르 4개', savedBase({ preferences: { genres: ['GB01', 'GB03', 'GB04', 'GB02'] } })],
     // L6 허락분(11/29): '장르 없이 분위기만'은 이제 맞는 값(위 [L6] 점검) → 옛 분위기 글자로 (이유가 바뀐 통과를 바로잡음, 결정기록 L6 ⑯)
     ['옛 분위기 글자 (L3~L5)', savedBase({ preferences: { moods: ['위로와 공감'] } })],
-    ['장르 중복', savedBase({ preferences: { genres: ['SF', 'SF'] } })],
-    // L6 새로: 분위기 · 주제 개수 · 문장 규칙
-    ['분위기 4개', savedBase({ preferences: { moods: ['warm_comforting', 'moving', 'romantic', 'dark_heavy'] } })],
-    ['주제 4개', savedBase({ preferences: { topics: ['family', 'history', 'love_romance', 'science_future'] } })],
+    ['장르 중복', savedBase({ preferences: { genres: ['GB03', 'GB03'] } })],
+    // L6 새로: 분위기 · 주제 개수 · 문장 규칙 (L8 허락분: 스토리 · 소재 버튼 ID 4개)
+    ['스토리 4개', savedBase({ preferences: { moods: ['SB01', 'SB02', 'SB03', 'SB04'] } })],
+    ['소재 4개', savedBase({ preferences: { topics: ['MB01', 'MB02', 'MB03', 'MB04'] } })],
     ['문장도 설문도 없음', savedBase({ query: null, preferences: null })],
+    // L8 새로: L6~L7 에 저장된 옛 값 (14장르 이름 · 분위기 · 주제 ID) — 버리고 검색 화면 (작업지시서 5단계 "L6과 같음")
+    ['옛 장르 이름 (L5~L7)', savedBase({ query: null, preferences: { genres: ['SF', '로맨스'] } })],
+    ['옛 분위기 · 주제 ID (L6~L7)', savedBase({ query: null, preferences: { moods: ['warm_comforting'], topics: ['family'] } })],
+    ['옛 추가 질문 답 ID (L6~L7)', savedBase({ answers: [{ question_id: 'mood', choices: ['warm_comforting'], text: null, skipped: false }] })],
   ]
   const badResults = []
   for (const [label, value] of badSaved) badResults.push([label, await returnAfterFailedGoogle(value)])
   ok(
-    '[L3][구글 복귀] 저장 값이 규칙에 안 맞으면 통째로 버리고 검색 화면 (18가지, L5 옛 모양 · 장르 5가지, L6 분위기 · 주제 개수 · 문장 3가지 추가)', // L5 · L6 허락분: 이름의 개수만 바꿈
+    '[L3][구글 복귀] 저장 값이 규칙에 안 맞으면 통째로 버리고 검색 화면 (21가지, L5 옛 모양 · 장르 5가지, L6 분위기 · 주제 개수 · 문장 3가지, L8 옛 값 3가지 추가)', // L5 · L6 · L8 허락분: 이름의 개수만 바꿈
     badResults.every(([, where]) => where === 'search'),
     JSON.stringify(badResults.filter(([, where]) => where !== 'search')),
   )
@@ -2000,7 +2069,7 @@ try {
   )
   // L5 허락분(11/26): 저장 값을 새 3묶음으로, [샘플] 1권(한국문학 거르기) → 3권(거르지 않음)
   // L6 허락분(11/29): 설문 결과는 문장이 없음 → query '취향 선택: 로맨스' → null
-  await setGoogleSaved({ screen: 'results', isbn13: null, query: null, answers: [], preferences: { genres: ['로맨스'], moods: [], topics: [] }, savedAt: Date.now() })
+  await setGoogleSaved({ screen: 'results', isbn13: null, query: null, answers: [], preferences: { genres: ['GB01'], moods: [], topics: [] }, savedAt: Date.now() }) // L8 허락분: 로맨스 → GB01 (화면 글자는 그대로 "로맨스")
   await go(REAL + '?google=ok')
   ok(
     '[L3][real][구글 복귀] 설문 결과에서 구글 성공 (담을 책 없음) → 결과 "고른 취향: 로맨스" 3권 + "구글로 로그인했어요."',
