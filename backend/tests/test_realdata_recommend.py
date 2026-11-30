@@ -1,7 +1,13 @@
-"""L6 5단계: 실데이터 추천 연결 (LOW ∩ 소장 ∩ 수요, 장르별 수요 고르기, genre_fill, 점수 순) — 결정기록 L6 ⑤ ⑦ ⑨ ⑪
+"""실데이터 추천 연결 (LOW ∩ 소장 ∩ 수요, genre_fill, 점수 순) — L6 5단계 → L8 4단계 (장르 버튼 · 책 점수 하나)
 
 가짜 실데이터 책(ISBN 990…)을 테스트 안에서 만든다. 실제 데이터 파일은 쓰지 않는다.
 취향 점수를 정해서 보려고 FakeTasteModel(정해 둔 후보를 돌려줌)을, 실제 Mock 동작을 보려고 MockTasteModel 을 쓴다.
+
+L8 4단계 (작업지시서 0-3, 결정기록 L8 ⑫)
+- 책이 속한 장르 = books.major_genre_ids_json (장르 버튼 GB01~GB07). 세부 장르 칸(detailed_genres_json)은 쓰지 않음
+  → 가짜 책의 세부 장르 칸에는 일부러 다른 값(시·희곡)을 넣어, 그 칸을 보지 않는다는 것도 함께 확인
+- 수요 = 책 하나에 점수 하나 (장르와 상관없이). 점수 없는 책은 빠짐 (0으로 채우지 않음)
+- 배분 · 한 번만 · 가장 높은 순위 버튼이 맡음 · 버튼마다 따로 부르기는 L5 · L6 규칙 그대로
 """
 import json
 from collections import Counter
@@ -9,14 +15,17 @@ from datetime import date
 
 import pytest
 
-from app.ml_mock_recommender import MlMockRecommender, assigned_genre, pick_demand
+from app.ml_mock_recommender import MlMockRecommender, assigned_genre
 from app.models import Book, DemandScore, GenreDemandScore, Holding, Library
 from app.recommender import RecommendContext, filter_candidates
-from app.taste_model import MockTasteModel, TasteRequest, check_taste_output
+from app.taste_model import MockTasteModel, TasteRequest, base_taste_score, check_taste_output
 from tests.conftest import _client_with, _make_session_factory
 
 MAPO = "MAPO_CENTRAL"
 SAMPLE_CANDIDATES = ["9790000000001", "9790000000002", "9790000000003"]  # mock 추천기의 [샘플] 후보 3권
+# 장르 버튼 (값만 정해 두고 뜻은 preferences.py) — 테스트 안에서는 이 이름으로 부른다
+ROMANCE, MYSTERY, FANTASY_SF, GENERAL, POETRY_ETC = "GB01", "GB02", "GB03", "GB05", "GB07"
+UNUSED_DETAILED = '["시·희곡"]'  # 세부 장르 칸에 일부러 넣는 다른 값 (추천은 이 칸을 보지 않음)
 
 
 # ---------- 가짜 실데이터 만들기 ----------
@@ -32,28 +41,38 @@ class Books:
             db.add(Library(lib_code=MAPO, name="마포중앙도서관", address="", homepage=""))
             db.flush()
 
-    def add(self, genres, demand=None, *, source="LOW", keywords=(), description="가짜 소개", held=True) -> str:
-        """demand: {장르: 점수} (안 주면 그 책의 모든 장르에 0.5, {} 면 수요 없음)"""
+    def add(self, genres, demand: float | None = 0.5, *, source="LOW", keywords=(), description="가짜 소개",
+            held=True) -> str:
+        """genres: 장르 버튼 ID 목록 / demand: 그 책의 점수 하나 (None 이면 수요 줄 없음 = 점수 없음)
+
+        수요 로더와 같이, 점수가 있으면 그 책의 장르 버튼마다 같은 점수로 한 줄씩 넣는다
+        """
         self.n += 1
         isbn13 = f"990{self.n:010d}"
         self.db.add(Book(
             isbn13=isbn13, title=f"[가짜] 책 {self.n}", authors="가짜 작가", publisher="", description=description,
-            detailed_genres_json=json.dumps(genres, ensure_ascii=False),
+            detailed_genres_json=UNUSED_DETAILED,
+            major_genre_ids_json=json.dumps(list(genres)),
             keywords_merged_json=json.dumps(list(keywords), ensure_ascii=False),
-            source_group=source, genre_group_status="best_fit", dataset_version="fake-v3-test",
+            source_group=source, genre_group_status="best_fit", dataset_version="book-master-sha256-fake",
         ))
         self.db.flush()
         if held:
             self.db.add(Holding(lib_code=MAPO, isbn13=isbn13))
-        for genre, score in (demand if demand is not None else {g: 0.5 for g in genres}).items():
-            self.db.add(GenreDemandScore(
-                isbn13=isbn13, genre=genre, demand_percentile_within_genre=score, genre_candidate_count=10,
-                demand_model_version="fake", ranking_population_id="fake", dataset_version="fake-v3-test",
-                normalization_version="fake", as_of_date=date(2025, 12, 31), prediction_period="fake",
-                score_status="VERIFIED_RETROSPECTIVE",
-            ))
+        if demand is not None:
+            for genre in genres:
+                self.db.add(_demand_row(isbn13, genre, demand))
         self.db.commit()
         return isbn13
+
+
+def _demand_row(isbn13: str, genre: str, score: float) -> GenreDemandScore:
+    return GenreDemandScore(
+        isbn13=isbn13, genre=genre, demand_percentile_within_genre=score, genre_candidate_count=10,
+        demand_model_version="fake", ranking_population_id="LOW-major", dataset_version="book-master-sha256-fake",
+        normalization_version="none-monthly-demand", as_of_date=date(2025, 12, 31),
+        prediction_period="2026-01-01~2026-10-31", score_status="genre_rank_crosschecked",
+    )
 
 
 class FakeTasteModel:
@@ -88,172 +107,177 @@ def run(db, taste: dict[str, float], *, genres=(), moods=(), topics=(), query=""
 
 
 def genre_count(db, recs, selected) -> Counter:
-    """결과의 장르별 권수 (책마다 맡는 장르 기준)"""
+    """결과의 장르 버튼별 권수 (책마다 맡는 버튼 기준)"""
     counts = Counter()
     for r in recs:
-        genres = json.loads(db.get(Book, r.isbn13).detailed_genres_json)
+        genres = json.loads(db.get(Book, r.isbn13).major_genre_ids_json)
         counts[assigned_genre(genres, list(selected))] += 1
     return counts
 
 
-# ---------- 수요 고르기 함수 ----------
+# ---------- 맡는 버튼 ----------
 
 
-def test_맡는_장르는_고른_순서_중_책이_가진_첫_번째():
-    assert assigned_genre(["로맨스", "SF"], ["SF", "로맨스"]) == "SF"
-    assert assigned_genre(["로맨스", "SF"], ["로맨스", "SF"]) == "로맨스"
-    assert assigned_genre(["로맨스", "SF"], ["모험", "SF"]) == "SF"
-    assert assigned_genre(["로맨스"], ["모험"]) is None
+def test_맡는_버튼은_고른_순서_중_책이_가진_첫_번째():
+    assert assigned_genre([ROMANCE, FANTASY_SF], [FANTASY_SF, ROMANCE]) == FANTASY_SF
+    assert assigned_genre([ROMANCE, FANTASY_SF], [ROMANCE, FANTASY_SF]) == ROMANCE
+    assert assigned_genre([ROMANCE, FANTASY_SF], [MYSTERY, FANTASY_SF]) == FANTASY_SF
+    assert assigned_genre([ROMANCE], [MYSTERY]) is None
 
 
-@pytest.mark.parametrize("genres, scores, selected, expected", [
-    (["SF", "로맨스"], {"SF": 0.9, "로맨스": 0.4}, ["SF"], 0.9),  # 작업지시서 0-3 예: SF 몫이면 0.9
-    (["SF", "로맨스"], {"SF": 0.9, "로맨스": 0.4}, ["로맨스", "SF"], 0.4),
-    (["SF", "로맨스"], {"SF": 0.9, "로맨스": 0.4}, [], 0.65),  # 장르 0개: 평균
-    (["SF", "로맨스"], {"로맨스": 0.4}, [], 0.4),  # 있는 점수끼리 평균
-    (["SF", "로맨스"], {"로맨스": 0.4}, ["SF"], None),  # 맡는 장르 점수 없음 → 뺌 (결정기록 L6 ⑨-2)
-    (["SF"], {}, [], None),  # 수요 없음
-    (["SF"], {"SF": 0.0}, ["SF"], 0.0),  # 0 은 "없음"이 아님
-])
-def test_수요_점수_고르기(genres, scores, selected, expected):
-    result = pick_demand(genres, scores, selected)
-    assert result == pytest.approx(expected) if expected is not None else result is None
+# ---------- 장르 버튼 1 · 2 · 3 · 0개 ----------
 
 
-# ---------- 장르 1 · 2 · 3 · 0개 ----------
-
-
-def test_장르_1개는_그_장르만_5권(db):
+def test_버튼_1개는_그_버튼만_5권(db):
     b = Books(db)
-    sf = [b.add(["SF"]) for _ in range(7)]
-    others = [b.add(["로맨스"]) for _ in range(3)]
-    taste = {i: 0.9 for i in others} | {i: 0.5 for i in sf}  # 다른 장르가 취향 점수는 더 높아도
-    recs = run(db, taste, genres=["SF"])
+    sf = [b.add([FANTASY_SF]) for _ in range(7)]
+    others = [b.add([ROMANCE]) for _ in range(3)]
+    taste = {i: 0.9 for i in others} | {i: 0.5 for i in sf}  # 다른 버튼이 취향 점수는 더 높아도
+    recs = run(db, taste, genres=[FANTASY_SF])
     assert len(recs) == 5 and {r.isbn13 for r in recs} <= set(sf)
 
 
-def test_장르_2개는_3_2(db):
+def test_버튼_2개는_3_2(db):
     b = Books(db)
-    sf = [b.add(["SF"]) for _ in range(6)]
-    ro = [b.add(["로맨스"]) for _ in range(6)]
-    recs = run(db, {i: 0.5 for i in sf + ro}, genres=["SF", "로맨스"])
-    assert genre_count(db, recs, ["SF", "로맨스"]) == Counter({"SF": 3, "로맨스": 2})
+    sf = [b.add([FANTASY_SF]) for _ in range(6)]
+    ro = [b.add([ROMANCE]) for _ in range(6)]
+    recs = run(db, {i: 0.5 for i in sf + ro}, genres=[FANTASY_SF, ROMANCE])
+    assert genre_count(db, recs, [FANTASY_SF, ROMANCE]) == Counter({FANTASY_SF: 3, ROMANCE: 2})
 
 
-def test_장르_3개는_3_1_1(db):
+def test_버튼_3개는_3_1_1(db):
     b = Books(db)
-    books = {g: [b.add([g]) for _ in range(5)] for g in ("SF", "로맨스", "모험")}
+    books = {g: [b.add([g]) for _ in range(5)] for g in (FANTASY_SF, ROMANCE, MYSTERY)}
     taste = {i: 0.5 for group in books.values() for i in group}
-    recs = run(db, taste, genres=["로맨스", "모험", "SF"])
-    assert genre_count(db, recs, ["로맨스", "모험", "SF"]) == Counter({"로맨스": 3, "모험": 1, "SF": 1})
+    recs = run(db, taste, genres=[ROMANCE, MYSTERY, FANTASY_SF])
+    assert genre_count(db, recs, [ROMANCE, MYSTERY, FANTASY_SF]) == Counter({ROMANCE: 3, MYSTERY: 1, FANTASY_SF: 1})
 
 
-def test_장르_0개는_배분_없이_점수_순_5권(db):
+def test_버튼_0개는_배분_없이_점수_순_5권(db):
     b = Books(db)
-    sf = [b.add(["SF"], {"SF": 1.0}) for _ in range(4)]
-    poem = [b.add(["시·희곡"], {"시·희곡": 1.0}) for _ in range(4)]
+    sf = [b.add([FANTASY_SF], 1.0) for _ in range(4)]
+    poem = [b.add([POETRY_ETC], 1.0) for _ in range(4)]
     taste = {i: 0.9 for i in sf} | {i: 0.1 for i in poem}
     recs = run(db, taste)
-    assert [r.isbn13 for r in recs] == sf + poem[:1]  # 점수 높은 SF 4권 + 시 1권 (장르 몫 없음)
+    assert [r.isbn13 for r in recs] == sf + poem[:1]  # 점수 높은 판타지·SF 4권 + 기타 1권 (버튼 몫 없음)
     assert [r.score for r in recs] == [0.92] * 4 + [0.28]
 
 
-def test_모자라면_다른_고른_장르로_무관한_책은_넣지_않음(db):
+def test_모자라면_다른_고른_버튼으로_무관한_책은_넣지_않음(db):
     b = Books(db)
-    sf = [b.add(["SF"]) for _ in range(6)]
-    ro = [b.add(["로맨스"])]  # 2순위 몫 2권인데 1권뿐
-    unrelated = [b.add(["모험"]) for _ in range(5)]
+    sf = [b.add([FANTASY_SF]) for _ in range(6)]
+    ro = [b.add([ROMANCE])]  # 2순위 몫 2권인데 1권뿐
+    unrelated = [b.add([MYSTERY]) for _ in range(5)]
     taste = {i: 0.5 for i in sf + ro} | {i: 0.99 for i in unrelated}
-    recs = run(db, taste, genres=["SF", "로맨스"])
-    assert genre_count(db, recs, ["SF", "로맨스"]) == Counter({"SF": 4, "로맨스": 1})
+    recs = run(db, taste, genres=[FANTASY_SF, ROMANCE])
+    assert genre_count(db, recs, [FANTASY_SF, ROMANCE]) == Counter({FANTASY_SF: 4, ROMANCE: 1})
     assert not {r.isbn13 for r in recs} & set(unrelated)
 
 
-# ---------- 복수 장르 책 ----------
-
-
-def test_복수_장르_책은_맡는_장르_점수로_계산하고_한_번만(db):
+def test_세부_장르_칸은_배분에_쓰지_않음(db):
+    """가짜 책의 세부 장르 칸은 모두 "시·희곡". 장르 버튼 칸으로만 나뉜다 (L8: major 만)"""
     b = Books(db)
-    both = b.add(["로맨스", "SF"], {"SF": 0.9, "로맨스": 0.4})
-    sf = [b.add(["SF"]) for _ in range(3)]
-    taste = {both: 0.5} | {i: 0.5 for i in sf}
+    sf = [b.add([FANTASY_SF]) for _ in range(3)]
+    assert all(db.get(Book, i).detailed_genres_json == UNUSED_DETAILED for i in sf)
+    assert run(db, {i: 0.5 for i in sf}, genres=["시·희곡"]) == []  # 옛 세부 장르 이름으로는 아무 책도 안 맞음
+    assert len(run(db, {i: 0.5 for i in sf}, genres=[FANTASY_SF])) == 3
 
-    as_sf = {r.isbn13: r.score for r in run(db, taste, genres=["SF", "로맨스"])}
-    as_romance = {r.isbn13: r.score for r in run(db, taste, genres=["로맨스", "SF"])}
-    assert as_sf[both] == round(0.8 * 0.5 + 0.2 * 0.9, 2) == 0.58  # SF 몫 → SF 점수
-    assert as_romance[both] == round(0.8 * 0.5 + 0.2 * 0.4, 2) == 0.48  # 로맨스 몫 → 로맨스 점수
-    # 장르 3개를 고르면 이 책(2개 가짐)은 "모두 가진 책"이 아니라 SF · 로맨스 두 무리에 다 해당 → 한 무리에만 들어가야 함
-    for genres in (["SF", "로맨스"], ["로맨스", "SF"], ["SF", "로맨스", "모험"], ["SF"], ["로맨스"], []):
+
+# ---------- 여러 버튼에 속하는 책 ----------
+
+
+def test_여러_버튼_책은_가장_높은_순위_버튼이_맡고_한_번만(db):
+    """작업지시서 0-3: 여러 버튼에 속하는 책은 고른 버튼 중 가장 높은 순위가 맡음, 같은 책 한 번만"""
+    b = Books(db)
+    both = b.add([ROMANCE, FANTASY_SF], 0.9)
+    sf = [b.add([FANTASY_SF]) for _ in range(3)]
+    ro = [b.add([ROMANCE]) for _ in range(3)]
+    taste = {both: 0.5} | {i: 0.5 for i in sf + ro}
+
+    # 3개 골랐을 때 (both 는 "모두 가진 책"이 아님) → 1순위 무리 하나에만
+    recs = run(db, taste, genres=[FANTASY_SF, MYSTERY, ROMANCE])
+    assert genre_count(db, [r for r in recs if r.isbn13 == both], [FANTASY_SF, MYSTERY, ROMANCE]) == \
+        Counter({FANTASY_SF: 1})
+    for genres in ([FANTASY_SF, ROMANCE], [ROMANCE, FANTASY_SF], [FANTASY_SF, ROMANCE, MYSTERY],
+                   [MYSTERY, ROMANCE, FANTASY_SF], [FANTASY_SF], [ROMANCE], []):
         isbns = [r.isbn13 for r in run(db, taste, genres=genres)]
         assert isbns.count(both) == 1 and len(isbns) == len(set(isbns)), genres
 
 
-def test_복수_장르_책은_장르_0개면_평균(db):
+def test_여러_버튼_책의_수요_점수는_어느_버튼이_맡아도_같음(db):
+    """책 하나에 점수 하나 (L6 의 "맡는 장르 점수"를 없앰)"""
     b = Books(db)
-    both = b.add(["로맨스", "SF"], {"SF": 0.9, "로맨스": 0.4})
-    assert run(db, {both: 0.5})[0].score == round(0.8 * 0.5 + 0.2 * 0.65, 2)
+    both = b.add([ROMANCE, FANTASY_SF], 0.9)
+    expected = round(0.8 * 0.5 + 0.2 * 0.9, 2)
+    for genres in ([FANTASY_SF], [ROMANCE], [ROMANCE, FANTASY_SF], [FANTASY_SF, MYSTERY]):
+        assert {r.isbn13: r.score for r in run(db, {both: 0.5}, genres=genres)}[both] == expected, genres
+
+
+def test_버튼을_안_고르면_책_점수_그대로_평균_없음(db):
+    """작업지시서 0-3: 장르를 안 고르면 그 책의 점수 그대로 (L6 의 장르 평균 계산 없앰)"""
+    b = Books(db)
+    both = b.add([ROMANCE, FANTASY_SF], 2.5)  # 월간 대출량은 1보다 클 수 있음
+    assert run(db, {both: 0.5})[0].score == round(0.8 * 0.5 + 0.2 * 2.5, 2)
 
 
 # ---------- 빠지는 책 ----------
 
 
-def test_수요_없는_LOW_책은_빠짐_책_표에는_남음(db):
+def test_점수_없는_LOW_책은_빠짐_책_표에는_남음(db):
     b = Books(db)
-    has = b.add(["SF"])
-    none = b.add(["SF"], {})
-    for genres in (["SF"], []):
+    has = b.add([FANTASY_SF])
+    none = b.add([FANTASY_SF], None)
+    for genres in ([FANTASY_SF], []):
         assert [r.isbn13 for r in run(db, {none: 1.0, has: 0.1}, genres=genres)] == [has]
     assert db.get(Book, none) is not None  # 지우지 않음 → 나중에 수요 행이 생기면 자동으로 후보
 
 
+def test_점수_없는_책은_자리가_남아도_0으로_끼지_않음(db):
+    """5권 자리에 점수 있는 책이 2권뿐이어도, 취향 점수가 가장 높은 점수 없는 책을 0점으로 채우지 않는다"""
+    b = Books(db)
+    scored = [b.add([FANTASY_SF], 0.0), b.add([ROMANCE], 0.1)]  # 점수 0 은 "있음"
+    missing = [b.add([FANTASY_SF], None), b.add([ROMANCE], None)]
+    taste = {i: 0.2 for i in scored} | {i: 1.0 for i in missing}
+    for genres in ([FANTASY_SF, ROMANCE], [ROMANCE], []):
+        isbns = {r.isbn13 for r in run(db, taste, genres=genres)}
+        assert not isbns & set(missing), genres
+    assert {r.isbn13 for r in run(db, taste)} == set(scored)
+
+
 def test_수요_행이_생기면_자동으로_후보(db):
     b = Books(db)
-    later = b.add(["SF"], {})
+    later = b.add([FANTASY_SF], None)
     assert run(db, {later: 0.9}) == []
-    db.add(GenreDemandScore(
-        isbn13=later, genre="SF", demand_percentile_within_genre=0.5, genre_candidate_count=1,
-        demand_model_version="f", ranking_population_id="f", dataset_version="fake-v3-test",
-        normalization_version="f", as_of_date=date(2025, 12, 31), prediction_period="f", score_status="f",
-    ))
+    db.add(_demand_row(later, FANTASY_SF, 0.5))
     db.commit()
     assert [r.isbn13 for r in run(db, {later: 0.9})] == [later]
 
 
-def test_맡는_장르에_수요가_없으면_그_몫에서_빠짐(db):
-    b = Books(db)
-    partial = b.add(["SF", "로맨스"], {"로맨스": 0.4})  # SF 점수 없음
-    taste = {partial: 0.9}
-    assert run(db, taste, genres=["SF"]) == []
-    assert run(db, taste, genres=["SF", "로맨스"]) == []  # SF 를 맡으므로 (점수 없음 → 뺌)
-    assert [r.isbn13 for r in run(db, taste, genres=["로맨스"])] == [partial]
-    assert [r.isbn13 for r in run(db, taste)] == [partial]  # 장르 0개: 있는 점수(로맨스) 평균
-
-
 def test_HIGH_책은_모델이_줘도_빠짐(db):
     b = Books(db)
-    high = b.add(["SF"], source="HIGH")  # 수요 행까지 있어도
-    low = b.add(["SF"])
-    for genres in (["SF"], []):
+    high = b.add([FANTASY_SF], source="HIGH")  # 수요 행까지 있어도
+    low = b.add([FANTASY_SF])
+    for genres in ([FANTASY_SF], []):
         assert [r.isbn13 for r in run(db, {high: 1.0, low: 0.1}, genres=genres)] == [low]
     assert high not in filter_candidates(db, None, None, None)
 
 
 def test_소장_안_한_책은_빠짐(db):
     b = Books(db)
-    not_held = b.add(["SF"], held=False)
-    held = b.add(["SF"])
+    not_held = b.add([FANTASY_SF], held=False)
+    held = b.add([FANTASY_SF])
     assert [r.isbn13 for r in run(db, {not_held: 1.0, held: 0.1})] == [held]
 
 
 def test_장르를_고르면_장르_칸이_없는_샘플_책은_빠짐(db):
-    """샘플 책은 세부 장르가 없어서 장르 채우기에 들어가지 않는다 (예전 수요 표 점수가 있어도)"""
+    """샘플 책은 장르 버튼 칸이 없어서 장르 채우기에 들어가지 않는다 (예전 수요 표 점수가 있어도)"""
     db.add(DemandScore(isbn13="9790000000001", predicted_demand=1, demand_score=0.9, model_version="t",
                        generated_at=date(2026, 1, 1), prediction_start=date(2026, 1, 1), prediction_end=date(2026, 1, 2)))
     db.commit()
     b = Books(db)
-    sf = b.add(["SF"])
+    sf = b.add([FANTASY_SF])
     taste = {"9790000000001": 1.0, sf: 0.1}
-    assert [r.isbn13 for r in run(db, taste, genres=["SF"])] == [sf]
+    assert [r.isbn13 for r in run(db, taste, genres=[FANTASY_SF])] == [sf]
     assert [r.isbn13 for r in run(db, taste)] == ["9790000000001", sf]  # 장르 0개면 샘플도 (예전 수요 표)
 
 
@@ -262,36 +286,36 @@ def test_장르를_고르면_장르_칸이_없는_샘플_책은_빠짐(db):
 
 def test_최종_점수_높은_순_같으면_isbn_순(db):
     b = Books(db)
-    isbns = [b.add(["SF"]) for _ in range(5)]
+    isbns = [b.add([FANTASY_SF]) for _ in range(5)]
     taste = {isbns[3]: 0.5, isbns[1]: 0.5, isbns[4]: 0.9, isbns[0]: 0.5, isbns[2]: 0.7}
-    for genres in (["SF"], []):
+    for genres in ([FANTASY_SF], []):
         recs = run(db, taste, genres=genres)
         assert [r.isbn13 for r in recs] == [isbns[4], isbns[2], isbns[0], isbns[1], isbns[3]]
 
 
 def test_split과_sequential은_결과가_다름(db):
     b = Books(db)
-    sf = [b.add(["SF"]) for _ in range(6)]
-    ro = [b.add(["로맨스"]) for _ in range(6)]
+    sf = [b.add([FANTASY_SF]) for _ in range(6)]
+    ro = [b.add([ROMANCE]) for _ in range(6)]
     taste = {i: 0.5 for i in sf + ro}
-    split = run(db, taste, genres=["SF", "로맨스"], mode="split")
-    sequential = run(db, taste, genres=["SF", "로맨스"], mode="sequential")
-    assert genre_count(db, split, ["SF", "로맨스"]) == Counter({"SF": 3, "로맨스": 2})
-    assert genre_count(db, sequential, ["SF", "로맨스"]) == Counter({"SF": 5})
+    split = run(db, taste, genres=[FANTASY_SF, ROMANCE], mode="split")
+    sequential = run(db, taste, genres=[FANTASY_SF, ROMANCE], mode="sequential")
+    assert genre_count(db, split, [FANTASY_SF, ROMANCE]) == Counter({FANTASY_SF: 3, ROMANCE: 2})
+    assert genre_count(db, sequential, [FANTASY_SF, ROMANCE]) == Counter({FANTASY_SF: 5})
 
 
 def _many_books(db):
-    """L8 2단계: API 로 보내는 장르가 버튼 ID 가 되어 가짜 책의 장르도 버튼 ID 로 (GB03 판타지·SF · GB01 로맨스 · GB02 추리·스릴러)"""
+    """API 테스트용 가짜 책 36권 (GB03 판타지·SF · GB01 로맨스 · GB02 추리·스릴러)"""
     b = Books(db)
     for i in range(12):
-        b.add(["GB03"], keywords=["로봇", "우주"] if i % 2 else ["가족"])
-        b.add(["GB01", "GB03"] if i % 3 == 0 else ["GB01"], keywords=["첫사랑", "연애"])
-        b.add(["GB02"], keywords=["여행", "모험"])
+        b.add([FANTASY_SF], keywords=["로봇", "우주"] if i % 2 else ["가족"])
+        b.add([ROMANCE, FANTASY_SF] if i % 3 == 0 else [ROMANCE], keywords=["첫사랑", "연애"])
+        b.add([MYSTERY], keywords=["여행", "모험"])
 
 
 @pytest.mark.parametrize("prefs", [
-    {"genres": ["GB03", "GB01"]},
-    {"genres": ["GB02", "GB03", "GB01"], "topics": ["MB07"]},
+    {"genres": [FANTASY_SF, ROMANCE]},
+    {"genres": [MYSTERY, FANTASY_SF, ROMANCE], "topics": ["MB07"]},
     {"moods": ["SB02"], "topics": ["MB01"]},
     {},
 ])
@@ -310,25 +334,33 @@ def _mock(db, **kwargs):
     return check_taste_output(MockTasteModel().candidates(db, TasteRequest(query=kwargs.pop("query", ""), **kwargs)))
 
 
-def test_Mock은_고른_장르를_가진_책만_후보(db):
+def test_Mock은_고른_버튼에_속하는_책만_후보(db):
     _many_books(db)
-    response = _mock(db, genres=["GB02"])
+    response = _mock(db, genres=[MYSTERY])
     assert response.candidates
     for c in response.candidates:
-        assert "GB02" in json.loads(db.get(Book, c.isbn13).detailed_genres_json)
+        assert MYSTERY in json.loads(db.get(Book, c.isbn13).major_genre_ids_json)
+
+
+def test_Mock은_세부_장르_칸으로_거르지_않음(db):
+    """가짜 책의 세부 장르 칸은 모두 "시·희곡" → 옛 이름으로 보내면 후보 0권, 버튼 ID 로는 후보 있음"""
+    _many_books(db)
+    assert _mock(db, genres=["시·희곡"]).candidates == []
+    assert _mock(db, genres=[POETRY_ETC]).candidates == []  # GB07 에 속한 가짜 책은 없음
+    assert _mock(db, genres=[ROMANCE]).candidates
 
 
 def test_Mock은_장르를_안_고르면_샘플과_실데이터_LOW_모두_후보_HIGH는_아님(db):
     b = Books(db)
-    low, high = b.add(["SF"]), b.add(["SF"], source="HIGH")
+    low, high = b.add([FANTASY_SF]), b.add([FANTASY_SF], source="HIGH")
     isbns = {c.isbn13 for c in _mock(db).candidates}
     assert low in isbns and high not in isbns and set(SAMPLE_CANDIDATES) <= isbns
 
 
 def test_Mock은_단서_단어를_책_키워드에서_찾음(db):
     b = Books(db)
-    robot = b.add(["SF"], keywords=["로봇", "인공지능"])
-    plain = b.add(["SF"], keywords=["가족"])
+    robot = b.add([FANTASY_SF], keywords=["로봇", "인공지능"])
+    plain = b.add([FANTASY_SF], keywords=["가족"])
     # L8: 소재 버튼 ID → 버튼의 태그 단어 (MB07 과학·미래사회: 외계인 · 인공지능 · 로봇 … 순서)
     by_isbn = {c.isbn13: c for c in _mock(db, keywords=["MB07"]).candidates}
     assert by_isbn[robot].matched_keywords == ["인공지능", "로봇"]
@@ -337,38 +369,51 @@ def test_Mock은_단서_단어를_책_키워드에서_찾음(db):
 
 def test_Mock은_단서_단어를_소개에서도_찾음(db):
     b = Books(db)
-    warm = b.add(["일상·힐링"], description="지친 마음을 따뜻하게 위로하는 이야기")
+    warm = b.add([GENERAL], description="지친 마음을 따뜻하게 위로하는 이야기")
     # L8: 스토리 버튼 SB07 따뜻하고 편안한 분위기 (L6 예: 포근 — 새 사전에 없음)
     #   글자 "따뜻하고 …"의 사전 단어 "따뜻"이 먼저, 그다음 태그 단어 "위로" · "따뜻하게"(따뜻함의 다른 말)
     c = {c.isbn13: c for c in _mock(db, moods=["SB07"]).candidates}[warm]
     assert c.matched_keywords == ["따뜻", "위로", "따뜻하게"]
 
 
+def test_Mock은_장르_버튼의_태그_단어도_찾음(db):
+    """L8 4단계: 장르 버튼(GB02 추리·스릴러)의 태그 단어(미스터리 · 본격 추리 …)로도 책을 찾는다"""
+    b = Books(db)
+    mystery = b.add([MYSTERY], keywords=["본격 추리", "탐정"])
+    plain = b.add([MYSTERY], keywords=["가족"])
+    by_isbn = {c.isbn13: c for c in _mock(db, genres=[MYSTERY]).candidates}
+    # 버튼 글자 "추리·스릴러"의 사전 단어 "추리"가 먼저, 그다음 GB02 태그 단어 "본격 추리"
+    # ("탐정"은 소재 버튼 MB05 의 태그 단어라 장르 버튼만 고르면 찾지 않음)
+    assert by_isbn[mystery].matched_keywords == ["추리", "본격 추리"]
+    assert by_isbn[plain].matched_keywords == []
+    assert by_isbn[mystery].preference_score == round(min(1.0, base_taste_score("", mystery) + 0.15 * 2), 2)
+
+
 # ---------- 후보 50권 제한 (결정기록 L6 ⑪, 김경 요청) ----------
 
 
 def _crowded(db):
-    """1순위 장르(SF) 책 55권이 단서 단어로 점수가 높고, 2순위(로맨스)는 3권 · 3순위(모험)는 2권뿐"""
+    """1순위 버튼(GB03) 책 55권이 단서 단어로 점수가 높고, 2순위(GB01)는 3권 · 3순위(GB02)는 2권뿐"""
     b = Books(db)
     cues = ["외계인", "인공지능", "로봇", "디스토피아", "아포칼립스"]  # MB07 태그 단어 5개 → +0.75 → 1.0 (L8)
-    return ([b.add(["SF"], keywords=cues) for _ in range(55)],
-            [b.add(["로맨스"]) for _ in range(3)], [b.add(["모험"]) for _ in range(2)])
+    return ([b.add([FANTASY_SF], keywords=cues) for _ in range(55)],
+            [b.add([ROMANCE]) for _ in range(3)], [b.add([MYSTERY]) for _ in range(2)])
 
 
 def test_장르를_한_번에_보내면_후보_50권을_1순위가_다_차지(db):
-    """왜 장르마다 따로 부르는지 (결정기록 L6 ⑰): 한 번에 보내면 50권이 모두 SF, 로맨스 0권"""
+    """왜 버튼마다 따로 부르는지 (결정기록 L6 ⑰): 한 번에 보내면 50권이 모두 GB03, GB01 0권"""
     sf, ro, _ = _crowded(db)
-    request = TasteRequest(query="", genres=["SF", "로맨스"], keywords=["MB07"])
+    request = TasteRequest(query="", genres=[FANTASY_SF, ROMANCE], keywords=["MB07"])
     pool = [c.isbn13 for c in check_taste_output(MockTasteModel().candidates(db, request)).candidates]
     assert len(pool) == 50 and set(pool) <= set(sf) and not set(pool) & set(ro)
 
 
 @pytest.mark.parametrize("genres, expected", [
-    (["SF", "로맨스"], {"SF": 3, "로맨스": 2}),
-    (["로맨스", "SF"], {"로맨스": 3, "SF": 2}),
-    (["SF", "로맨스", "모험"], {"SF": 3, "로맨스": 1, "모험": 1}),
+    ([FANTASY_SF, ROMANCE], {FANTASY_SF: 3, ROMANCE: 2}),
+    ([ROMANCE, FANTASY_SF], {ROMANCE: 3, FANTASY_SF: 2}),
+    ([FANTASY_SF, ROMANCE, MYSTERY], {FANTASY_SF: 3, ROMANCE: 1, MYSTERY: 1}),
 ])
-def test_1순위_장르가_많아도_장르마다_따로_불러서_몫이_채워짐(db, genres, expected):
+def test_1순위_버튼이_많아도_버튼마다_따로_불러서_몫이_채워짐(db, genres, expected):
     """L6 5단계 김경 결정(11/29): 고른 장르마다 따로 부름 → 3·2 / 3·1·1 이 실제로 나옴 (예전 결과는 5·0)"""
     _crowded(db)
     recs = MlMockRecommender(MockTasteModel(), 0.8, 0.2).recommend(
@@ -377,29 +422,29 @@ def test_1순위_장르가_많아도_장르마다_따로_불러서_몫이_채워
     assert genre_count(db, recs, genres) == Counter(expected)
 
 
-# ---------- 장르마다 따로 부르기 (결정기록 L6 ⑰) ----------
+# ---------- 버튼마다 따로 부르기 (결정기록 L6 ⑰) ----------
 
 
-def test_장르마다_한_번씩_장르만_바꾸고_나머지는_같게(db):
+def test_버튼마다_한_번씩_장르_칸에_버튼_ID_하나_나머지는_같게(db):
     fake = FakeTasteModel({})
     MlMockRecommender(fake, 0.8, 0.2).recommend(db, "", None, None, 5, context=RecommendContext(
-        query="비 오는 날", answers=[{"question_id": "theme", "choices": ["family"], "text": "고양이", "skipped": False}],
-        preferences={"genres": ["모험", "SF", "로맨스"], "moods": ["moving"], "topics": []}))
-    assert [r.genres for r in fake.requests] == [["모험"], ["SF"], ["로맨스"]]  # 순위 순서대로
+        query="비 오는 날", answers=[{"question_id": "theme", "choices": ["MB02"], "text": "고양이", "skipped": False}],
+        preferences={"genres": [MYSTERY, FANTASY_SF, ROMANCE], "moods": ["SB09"], "topics": []}))
+    assert [r.genres for r in fake.requests] == [[MYSTERY], [FANTASY_SF], [ROMANCE]]  # 순위 순서대로, 버튼 ID 하나
     rest = [{k: v for k, v in r.to_json().items() if k != "genres"} for r in fake.requests]
-    assert rest == [{"query": "비 오는 날 고양이", "moods": ["moving"], "keywords": ["family"],
+    assert rest == [{"query": "비 오는 날 고양이", "moods": ["SB09"], "keywords": ["MB02"],
                      "exclude_genres": [], "top_k": 50}] * 3
 
 
-def test_장르_0개면_한_번만(db):
+def test_버튼_0개면_한_번만(db):
     fake = FakeTasteModel({})
     MlMockRecommender(fake, 0.8, 0.2).recommend(db, "책", None, None, 5, context=RecommendContext(
-        query="책", preferences={"genres": [], "moods": ["moving"], "topics": []}))
+        query="책", preferences={"genres": [], "moods": ["SB09"], "topics": []}))
     assert [r.genres for r in fake.requests] == [[]]
 
 
 class PerGenreTaste:
-    """장르마다 다른 후보 · 점수를 주는 가짜 모델 (같은 책이 두 장르 호출에 다 나올 수 있음)"""
+    """버튼마다 다른 후보 · 점수를 주는 가짜 모델 (같은 책이 두 버튼 호출에 다 나올 수 있음)"""
 
     def __init__(self, by_genre: dict[str, dict[str, float]], bad_genre: str | None = None):
         self.by_genre = by_genre
@@ -413,27 +458,27 @@ class PerGenreTaste:
                 "candidate_count": count, "candidates": cands}
 
 
-def test_두_장르_호출에_같은_책이_오면_한_번만_먼저_부른_장르_값(db):
+def test_두_버튼_호출에_같은_책이_오면_한_번만_먼저_부른_버튼_값(db):
     b = Books(db)
-    both = b.add(["SF", "로맨스"], {"SF": 0.5, "로맨스": 0.5})
-    ro = [b.add(["로맨스"]) for _ in range(3)]
-    model = PerGenreTaste({"SF": {both: 0.9}, "로맨스": {both: 0.1} | {i: 0.5 for i in ro}})
+    both = b.add([FANTASY_SF, ROMANCE], 0.5)
+    ro = [b.add([ROMANCE]) for _ in range(3)]
+    model = PerGenreTaste({FANTASY_SF: {both: 0.9}, ROMANCE: {both: 0.1} | {i: 0.5 for i in ro}})
     recs = MlMockRecommender(model, 0.8, 0.2).recommend(db, "", None, None, 5, context=RecommendContext(
-        query="", preferences={"genres": ["SF", "로맨스"], "moods": [], "topics": []}))
+        query="", preferences={"genres": [FANTASY_SF, ROMANCE], "moods": [], "topics": []}))
     isbns = [r.isbn13 for r in recs]
     assert isbns.count(both) == 1 and len(isbns) == len(set(isbns)) == 4
-    assert {r.isbn13: r.score for r in recs}[both] == round(0.8 * 0.9 + 0.2 * 0.5, 2)  # SF 호출의 취향 0.9
+    assert {r.isbn13: r.score for r in recs}[both] == round(0.8 * 0.9 + 0.2 * 0.5, 2)  # GB03 호출의 취향 0.9
 
 
-def test_장르_호출_중_하나라도_틀리면_전체_거절(db):
+def test_버튼_호출_중_하나라도_틀리면_전체_거절(db):
     from app.taste_model import TasteOutputError
 
     b = Books(db)
-    sf = b.add(["SF"])
-    model = PerGenreTaste({"SF": {sf: 0.9}, "로맨스": {}}, bad_genre="로맨스")
+    sf = b.add([FANTASY_SF])
+    model = PerGenreTaste({FANTASY_SF: {sf: 0.9}, ROMANCE: {}}, bad_genre=ROMANCE)
     with pytest.raises(TasteOutputError):
         MlMockRecommender(model, 0.8, 0.2).recommend(db, "", None, None, 5, context=RecommendContext(
-            query="", preferences={"genres": ["SF", "로맨스"], "moods": [], "topics": []}))
+            query="", preferences={"genres": [FANTASY_SF, ROMANCE], "moods": [], "topics": []}))
 
 
 # ---------- API ----------
@@ -450,7 +495,7 @@ def real_factory():
 def test_API_기본_mock_추천기는_실데이터가_있어도_샘플만(real_factory, monkeypatch):
     """결정기록 L6 ⑦: ui-check 가 쓰는 기본 추천기는 실데이터를 넣어도 결과가 그대로"""
     monkeypatch.setenv("RECOMMENDER", "mock")
-    bodies = [{"query": "모험"}, {"query": "책", "top_k": 50}, {"preferences": {"genres": ["GB03"]}}]
+    bodies = [{"query": "모험"}, {"query": "책", "top_k": 50}, {"preferences": {"genres": [FANTASY_SF]}}]
     gen = _client_with(real_factory)
     client = next(gen)
     try:
@@ -473,7 +518,7 @@ def test_API_ml_mock_취향만으로_실데이터_추천(real_factory, monkeypat
     gen = _client_with(real_factory)
     client = next(gen)
     try:
-        r = client.post("/api/recommend", json={"preferences": {"genres": ["GB01", "GB02"], "moods": ["SB02"]}})
+        r = client.post("/api/recommend", json={"preferences": {"genres": [ROMANCE, MYSTERY], "moods": ["SB02"]}})
         plain = client.post("/api/recommend", json={"query": "여행 이야기"})
     finally:
         next(gen, None)
@@ -486,8 +531,8 @@ def test_API_ml_mock_취향만으로_실데이터_추천(real_factory, monkeypat
     # L6 7단계: 실데이터 책의 이유는 [시험용] 으로 시작하고 [샘플] 이 없음
     assert all(b["reason"].startswith("[시험용] ") and "[샘플]" not in b["reason"] for b in books), [b["reason"] for b in books]
     with real_factory() as s:
-        assert genre_count(s, [type("R", (), {"isbn13": b["isbn13"]}) for b in books], ["GB01", "GB02"]) == \
-            Counter({"GB01": 3, "GB02": 2})
+        assert genre_count(s, [type("R", (), {"isbn13": b["isbn13"]}) for b in books], [ROMANCE, MYSTERY]) == \
+            Counter({ROMANCE: 3, MYSTERY: 2})
     assert plain.json()["books"]  # 문장만도 실데이터 책이 나옴
     assert all(b["reason"].startswith("[시험용] ") for b in plain.json()["books"])
 
@@ -508,7 +553,7 @@ def test_기본_이유_문장도_책에_따라_앞머리(db):
     from app.routers.recommend import make_reason
 
     sample = db.get(Book, "9790000000001")
-    real = db.get(Book, Books(db).add(["SF"]))
+    real = db.get(Book, Books(db).add([FANTASY_SF]))
     assert make_reason("모험", sample) == "[샘플] '모험' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
     assert make_reason("모험", real) == "[시험용] '모험' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
     assert make_reason("", real) == "[시험용] 고른 취향에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)"
@@ -530,7 +575,7 @@ def test_한_결과에_샘플과_실데이터가_섞여도_책마다_앞머리(d
     db.add(DemandScore(isbn13="9790000000001", predicted_demand=1, demand_score=0.5, model_version="t",
                        generated_at=date(2026, 1, 1), prediction_start=date(2026, 1, 1), prediction_end=date(2026, 1, 2)))
     db.commit()
-    real = Books(db).add(["SF"])
+    real = Books(db).add([FANTASY_SF])
     recs = MlMockRecommender(KeywordTaste({"9790000000001": 0.9, real: 0.8}), 0.8, 0.2).recommend(
         db, "", None, None, 5, context=RecommendContext(query="", preferences={"genres": [], "moods": [], "topics": []}))
     reasons = {r.isbn13: r.reason for r in recs}
