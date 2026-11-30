@@ -581,7 +581,8 @@ def test_새_표에서는_books_새_칸이_처음부터_있음():
 def _l5_engine():
     """L5 상태(VM 지금 상태) DB 흉내: books 는 옛 6칸, genre_demand_scores 없음, 회원 · 책장 · 샘플 책 있음"""
     engine = _old_books_engine()
-    others = [t for t in Base.metadata.sorted_tables if t.name not in ("books", "genre_demand_scores")]
+    # L9 1단계 허락(12/01): L5 에는 book_tags 도 없었음 → 빼고 만든다
+    others = [t for t in Base.metadata.sorted_tables if t.name not in ("books", "genre_demand_scores", "book_tags")]
     Base.metadata.create_all(engine, tables=others)
     now = "2026-11-30 00:00:00.000000"  # SQLite 에는 시각을 글자로 (파이썬 datetime 그대로 넣는 방식은 3.12 부터 경고)
     with engine.begin() as conn:
@@ -599,7 +600,7 @@ def test_L5_상태_DB에_create_tables를_돌리면_L6_L8_칸과_수요_표가_�
 
     created, existing = create_missing_tables(engine)
 
-    assert created == ["genre_demand_scores"]
+    assert created == ["book_tags", "genre_demand_scores"]
     assert {"books", "users", "bookshelf", "demand_scores"} <= set(existing)
     columns = {c["name"] for c in inspect(engine).get_columns("books")}
     assert set(NEW_COLUMNS) <= columns  # L6 8칸 + L8 장르 버튼 칸

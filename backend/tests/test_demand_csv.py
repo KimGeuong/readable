@@ -359,7 +359,8 @@ def test_create_tables는_demand_scores만_추가():
     created, existing = create_missing_tables(engine)
 
     # L6 3단계 허락(작업지시서 2장, 11/29): 그 뒤에 생긴 새 수요 표 genre_demand_scores 도 같이 생김
-    assert created == ["demand_scores", "genre_demand_scores"]
+    # L9 1단계 허락(12/01): 도서별 태그 표 book_tags 도 같이 생김
+    assert created == ["book_tags", "demand_scores", "genre_demand_scores"]
     assert len(existing) == 8
     with Session(engine) as s:
         assert s.scalar(select(func.count()).select_from(Book)) == 5  # 기존 데이터 그대로

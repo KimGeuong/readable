@@ -205,3 +205,27 @@ class GenreDemandScore(Base):
     prediction_period: Mapped[str] = mapped_column(String(30))  # 대상 기간 글자 (L8 예: 2026-01-01~2026-10-31)
     score_status: Mapped[str] = mapped_column(String(40))  # 점수 상태 (L8: score_source, 예: genre_rank_crosschecked)
     loaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 불러온 시각 (서버가 넣음)
+
+
+# ---------------------------------------------------------------------------
+# 도서별 표준 태그 표 1개 (L9 2단계에서 새로 추가. 위의 표들은 바꾸지 않는다, 결정기록 L9 ③)
+# ---------------------------------------------------------------------------
+
+
+class BookTag(Base):
+    """책마다 붙은 표준 태그 ((책, 태그) 1쌍 = 1줄) — 추천 결과 카드 해시태그용
+
+    PM book_standard_tags.csv 17칸 중 화면에 쓰는 것만 저장한다.
+      - 태그 이름 · 종류(장르/스토리/소재) · 버튼은 태그 사전(app/standard_tags.py)에서 꺼낼 수 있어서 저장하지 않음
+        (로더가 사전과 같은지 검사만 함)
+      - 근거 글 · 출처 주소 · 점수는 화면에 쓰지 않아서 저장하지 않음
+    채우는 곳: scripts/load_book_tags_csv.py (표 전체 교체)
+    쓰는 곳: 추천 응답의 hashtags 칸 (L9 3단계)
+    """
+    __tablename__ = "book_tags"
+
+    # 책이 지워지면 그 책의 태그 줄도 DB가 같이 지운다 (수요 표와 같은 규칙)
+    isbn13: Mapped[str] = mapped_column(ForeignKey("books.isbn13", ondelete="CASCADE"), primary_key=True)
+    tag_id: Mapped[str] = mapped_column(String(10), primary_key=True)  # 표준 태그 ID (예: G004 · S001 · M001)
+    tag_status: Mapped[str] = mapped_column(String(20))  # confirmed(근거로 확인됨) / similar(비슷하다고 계산됨)
+    dataset_version: Mapped[str] = mapped_column(String(50))  # 태그 파일 판 이름 (book-tags-sha256-<앞 12글자>)

@@ -1,0 +1,11 @@
+isbn13,tag_id,canonical_tag,category,button_id,tag_status,review_status,evidence_kind,evidence_source,evidence_text,matched_phrase,confidence_score,source_url,source_match,source_verified_on,tag_version,enrichment_version
+9900000000011,G010,SF,장르,GB03,confirmed,rule_verified,prior_confirmed,fake,"[가짜] 우주 정거장, 로봇",SF,0.87,https://example.com/fake/1,fake,2026-11-30,reading-standard-200-v1,
+9900000000011,S001,성장,스토리,SB01,similar,similar_threshold_filled,tag_centroid_cosine,fake,"[가짜] 혼자 별을 세며
+자라는 이야기",,0.0731,,,,reading-standard-200-v1,master-story-subject-v7
+9900000000011,M001,사랑,소재,MB01,similar,similar_threshold_filled,tag_centroid_cosine,fake,[가짜] 근거,,0.0512,,,,reading-standard-200-v1,master-story-subject-v7
+9900000000028,G001,로맨스 판타지,장르,GB01,confirmed,context_reviewed,intro_explicit_topic,fake,[가짜] 근거,,,,,,reading-standard-200-v1,story-subject-evidence-v1
+9900000000028,G010,SF,장르,GB03,similar,similar_supported,standard_surface_context,fake,[가짜] 근거,,0.675,,,,reading-standard-200-v1,master-story-subject-v7
+9900000000035,S003,치유,스토리,SB01,similar,similar_threshold_filled,tag_centroid_cosine,fake,[가짜] 근거,,0.1067,,,,reading-standard-200-v1,master-story-subject-v7
+9900000000035,M002,소꿉친구,소재,MB01,similar,similar_threshold_filled,tag_centroid_cosine,fake,[가짜] 근거,,0.0549,,,,reading-standard-200-v1,master-story-subject-v7
+9900000000059,S002,자아 탐색,스토리,SB01,confirmed,rule_verified,prior_confirmed,fake,[가짜] 근거,,0.87,,,,reading-standard-200-v1,
+9900000000042,G003,미스터리,장르,GB02,similar,similar_supported,contextual_topic,fake,[가짜] 근거,,0.42,,,,reading-standard-200-v1,master-story-subject-v7
