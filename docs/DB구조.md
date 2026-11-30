@@ -83,6 +83,16 @@
 - JSON을 PostgreSQL JSONB가 아니라 글자(Text)로 둔 이유: 테스트 DB(SQLite)와 같게, 새 패키지 없이 (결정기록 L6 ②)
 - 이미 있는 DB에는 `scripts.create_tables`가 **없는 칸만** `ALTER TABLE … ADD COLUMN`으로 붙입니다 ("새로 붙인 칸: books.publication_year_raw, …"). ⚠️ 코드를 새로 받은 뒤 이 명령을 돌리기 전에는 서버가 책을 읽다가 오류가 납니다
 
+**L8에서 추가한 칸 1개** (11/30, 결정기록 L8 ④, 비어도 됨(NULL))
+
+| 칸 | 형식 | 뜻 | 실데이터 예 |
+|---|---|---|---|
+| `major_genre_ids_json` | 긴 글 | 이 책이 속한 **장르 버튼** = PM 도서 마스터 `major_1~3_genre_id` 순서대로 (JSON 배열 글자, GB01~GB07). **추천의 장르 거르기 · 장르 채우기 · 수요 줄 만들기에 씀** (L8 부터 `detailed_genres_json`은 추천에 쓰지 않고 호환용으로만 남김) | `["GB05","GB07"]` |
+
+- L8 도서 로더(PM 도서 마스터 65칸)가 채우는 칸: `title`(bookname) · `authors` · `publisher` · `description`(book_introduction) · `publication_year_raw`(publication_year) · `cover_image_url`(book_image_url) · `detailed_genres_json`(detailed_genres — 파이썬 목록 글자를 JSON 으로) · `major_genre_ids_json` · `source_group` · `genre_group_status` · `dataset_version`(`book-master-sha256-<파일 SHA 앞 12>`, 새 파일에 판 칸이 없어서)
+- 새 파일에 없는 `keywords_merged_json` · `detailed_genres_original_json` · `kdc`는 **건드리지 않음** (L6 값이 그대로 남고, Mock 취향 모델은 계속 `keywords_merged_json`에서 단어를 찾음)
+- 서버를 켜는 것만으로는 칸이 붙지 않습니다 — `create_tables`를 실행해야 함 (테스트: 서버가 켜지는 동안 CREATE/ALTER TABLE 이 0개인지 SQL 을 엿들어 확인)
+
 ## 3. `holdings` — 소장 정보 (도서관 ↔ 책 연결)
 
 | 칸 | 형식 | 비어도 됨? | 뜻 | 샘플 예 |
@@ -211,7 +221,17 @@ ML팀이 줄 **수요 예측 CSV와 같은 칸**입니다. 추천기 `ml_mock`�
 - 통과하면 **표 전체를 새 파일 내용으로 교체**합니다 (한 번에, 중간에 실패하면 예전 표 그대로)
 - 단, **쓸 줄(우리 DB에 있는 책)이 0개면 아무것도 쓰지 않고 멈춥니다** (전체 교체라서 실수로 표가 비는 것을 막음)
 
-## 10. `genre_demand_scores` — 실데이터 장르별 수요 점수 (L6)
+## 10. `genre_demand_scores` — 실데이터 수요 점수 (L6 → L8)
+
+> **L8(11/30): 표는 그대로, 넣는 값만 바뀜** (결정기록 L8 ⑤ ⑥ ⑫)
+> - 채우는 파일: PM 통합 수요 파일 `book_demand_integrated_rank_2026.csv` (책 하나에 점수 하나) + 책 표의 `major_genre_ids_json`
+> - 줄 = **점수 있는 LOW 책 × 그 책의 장르 버튼** (실데이터 3,854권 → 3,904줄). 점수가 없는 책(LOW 234권)과 HIGH 책은 **줄이 없음 (0으로 채우지 않음)**
+> - `genre` = 장르 버튼 ID (`GB01`~`GB07`)
+> - `demand_percentile_within_genre`: **이름은 percentile이지만 값은 월간 대출량 예측(0 이상 실수)** — `predicted_monthly_demand_selected` (같은 책의 줄은 모두 같은 값). 실데이터 중앙값 0 · 최대 1.53
+> - `genre_candidate_count` = 넣는 줄 중 그 장르 권수 · `demand_model_version` = `history_holdings_only` · `ranking_population_id` = `LOW-major` · `normalization_version` = `none-monthly-demand` · `as_of_date` = `2025-12-31`(prediction_cutoff) · `prediction_period` = `2026-01-01~2026-10-31` · `score_status` = score_source
+> - **추천할 때**: 책마다 이 점수 **하나**를 씀 (장르와 상관없이, L6 의 "맡는 장르 점수" · "장르 평균" 규칙은 없앰)
+>
+> 아래 표 설명 · 예는 L6 당시 값입니다 (칸은 같음).
 
 PM v3 수요 CSV(`demand_scores_LOW_by_genre_STAGING_REVIEW_ONLY.csv`)와 **같은 11칸**입니다. 한 책이 장르를 2개 가지면 장르마다 한 줄씩이라 **(책, 장르) 두 칸이 합쳐서 기본키**입니다. 추천기 `ml_mock`이 실데이터 LOW 책의 수요 점수로 씁니다 (결정기록 L6 ⑥⑨).
 
@@ -231,7 +251,11 @@ PM v3 수요 CSV(`demand_scores_LOW_by_genre_STAGING_REVIEW_ONLY.csv`)와 **같�
 - 기존 `demand_scores`는 [샘플] · 문학 샘플용으로 그대로 둡니다
 - **수요 점수 고르기** (추천할 때): 장르를 골랐으면 그 책이 맡는 장르(고른 장르 중 그 책이 가진 가장 높은 순위)의 점수, 그 장르 점수가 없으면 추천에서 뺌. 장르를 안 골랐으면 그 책이 가진 장르 점수들의 평균. 수요 줄이 없는 LOW 책(실데이터 233권)은 추천에서 빠지지만 `books`에서 지우지 않습니다 → 나중에 줄이 생기면 자동으로 후보
 
-### 실데이터 불러오기 (L6, 책 → 수요 순서)
+### 실데이터 불러오기 (L8: create_tables → 도서 마스터 → 통합 수요. 명령 · SHA · 기대 숫자는 `backend/README.md` "L8 데이터 적재 안내")
+- 도서: 머리줄 정확히 65칸, major 1번 필수 · 중간 빈칸 · GB 밖 · 중복 → 오류, 옛(L6) 책 CSV 면 안내하고 멈춤. 추가/갱신만(지우지 않음), 결과에 바뀌는 칸별 권수
+- 수요: 점수 빈 값 · 숫자 아님 · NaN · inf · 음수 → 오류, 한 파일 한 판, 책 표에 없음 · LOW/HIGH 다름 → 줄 오류, 책 표가 새 판이 아니거나 장르 버튼 없는 LOW 책 → "도서 마스터를 먼저 적재해 주세요". `--dry-run` 에 "점수 있는 LOW 인데 GB 없는 책 수"(0이어야 정상). 표 전체 교체
+
+### (옛) 실데이터 불러오기 (L6, 책 → 수요 순서)
 - 책: `python -m scripts.load_books_csv <파일> [--dry-run] [--expect-sha256 64글자]`
   - 13칸 · ISBN 13자리 · 파일 안 중복 · 필수 칸 · 길이 · JSON 배열 · 세부 장르 14개 안 · LOW/HIGH · 판 하나 검사 → 한 줄이라도 오류면 아무것도 안 씀
   - **추가/갱신만, 지우지 않음** → 내 책장이 가리키는 책 안전, 다시 돌려도 같은 결과("그대로 8731"). `MAPO_CENTRAL` 소장 연결

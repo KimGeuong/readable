@@ -1,5 +1,7 @@
 # AI팀 연동 가이드 — 진짜 취향 모델 · 수요 CSV 붙이기
 
+> **11/30 L8 (`survey-v4`) — 가장 최근 변경**: ① 취향 값은 **PM 버튼 30개의 `button_id`** — `genres` = 장르 `GB01`~`GB07`, `moods` = **스토리** `SB01`~`SB11`, `keywords` = **소재** `MB01`~`MB12` (칸 이름 · JSON 모양은 그대로, 옛 14장르 이름 · 분위기 · 주제 ID 는 이제 오지 않음) ② 장르를 고르면 **버튼마다 따로** 부르고 `genres` 에는 **버튼 ID 하나** ③ 표준 태그 200개(`backend/app/standard_tags.py`)를 어떻게 쓸지는 AI 쪽 몫 (Mock 은 버튼의 태그 단어로 책을 찾음) ④ 수요는 **책 하나에 점수 하나 = PM 월간 대출량 예측**(0~1 확률 아님, 0 이상 실수), 점수 없는 책은 추천에서 빠짐 (2-1 · 4-4)
+>
 > **11/29 L6 (`realdata-v3`)**: ① 분위기 · 주제는 **ID**로 보냅니다(`warm_comforting`, `family` …) ② 사용자 문장이 없으면(설문만) **`query: ""`** — 만든 문장을 넣지 않음 ③ 세부 장르를 고르면 **장르마다 따로 부름**(최대 3번) ④ 실데이터 수요는 **(책, 장르)마다** 점수 — 백엔드가 고름 ⑤ 실데이터 책 8,731권(추천 후보는 LOW 중 수요가 있는 3,855권). 요청 · 응답 **JSON 모양은 그대로** (2-1 · 3장 · 4-4)
 >
 > **11/26 노션 초안 이름으로 변경** (L5, `genre14` 브랜치): 요청 · 응답 칸 이름을 PM 노션 "취향 기반 도서 추천 AI 개발" 7번 "API 입출력 명세(협의용 초안)"에 맞췄습니다. 옛 이름(`answers` · `preferences` · `max_candidates` / `items` · `taste_score` · `keywords` · `inference_ms`)은 이제 **거절**됩니다.
@@ -20,10 +22,11 @@
                                          ├ ⓪ build_taste_request (설문 + 추가 질문 답 → 노션 6칸)
                                          ├ ① TasteModel.candidates()   ← 여기만 진짜 모델로 바꿈 (JSON 그대로 돌려줌)
                                          │    L6: 장르를 골랐으면 장르마다 한 번씩 (genres=[그 장르]) → 같은 ISBN 은 한 번만
+                                         │    L8: 장르 = 버튼 ID 하나 (genres=["GB03"])
                                          ├ ② 응답 검사 (하나라도 틀리면 전체 거절 → 503)
                                          ├ ③ 소장 · 인기 제외 · HIGH 제외 · 장르 · 도서관 거르기
                                          ├ ④ 수요 점수 합치기 (수요 없는 책 제외)
-                                         │    실데이터: genre_demand_scores (맡는 장르 점수 / 장르 0개면 평균), [샘플]: demand_scores
+                                         │    실데이터(L8): genre_demand_scores 의 책 점수 하나 (월간 대출량 예측), [샘플]: demand_scores
                                          ├ ⑤ 최종 = 0.8 × preference_score + 0.2 × 수요
                                          └ ⑥ 장르 골랐으면 genre_fill(5 / 3·2 / 3·1·1), 아니면 점수 순 top_k권 + 추천 이유
 ```
@@ -73,29 +76,34 @@ if name == "azure_ml":
 > - 백엔드는 받은 후보를 합칠 때 **같은 ISBN은 한 번만** 남깁니다(먼저 부른 = 더 높은 순위 장르 쪽 점수). 한 번이라도 응답이 약속과 다르면 전체를 버리고 503입니다.
 > - 이유: 실데이터에서 SF(1순위, LOW 48권) + 동화·그림책(LOW 1,023권)을 **한 번에** 보내면 후보 50권이 **전부 동화·그림책**이라 SF가 0권이 됐습니다. 장르마다 따로 부르면 장르마다 50권까지 받아서 3·2 / 3·1·1 배분이 실제로 됩니다.
 
-예 1) 설문만 — 장르 2개 · 분위기 1개 · 주제 1개 → **요청 2번** (장르만 다름)
+예 1) 설문만 — 장르 2개 · 스토리 1개 · 소재 1개 → **요청 2번** (장르만 다름, L8 버튼 ID)
 ```json
-{"query": "", "genres": ["성장·가족"], "moods": ["warm_comforting"], "keywords": ["family"], "exclude_genres": [], "top_k": 50}
-{"query": "", "genres": ["일상·힐링"], "moods": ["warm_comforting"], "keywords": ["family"], "exclude_genres": [], "top_k": 50}
+{"query": "", "genres": ["GB05"], "moods": ["SB07"], "keywords": ["MB02"], "exclude_genres": [], "top_k": 50}
+{"query": "", "genres": ["GB06"], "moods": ["SB07"], "keywords": ["MB02"], "exclude_genres": [], "top_k": 50}
 ```
 예 2) 문장 + 추가 질문 답 (장르 없음) → **요청 1번**
 ```json
-{"query": "재미있는 책 비 오는 날", "genres": [], "moods": ["bright_humorous"], "keywords": ["family", "growth_identity"], "exclude_genres": [], "top_k": 50}
+{"query": "재미있는 책 비 오는 날", "genres": [], "moods": ["SB08"], "keywords": ["MB02", "MB03"], "exclude_genres": [], "top_k": 50}
 ```
 
 | 칸 | 타입 | 범위 · 규칙 (백엔드가 이미 검사한 값, `build_taste_request`가 만듦) |
 |---|---|---|
 | `query` | 문자열 | 사용자가 쓴 **원문**(1~500자). 추가 질문에 **직접 입력**한 글이 있으면 원문 뒤에 띄어쓰기로 붙임. **L6: 문장 없이 설문만 왔으면 빈 글자 `""`** ("취향 선택: …" 같은 만든 문장을 넣지 않음 — 모델이 사용자 말로 착각하지 않게) |
-| `genres` | 문자열 목록 | **L6: 장르를 골랐으면 늘 1개**(장르마다 따로 부름, 순위 순서로), 안 골랐으면 `[]`. 아래 14개 이름 중에서만 |
-| `moods` | 문자열 목록 (ID) | 설문 분위기 + 추가 질문 mood 답, 중복 제거 · 순서 유지. 아래 9개 **ID** 중에서만 |
-| `keywords` | 문자열 목록 (ID) | 설문 관심 주제 + 추가 질문 theme 답, 중복 제거 · 순서 유지. 아래 16개 **ID** 중에서만 |
+| `genres` | 문자열 목록 (`button_id`) | **장르를 골랐으면 늘 1개**(버튼마다 따로 부름, 순위 순서로), 안 골랐으면 `[]`. **L8: 장르 버튼 `GB01`~`GB07`** 중에서만 |
+| `moods` | 문자열 목록 (`button_id`) | 설문 **스토리** + 추가 질문 mood 답, 중복 제거 · 순서 유지. **L8: `SB01`~`SB11`** 중에서만 |
+| `keywords` | 문자열 목록 (`button_id`) | 설문 **소재** + 추가 질문 theme 답, 중복 제거 · 순서 유지. **L8: `MB01`~`MB12`** 중에서만 |
 | `exclude_genres` | 문자열 목록 | **항상 `[]`** (이번엔 기능 없음, PM 확정). 칸은 보냄 |
 | `top_k` | 정수 | 항상 50 (장르마다 50) |
 
-- **세부 장르 14개** (CSV `detailed_genres` 값 그대로, `·`은 가운뎃점 U+00B7, "문학 비평·작법"은 가운데 띄어쓰기 1칸): `로맨스` · `판타지·무협` · `SF` · `추리·스릴러` · `공포·호러` · `역사·전쟁` · `모험` · `성장·가족` · `일상·힐링` · `사회·심리` · `동화·그림책` · `에세이·기록` · `시·희곡` · `문학 비평·작법`
-- **분위기 9개 ID** (PM 설문 v3): `warm_comforting` · `bright_humorous` · `calm_lyrical` · `moving` · `romantic` · `tense_immersive` · `dark_heavy` · `mysterious_imaginative` · `thought_provoking`
-- **관심 주제 16개 ID**: `love_romance` · `family` · `friendship_relationships` · `growth_identity` · `mind_emotions` · `everyday_life` · `loss_mortality` · `work_school_career` · `social_issues` · `history` · `travel_adventure` · `nature_animals` · (extra) `science_future` · `crime_mystery` · `magic_imagination` · `literature_arts`
-- 표시 글자 · 단서 단어(`cue_terms`)는 `backend/app/preferences.py`(원본: PM `survey_options_validated_or_draft.json`, SHA-256 `03dbb3ee…8650`). 분위기 · 주제로 후보를 **거르지 말고** 점수에만 반영해 주세요 (PM 규격)
+**L8 버튼 30개** (PM `C:\dev\v4\읽어볼래_취향버튼_30.csv`, 서버 상수 `backend/app/preferences.py`, 원본 대조 `tests/test_survey_v4.py`)
+- **장르 7** (`genres`): `GB01` 로맨스 · `GB02` 추리·스릴러 · `GB03` 판타지·SF · `GB04` 역사·시대물 · `GB05` 일반 문학 · `GB06` 에세이 · `GB07` 기타 문학 형식
+- **스토리 11** (`moods`): `SB01` 성장·인생 · `SB02` 사랑·연애 · `SB03` 관계·갈등 · `SB04` 사건·범죄 · `SB05` 판타지·모험 · `SB06` 경험·실화 · `SB07` 따뜻하고 편안한 분위기 · `SB08` 즐겁고 설레는 분위기 · `SB09` 슬프고 감성적인 분위기 · `SB10` 긴장감 있고 어두운 분위기 · `SB11` 비판적 이야기
+- **소재 12** (`keywords`): `MB01` 사랑·연애 · `MB02` 가족·인간관계 · `MB03` 자아·심리 · `MB04` 일상·취미·생활 · `MB05` 추리·범죄 소재 · `MB06` 판타지·초자연적 존재 · `MB07` 과학·미래사회 · `MB08` 사회문제·가치관 · `MB09` 역사·시대적 배경 · `MB10` 공간·생활 배경 · `MB11` 인물·직업 · `MB12` 기타 관심 소재
+- **"사랑·연애"는 `SB02`(스토리, `moods` 칸)와 `MB01`(소재, `keywords` 칸) 두 개** — 글자로 구분하지 말고 ID 로
+- **책이 장르 버튼에 속함** = 도서 마스터 `major_1~3_genre_id` (백엔드 `books.major_genre_ids_json`). 백엔드는 이 기준으로 배분하므로, 모델도 `genres=["GB03"]`이면 이 기준으로 GB03 에 속하는 책에서 후보를 주면 됩니다
+- **표준 태그 200개**(`backend/app/standard_tags.py`, 원본 `읽어볼래_표준태그_200.csv`): 버튼마다 붙은 태그(대표 이름 · 다른 말). 백엔드 Mock 은 이 단어로 책 제목 · 소개 · 키워드를 찾지만, **진짜 모델에서 태그를 어떻게 쓸지는 AI 쪽 몫**입니다 (작업지시서 L8 0-4)
+- 스토리 · 소재로 후보를 **거르지 말고** 점수에만 반영해 주세요 (PM 규격, L6 그대로)
+- (L6 의 세부 장르 14개 · 분위기 9 · 주제 16 ID 는 L8 부터 오지 않습니다 — 서버가 422 로 막음)
 - **보내지 않는 것**: 옛 `genre`(KDC) 칸 · 도서관(`lib_codes`) · 수요 점수 — 백엔드가 응답을 받은 뒤 우리 규칙으로 거르고 합칩니다 (3장). 모델은 대출 이력 · 수요를 쓰지 않습니다
 
 ### 2-2. 응답 (모델 → 백엔드, 이 모양만 받음)
@@ -240,7 +248,17 @@ docker compose exec api python -m scripts.load_demand_csv demand.csv           #
 
 통과하면: `검사 통과: N줄` · `우리 DB에 없는 책이라 건너뛴 줄: N개` · `demand_scores 표를 새 파일로 교체했어요: N줄` (`--dry-run`이면 `[dry-run] 쓸 줄 N개 — 실제로는 쓰지 않았어요.`)
 
-### 4-4. L6 실데이터: 장르별 수요 CSV (`genre_demand_scores`)
+### 4-4. L8 실데이터: PM 통합 수요 파일 → `genre_demand_scores` (11/30, 지금 기준)
+
+- 파일: `book_demand_integrated_rank_2026.csv` (PM 최종 데이터, 8,490줄, **책 하나에 한 줄**). 점수 칸 = **`predicted_monthly_demand_selected`** (선택 모델 `history_holdings_only`, **월간 대출량 예측 — 0~1 확률이 아님**). weighted 점수 · 순위 칸은 쓰지 않음
+- 표는 L6 그대로이고 **넣는 값만 바뀜** (결정기록 L8 ⑤ ⑥):
+  - `genre` = 장르 버튼 ID (책의 `major_genre_ids_json`, 도서 마스터 major_1~3). 한 책이 버튼 2개면 두 줄, **두 줄의 점수는 같음**
+  - `demand_percentile_within_genre`: **이름은 percentile이지만 값은 월간 대출량 예측(0 이상 실수)**
+  - **점수가 없는 책은 줄이 없음 (0으로 채우지 않음)** → 추천에서 빠짐. HIGH 책도 넣지 않음
+- 백엔드는 책마다 이 점수 **하나**를 "수요"로 씀 (장르와 상관없이, 장르 평균 없음). 실데이터 LOW 3,854권: 중앙값 0 · 상위 25% 0.18 · 최대 1.53 → 최종 점수가 1을 조금 넘을 수 있음(최대 약 1.11, 화면엔 안 보임)
+- 명령 · 순서 · SHA 는 `backend/README.md` "L8 데이터 적재 안내" (도서 마스터 먼저 → 수요)
+
+### 4-4-옛. L6 실데이터: 장르별 수요 CSV (`genre_demand_scores`) — L8 부터 쓰지 않음 (기록용)
 
 위 4-1~4-3은 L4 · [샘플]용 단일 점수 파일입니다. **실데이터 수요는 PM v3 모양**(책 · 장르마다 한 줄)이고 표 · 로더가 따로 있습니다 (`docs/DB구조.md` 10장, 결정기록 L6 ⑥⑧⑫).
 
@@ -251,13 +269,7 @@ isbn13,genre,demand_percentile_within_genre,genre_candidate_count,demand_model_v
 - `demand_percentile_within_genre`: 같은 장르 안 상대 수요 위치 **0~1 (확률 아님)** — 최종 점수의 "수요"로 씀
 - 한 파일 = 한 판: 버전 칸 6개(`demand_model_version` · `ranking_population_id` · `dataset_version` · `normalization_version` · `as_of_date` · `prediction_period`)는 모든 줄이 같은 값. `dataset_version`은 책 표와 같아야 함
 - 책 표에 없는 책 · LOW가 아닌 책 · **그 책의 장르가 아닌** `genre` 는 **오류**(L4 로더처럼 건너뛰지 않음)
-- 명령 (책을 먼저 불러온 뒤):
-  ```powershell
-  cd C:\dev\readable\backend
-  .venv\Scripts\python -m scripts.load_genre_demand_csv "<파일>" --dry-run   # 검사만
-  .venv\Scripts\python -m scripts.load_genre_demand_csv "<파일>"             # 표 전체 교체
-  ```
-- 지금 파일: `demand_scores_LOW_by_genre_STAGING_REVIEW_ONLY.csv` 3,886줄 · 3,855권. **STAGING(검증 전)이라 운영 VM에는 넣지 않음** (PM)
+- (L6 당시) 파일: `demand_scores_LOW_by_genre_STAGING_REVIEW_ONLY.csv` 3,886줄 · 3,855권. L8 부터 로더는 이 모양을 "옛(L6) 수요 CSV 형식"으로 알려 주고 멈춤
 
 ---
 

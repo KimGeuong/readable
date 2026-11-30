@@ -215,7 +215,8 @@ class Clarifier(Protocol):
 - 질문 id·선택지를 바꾸려면 `preferences.py`와 화면 상수를 같이 바꿔야 합니다 (입력 검사가 이 목록을 씀)
 
 ### 9-3. 취향 항목 목록
-- 서버: `backend/app/preferences.py` 한 곳 (`PREFERENCE_GROUPS` **L5부터 3묶음**(genres 14 · moods 8 · topics 6, 이전 5묶음), `GENRES`, `GENRE_MAX=3`, `CLARIFY_QUESTIONS` 2개). 목록은 `docs/API명세.md` 10-3
+- **L8(11/30): PM 취향 버튼 30개** — `genres` 장르 7(`GB01`~) · `moods` 스토리 11(`SB01`~) · `topics` 소재 12(`MB01`~), 모두 버튼 ID 로 주고받음 (칸 이름 그대로). 추가 질문 mood = 스토리 버튼, theme = 소재 버튼. 버튼마다 표준 태그(`backend/app/standard_tags.py`, 200개). 목록 · 예시는 `docs/API명세.md` 10장, AI 쪽 요청은 `docs/AI팀_연동가이드.md` 2-1
+- 서버: `backend/app/preferences.py` 한 곳 (`PREFERENCE_GROUPS` **L5부터 3묶음**(L5 genres 14 · moods 8 · topics 6 → L6 14 · 9 · 16 → **L8 7 · 11 · 12**), `GENRE_MAX=3`, `CLARIFY_QUESTIONS` 2개). 목록은 `docs/API명세.md` 10-3
 - 화면: `frontend/src/constants/preferences.ts` (3단계에서 만듦, "백엔드와 같아야 함" 주석)
 
 ### 9-4. 추천기에 넘기는 것 (임시, L3)
