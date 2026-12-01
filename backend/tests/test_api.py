@@ -30,7 +30,7 @@ def test_recommend_형식(client):
     books = r.json()["books"]
     assert len(books) == 2
     for b in books:
-        assert set(b) == {"isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url"}  # L9: hashtags · L9.1: cover_url 추가
+        assert set(b) == {"isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url", "reason_detail"}  # L9: hashtags · L9.1: cover_url · L9.3: reason_detail 추가
         for h in b["holdings"]:
             assert set(h) == {"lib_code", "homepage"}
 
@@ -69,7 +69,7 @@ def test_recommend_장르_별칭(client):
     assert isbns_of(by_alias) == [B1]
     assert by_alias.json() == by_code.json()
     for b in by_alias.json()["books"]:
-        assert set(b) == {"isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url"}  # L9: hashtags · L9.1: cover_url 추가
+        assert set(b) == {"isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url", "reason_detail"}  # L9: hashtags · L9.1: cover_url · L9.3: reason_detail 추가
 
 
 def test_recommend_장르_숫자(client):

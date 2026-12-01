@@ -42,12 +42,25 @@ def pick_hashtags(tags: list[tuple[str, str]]) -> list[str]:
     return [TAGS_BY_ID[tag_id].hashtag for tag_id, _ in usable[:MAX_HASHTAGS]]
 
 
-def get_hashtags(db: Session, isbns: list[str]) -> dict[str, list[str]]:
-    """여러 책의 해시태그를 한 번에 조회 → {isbn13: ["#…", …]} (태그 없는 책은 빈 목록)"""
+def get_book_tags(db: Session, isbns: list[str]) -> dict[str, list[tuple[str, str]]]:
+    """여러 책의 태그를 한 번에 조회 → {isbn13: [(tag_id, tag_status), …]} (태그 없는 책은 빈 목록)
+
+    L9.3: 해시태그와 추천 이유(reasons.py)가 같은 조회 결과를 쓴다 (book_tags 표를 두 번 읽지 않게)
+    """
     tags: dict[str, list[tuple[str, str]]] = {isbn: [] for isbn in isbns}
     if not isbns:
         return {}
     rows = db.execute(select(BookTag.isbn13, BookTag.tag_id, BookTag.tag_status).where(BookTag.isbn13.in_(isbns)))
     for isbn13, tag_id, status in rows:
         tags[isbn13].append((tag_id, status))
+    return tags
+
+
+def hashtags_from(tags: dict[str, list[tuple[str, str]]]) -> dict[str, list[str]]:
+    """get_book_tags 결과 → {isbn13: ["#…", …]}"""
     return {isbn: pick_hashtags(book_tags) for isbn, book_tags in tags.items()}
+
+
+def get_hashtags(db: Session, isbns: list[str]) -> dict[str, list[str]]:
+    """여러 책의 해시태그를 한 번에 조회 → {isbn13: ["#…", …]} (태그 없는 책은 빈 목록)"""
+    return hashtags_from(get_book_tags(db, isbns))

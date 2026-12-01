@@ -44,6 +44,9 @@ export interface RecommendedBook {
   hashtags: string[]
   /** L9.1: 표지 주소 (서버가 https · 허용 호스트 4곳으로 정리한 값). null 이면 기본 표지. 옛 서버 응답엔 칸이 없을 수 있어 ? */
   cover_url?: string | null
+  /** L9.3: 상세 화면용 이유 1~2문장. 실데이터 책은 글자(근거가 없으면 reason 과 함께 ""), [샘플] 책은 null → 상세는 reason.
+   *  옛 서버 응답엔 칸이 없을 수 있어 ? */
+  reason_detail?: string | null
 }
 
 /** schemas.RecommendResponse: POST /api/recommend 응답 */

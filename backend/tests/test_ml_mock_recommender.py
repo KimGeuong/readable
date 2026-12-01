@@ -396,7 +396,7 @@ def test_API_ml_mock_결과와_이유(ml_mock_client, ml_mock_db_factory):
     assert all(b["reason"] == DEFAULT_REASON.format(q=query) for b in books[1:])  # 키워드 없음 → 기본 문장
     assert {b["isbn13"] for b in books} == {B1, B2, B3}
     for b in books:
-        assert set(b) == {"isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url"}  # 응답 모양 그대로 (L9: hashtags · L9.1: cover_url 추가)
+        assert set(b) == {"isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url", "reason_detail"}  # 응답 모양 그대로 (L9: hashtags · L9.1: cover_url · L9.3: reason_detail 추가)
 
 
 def test_API_ml_mock_로그에_문장_답_설문이_없음(ml_mock_client, ml_mock_db_factory, caplog):

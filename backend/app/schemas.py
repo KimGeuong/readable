@@ -222,6 +222,10 @@ class RecommendedBook(BaseModel):
     # L9.1: 표지 주소 (서버가 app/covers.py 에서 https · 허용 호스트로 정리한 값). 못 쓰면 null → 화면은 기본 표지
     # 기존 칸 뒤에 "추가만" (결정기록 L9.1 ②)
     cover_url: str | None = None
+    # L9.3: 상세 화면용 이유 1~2문장 (결정기록 L9.3 ①). 기존 칸 뒤에 "추가만"
+    #   실데이터 책: reason = 카드 1문장, reason_detail = 상세 문장. 근거가 없으면(R10) 둘 다 "" → 화면이 이유를 숨김
+    #   [샘플] 책: null (상세는 지금처럼 reason 을 보여 줌)
+    reason_detail: str | None = None
 
 
 class RecommendResponse(BaseModel):

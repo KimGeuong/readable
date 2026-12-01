@@ -27,7 +27,8 @@ interface Props {
   book: RecommendedBook
   /** 몇 번째 추천인지 (1부터) */
   rank: number
-  /** 카드를 눌렀을 때: 책 번호 + 추천 이유 (상세 화면의 "이 책을 추천한 이유" 상자에 쓰려고 같이 넘긴다) */
+  /** 카드를 눌렀을 때: 책 번호 + 상세 화면용 추천 이유 (상세 화면의 "이 책을 추천한 이유" 상자에 쓰려고 같이 넘긴다)
+   *  L9.3: reason_detail 이 있으면 그것(1~2문장), 없으면(null · 옛 응답) 카드의 reason */
   onSelect: (isbn13: string, reason: string) => void
   /** 내 책장에 담겨 있는지 */
   saved: boolean
@@ -39,12 +40,14 @@ interface Props {
 export function BookCard({ book, rank, onSelect, saved, saving, onToggleSave }: Props) {
   // 추천 이유가 빈 글자이거나 공백뿐이면 이유 줄을 숨긴다 (앞뒤 공백을 지운 뒤 판단)
   const reason = book.reason.trim()
+  // L9.3: 상세 화면에 넘길 이유. 빈 글자("")는 "숨김"이라 그대로 넘긴다 (?? 는 null · undefined 일 때만 reason 으로)
+  const detailReason = (book.reason_detail ?? book.reason).trim()
   // 해시태그: 빈 글자는 빼고 최대 3개 (칸이 없는 옛 서버 응답이면 빈 목록으로)
   const hashtags = (book.hashtags ?? []).filter((tag) => tag.trim() !== '').slice(0, MAX_HASHTAGS)
 
   return (
     <li className="card-item">
-      <button type="button" className="card" onClick={() => onSelect(book.isbn13, reason)}>
+      <button type="button" className="card" onClick={() => onSelect(book.isbn13, detailReason)}>
         {/* 화면에는 숫자만, 화면 낭독기는 "추천 1위"로 읽는다 */}
         <span className="card-rank">
           <span className="visually-hidden">추천 </span>

@@ -149,7 +149,7 @@ def test_API_기본_mock은_샘플_책이라_빈_목록_기존_칸_그대로(tag
     books = _post(factory, monkeypatch, "mock", {"query": "모험"})["books"]
     assert books
     for b in books:
-        assert set(b) - {"hashtags", "cover_url"} == OLD_KEYS  # 기존 칸 그대로 + 새 칸 (L9.1: cover_url 도 추가, 김경 12/01 허락)
+        assert set(b) - {"hashtags", "cover_url", "reason_detail"} == OLD_KEYS  # 기존 칸 그대로 + 새 칸 (L9.1: cover_url · L9.3: reason_detail 도 추가)
         assert list(b).index("hashtags") == len(OLD_KEYS)  # hashtags 는 기존 칸 바로 뒤 (기존 칸 순서 그대로)
         assert b["hashtags"] == []
 

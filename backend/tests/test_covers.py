@@ -127,7 +127,7 @@ def test_추천_응답에_정리된_표지_주소(covered, monkeypatch):
     assert by_isbn[isbns["evil"]] is None    # 허용 밖 호스트
     assert by_isbn[isbns["none"]] is None    # 빈 값
     for b in books:
-        assert list(b) == RECOMMEND_OLD_KEYS + ["cover_url"]  # 기존 칸 · 순서 그대로, 새 칸은 맨 끝
+        assert list(b) == RECOMMEND_OLD_KEYS + ["cover_url", "reason_detail"]  # 기존 칸 · 순서 그대로, 새 칸은 맨 끝 (L9.3: reason_detail)
 
 
 def test_기본_mock_샘플_책은_null(covered, monkeypatch):
@@ -135,7 +135,7 @@ def test_기본_mock_샘플_책은_null(covered, monkeypatch):
     books = _call(factory, monkeypatch, "mock", "POST", "/api/recommend", {"query": "모험"})["books"]
     assert books
     assert all(b["title"].startswith("[샘플]") and b["cover_url"] is None for b in books)
-    assert all(list(b) == RECOMMEND_OLD_KEYS + ["cover_url"] for b in books)
+    assert all(list(b) == RECOMMEND_OLD_KEYS + ["cover_url", "reason_detail"] for b in books)  # L9.3: reason_detail 맨 끝
 
 
 @pytest.mark.parametrize("name, expected", [("https", ALADIN), ("http", ALADIN), ("evil", None), ("none", None)])

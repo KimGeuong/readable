@@ -10,7 +10,12 @@ L3(추가 질문·취향 설문)에서 추가한 것 — 선택 칸 answers · p
   - preferences(세부 장르 · 분위기 · 주제): 거르지 않고 칸 그대로 추천기에 넘긴다 (context)
     L5(11/26): 언어권·형식 거르기(literature_rules.py)는 설문에서 빠져서 삭제했다
   - 둘이 같이 오면 둘 다 추천기에 넘긴다
-  - 기본 추천 이유(make_reason)는 원문 query 로 만든다
+  - 기본 추천 이유(make_reason)는 원문 query 로 만든다 ([샘플] 책만, L9.3)
+L9.3(12/02): 실데이터 책의 이유는 router 가 PM 문장 틀로 만든다 (app/reasons.py, 결정기록 L9.3 ①~⑦)
+  - 재료: 책의 태그(book_tags, 해시태그와 같은 조회) · 장르 버튼 · 사용자가 직접 고른 버튼(설문 → 추가 질문 답)
+  - reason = 카드 1문장, reason_detail = 상세 문장. 근거가 없으면 둘 다 "" (화면이 숨김). 추천기가 준 이유는 쓰지 않음
+  - R09(의미 검색 문장)는 추천기가 semantic_reason=True(ai) 이고 입력 문장(원문 · 추가 질문 직접 입력)이 있을 때만
+  - [샘플] 책은 지금 그대로 (추천기 이유 또는 make_reason, reason_detail = null)
   ⚠️ 검색 문장·답·설문은 저장하지 않고 로그에도 남기지 않는다
 """
 from fastapi import APIRouter, Depends, HTTPException
@@ -19,12 +24,13 @@ from sqlalchemy.orm import Session
 from app import crud
 from app.covers import clean_cover_url
 from app.db import get_db
-from app.hashtags import get_hashtags
+from app.hashtags import get_book_tags, hashtags_from
 from app.models import Book
 from app.preferences import CLARIFY_QUESTIONS_BY_ID, label_of
-from app.recommender import RecommendContext, Recommender, get_recommender, reason_label
+from app.reasons import Selection, build_reason
+from app.recommender import RecommendContext, Recommender, get_recommender, json_list, reason_label
 from app.schemas import ClarifyAnswer, RecommendedBook, RecommendRequest, RecommendResponse
-from app.taste_model import TasteOutputError
+from app.taste_model import TasteOutputError, build_taste_request
 
 router = APIRouter(prefix="/api")
 
@@ -93,23 +99,38 @@ def recommend(
     isbns = [r.isbn13 for r in recs]
     books = crud.get_books(db, isbns)
     holdings = crud.get_holdings(db, isbns, req.lib_codes)
-    hashtags = get_hashtags(db, isbns)  # L9: 책마다 해시태그 (mock · ml_mock 모두 여기서 같은 함수로)
+    tags = get_book_tags(db, isbns)  # L9.3: 해시태그와 이유가 같은 조회 결과를 씀
+    hashtags = hashtags_from(tags)  # L9: 책마다 해시태그 (mock · ml_mock 모두 여기서 같은 함수로)
+
+    # L9.3: 이유 재료 — 직접 고른 버튼(추천에 쓴 것과 같은 순서) · R09 를 쓸 수 있는지
+    taste_request = build_taste_request(context.query, context.answers, context.preferences)
+    selection = Selection.from_request(taste_request)
+    semantic = getattr(recommender, "semantic_reason", False) and bool(taste_request.query)
 
     results = []
     for r in recs:  # 추천기가 정한 순서(점수 순)를 그대로 유지
         book = books.get(r.isbn13)
         if book is None:
             continue  # 추천기가 DB에 없는 책을 주면 건너뜀 (AI 교체 대비 안전장치)
+        if book.source_group is None:
+            # [샘플] 책: 지금 그대로 — 추천기가 이유를 줬으면 글자 그대로, 없거나 공백뿐이면 기본 문장 (원문 query)
+            reason = r.reason if has_text(r.reason) else make_reason(query, book)
+            reason_detail = None
+        else:
+            # 실데이터 책: PM 문장 틀 (근거가 없으면 둘 다 "" → 화면이 숨김)
+            text = build_reason(book.isbn13, json_list(book.major_genre_ids_json), tags.get(r.isbn13, []),
+                                selection, semantic)
+            reason, reason_detail = text.short, text.detail
         results.append(
             RecommendedBook(
                 isbn13=book.isbn13,
                 title=book.title,
                 score=r.score,
-                # 추천기가 이유를 줬으면 그것을 글자 그대로, 없거나 공백뿐이면 기본 문장을 사용 (원문 query)
-                reason=r.reason if has_text(r.reason) else make_reason(query, book),
+                reason=reason,
                 holdings=holdings[r.isbn13],
                 hashtags=hashtags.get(r.isbn13, []),
                 cover_url=clean_cover_url(book.cover_image_url),  # L9.1: DB 원본을 정리해서 (못 쓰면 None)
+                reason_detail=reason_detail,  # L9.3
             )
         )
     return RecommendResponse(books=results)

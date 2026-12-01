@@ -95,7 +95,7 @@ def test_reason_있으면_사용_없으면_기본문장(client):
     assert books[1]["reason"].startswith("[샘플] '모험'")  # 기본 문장
     # 응답 형식은 그대로
     for b in books:
-        assert set(b) == {"isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url"}  # L9: hashtags · L9.1: cover_url 추가
+        assert set(b) == {"isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url", "reason_detail"}  # L9: hashtags · L9.1: cover_url · L9.3: reason_detail 추가
 
 
 # ---------- 인덱스 ----------

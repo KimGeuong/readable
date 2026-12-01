@@ -18,7 +18,8 @@
          여러 버튼에 속하는 책은 고른 버튼 중 가장 높은 순위가 맡고 한 번만)
        - 안 골랐으면: 장르 배분 없이 점수 순 top_k 권
      어느 쪽이든 같은 책은 한 번만, 최종 점수 ↓ → isbn ↑ (L6: 예전의 "취향 ↓" 단계는 뺌, 김경 결정 11/29)
-  이유 = matched_keywords 가 있을 때만. 앞머리는 [샘플] 책 "[샘플]", 실데이터 책 "[시험용]" (L6 7단계)
+  이유 = [샘플] 책만, matched_keywords 가 있을 때 "[샘플] 취향 키워드 …"
+       L9.3: 실데이터 책은 이유를 주지 않는다(None) → router 가 PM 문장 틀로 만든다 (예전 "[시험용]" 문장은 없앰)
 
 ⚠️ 로그에는 모델 · 데이터 버전 · 후보 수 · 걸린 시간 · 거절한 검사 이름만. 검색 문장 · 답 · 설문 · 키워드는 남기지 않는다.
 """
@@ -39,7 +40,6 @@ from app.recommender import (
     RecommendContext,
     filter_candidates,
     json_list,
-    reason_label,
 )
 from app.taste_model import TasteModel, TasteOutputError, TasteRequest, build_taste_request, check_taste_output
 
@@ -165,6 +165,8 @@ class MlMockRecommender:
     # ---- 아래 세 메서드는 L9.2 에서 나눔: ai 추천기(ai_recommender.py)가 이 부분만 바꿔 쓴다. ml_mock 동작은 그대로 ----
 
     log_name = "ml_mock"  # 로그 앞머리
+    # L9.3: 이유에 R09(의미 검색 문장)를 쓸 수 있는지. ml_mock 은 단어 겹침이라 의미 검색이 아님 → False (결정기록 L9.3 ④)
+    semantic_reason = False
 
     def _ask_all(self, db: Session, requests: list[TasteRequest]):
         """장르별 요청을 차례로 부르고 검사 (ml_mock: 가짜 모델이라 순서대로)"""
@@ -178,8 +180,11 @@ class MlMockRecommender:
         }
 
     def _reason(self, candidate, source_group: str | None) -> str | None:
-        """이유 앞머리: [샘플] 책은 [샘플], 실데이터 책은 [시험용] (L6 7단계). 키워드가 없으면 None → router 기본 문장"""
-        return make_ml_reason(candidate.matched_keywords, reason_label(source_group))
+        """[샘플] 책: 키워드 문장 (없으면 None → router 기본 문장)
+        실데이터 책: None — L9.3 부터 router 가 PM 문장 틀로 만든다 ([시험용] 문장 없앰)"""
+        if source_group is not None:
+            return None
+        return make_ml_reason(candidate.matched_keywords)
 
     @staticmethod
     def _requests_per_genre(request: TasteRequest) -> list[TasteRequest]:

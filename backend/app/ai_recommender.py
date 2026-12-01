@@ -13,7 +13,8 @@ ml_mock(MlMockRecommender)의 흐름을 그대로 쓰고 세 부분만 바꾼다
        - 수요: 모든 책이 같은 기준(월간 대출량 예측)이라 합친 후보 안에서 맞춘다
        - AI 취향 점수가 0.70~0.80에 몰려 있어서, 그냥 섞으면 수요가 순위를 정해 버리기 때문 (실데이터 숫자는 결정기록)
        - 소수 넷째 자리 (둘째 자리로 자르면 0~1 안에서 동점이 많아져 취향 순서가 isbn 순서로 바뀜)
-    3) 추천 이유: 모든 책에 PM 템플릿 R09 문장 (L9.3 전까지 임시, [시험용] 앞머리 없음)
+    3) 추천 이유: L9.3 부터 router 가 PM 문장 틀로 만든다 (L9.2 의 "모든 책 R09" 임시 문장은 없앰)
+       ai 는 의미 검색이라 semantic_reason = True → 입력 문장이 있고 다른 근거가 없으면 R09 (결정기록 L9.3 ④)
   AI 가 실패해도 ml_mock(가짜)으로 바꾸지 않는다 → 503
 
 ⚠️ 로그에는 호출 수 · 권수 · 걸린 시간 · 오류 종류만 (검색 문장 · 키 · AI 응답 내용 없음)
@@ -32,9 +33,6 @@ from app.taste_model import TasteRequest, TasteResponse
 
 logger = logging.getLogger(__name__)
 
-# PM 템플릿 R09 (김경 확인 12/01). ⚠️ L9.3 전까지만 쓰는 임시 문장
-#   PM 규칙상 R09 는 관련성이 확인됐을 때만 쓰는 문장인데, 지금은 확인 근거 없이 모든 책에 씀 (결정기록 L9.2 ⑥)
-AI_REASON = "입력하신 내용과 책 소개가 관련 있는 작품으로 찾았어요."
 SCORE_DIGITS = 4  # 최종 점수 소수 자리
 
 
@@ -65,6 +63,8 @@ class AiRecommender(MlMockRecommender):
     """진짜 취향 AI + 수요 점수 추천기 (Recommender 약속을 지킴)"""
 
     log_name = "ai"
+    # L9.3: 입력 문장을 AI 가 읽고 찾은 책 → R09 를 쓸 수 있음 (다른 근거가 없을 때만, 결정기록 L9.3 ④)
+    semantic_reason = True
 
     def __init__(self, client: AiTasteClient, taste_weight: float, demand_weight: float,
                  genre_fill: str = DEFAULT_GENRE_FILL, total_timeout: float = TOTAL_TIMEOUT_SECONDS):
@@ -113,7 +113,3 @@ class AiRecommender(MlMockRecommender):
             c.isbn13: round(self.taste_weight * c.preference_score + self.demand_weight * need[c.isbn13], SCORE_DIGITS)
             for c in candidates
         }
-
-    def _reason(self, candidate, source_group: str | None) -> str:
-        """모든 책에 R09 문장 (AI 응답에는 키워드가 없음, 진짜 AI 추천이라 [시험용] 없음)"""
-        return AI_REASON

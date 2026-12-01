@@ -1638,6 +1638,93 @@ try {
   await send('Fetch.disable')
   eventHandlers.splice(eventHandlers.indexOf(fakeCovers), 1)
 
+  // ===== L9.3: 추천 이유 카드 1문장 · 상세 문장 · 숨김 (real, 응답만 바꿔치기 — 백엔드 · DB 는 그대로) =====
+  // [샘플] 책은 reason_detail 이 null 이라, 브라우저가 받은 응답의 reason · reason_detail 칸만 실데이터 모양으로 바꾼다
+  //   1번: 가장 긴 카드 문장(59자) + 상세 2문장 / 2번: 근거 없음(둘 다 "" → 숨김) / 3번: HTML 모양 글자 (글자 그대로 보여야 함)
+  const L93_REASONS = [
+    ['다시 만나는 인물들의 이야기를 담은 기타 문학 형식 분류의 작품을 골랐어요.',
+      '다시 만나는 인물들의 이야기를 담은 기타 문학 형식 분류의 작품을 골랐어요. 세계의 종말 또는 그 이후를 소재로 하는 책이기도 해요.'],
+    ['', ''],
+    ['<b>굵게</b> 작품이라 추천했어요.', '<i>기울임</i> 작품이에요. <img src=x onerror=alert(1)> 책이기도 해요.'],
+  ]
+  const fakeReasons = async (m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const { requestId, request, responseHeaders } = m.params
+    if (request.method !== 'POST') return send('Fetch.continueRequest', { requestId })
+    const body = (await send('Fetch.getResponseBody', { requestId })).result
+    const data = JSON.parse(body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body)
+    ;(data.books ?? []).forEach((b, i) => { if (L93_REASONS[i]) [b.reason, b.reason_detail] = L93_REASONS[i] })
+    await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders, body: Buffer.from(JSON.stringify(data), 'utf8').toString('base64') })
+  }
+  eventHandlers.push(fakeReasons)
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/recommend', requestStage: 'Response' }] })
+  /** 결과 카드마다 이유 줄 글자 (줄이 없으면 null) */
+  const cardReasons = () => ev(`[...document.querySelectorAll('.card')].map(c => c.querySelector('.card-reason')?.textContent ?? null)`)
+  /** i 번째 카드를 눌러 상세로 → 이유 상자 글자(없으면 null) · 상자 안 HTML 요소 수 → 결과로 돌아옴 */
+  const detailReasonOf = async (i) => {
+    await ev(`document.querySelectorAll('.card')[${i}].click(), true`)
+    await waitFor(`!!document.querySelector('.detail-title')`)
+    const got = await ev(`(() => { const box = document.querySelector('.detail-reason'); return box ? { text: box.querySelector('p').textContent, tags: box.querySelectorAll('p *').length } : null })()`)
+    return got
+  }
+  const backToResults = async () => {
+    await clickText('.link-button', '결과로 돌아가기')
+    await waitFor(`document.querySelectorAll('.card').length === 3`)
+  }
+  await go(REAL)
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  const l93Cards = await cardReasons()
+  ok('[L9.3] 카드에는 이유 1문장만 (상세의 둘째 문장은 카드에 없음)', l93Cards[0] === L93_REASONS[0][0] && !(await ev(`document.querySelector('.card').textContent.includes('책이기도 해요')`)), JSON.stringify(l93Cards[0]))
+  ok('[L9.3] 근거가 없으면(이유 "") 카드에 이유 줄 없음 (나머지 카드는 있음)', l93Cards[1] === null && l93Cards[0] !== null && l93Cards[2] !== null, JSON.stringify(l93Cards))
+  ok(
+    '[L9.3] 카드 이유의 HTML 모양 글자는 글자 그대로 (b 요소 없음)',
+    l93Cards[2] === L93_REASONS[2][0] && (await ev(`document.querySelectorAll('.card-reason *').length === 0`)),
+    JSON.stringify(l93Cards[2]),
+  )
+  await shot('L9.3_reason_1280')
+  const detail0 = await detailReasonOf(0)
+  ok('[L9.3] 상세 "이 책을 추천한 이유" = reason_detail (1~2문장)', detail0?.text === L93_REASONS[0][1], JSON.stringify(detail0))
+  await shot('L9.3_reason_detail_1280')
+  await backToResults()
+  const detail1 = await detailReasonOf(1)
+  ok('[L9.3] 근거가 없으면 상세에 "이 책을 추천한 이유" 상자 없음', detail1 === null, JSON.stringify(detail1))
+  await backToResults()
+  const detail2 = await detailReasonOf(2)
+  ok(
+    '[L9.3] 상세 이유의 HTML 모양 글자도 글자 그대로 (i · img 요소 없음)',
+    detail2?.text === L93_REASONS[2][1] && detail2.tags === 0 && !(await ev(`!!document.querySelector('main img[src="x"]')`)),
+    JSON.stringify(detail2),
+  )
+  await viewport(375, 812)
+  await go(REAL)
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  await noHScroll('[L9.3] 긴 이유가 있는 결과', 375)
+  ok(
+    '[L9.3] 375px: 가장 긴 카드 이유도 카드 밖으로 넘치지 않음',
+    await ev(`[...document.querySelectorAll('.card')].every(c => { const box = c.getBoundingClientRect(); const r = c.querySelector('.card-reason')?.getBoundingClientRect(); return !r || (r.left >= box.left - 0.5 && r.right <= box.right + 0.5) })`),
+  )
+  await shot('L9.3_reason_375')
+  await detailReasonOf(0)
+  await noHScroll('[L9.3] 긴 상세 이유', 375)
+  await shot('L9.3_reason_detail_375')
+  await viewport(1280, 900)
+  await send('Fetch.disable')
+  eventHandlers.splice(eventHandlers.indexOf(fakeReasons), 1)
+  // mock 모드: [샘플] 책은 reason_detail 이 null → 상세는 카드 이유 그대로 (지금과 같음)
+  await go(MOCK)
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length > 0`)
+  const mockCardReason = (await texts('.card-reason'))[0]
+  await ev(`document.querySelector('.card').click(), true`)
+  await waitFor(`!!document.querySelector('.detail-title')`)
+  ok(
+    '[L9.3] mock: [샘플] 이유 그대로, 상세 이유 = 카드 이유 (reason_detail null)',
+    mockCardReason?.startsWith("[샘플] '모험' 요청에 대한 임시 추천입니다") && (await texts('.detail-reason p'))[0] === mockCardReason,
+    JSON.stringify(mockCardReason),
+  )
+
   // =====================================================================
   // 로그인 L1 (11단계에서 새로 추가. 위의 기존 48개는 그대로)
   //   - 가짜(mock) 서버에서 확인한다: 페이지를 다시 열면 가짜 계정·책장이 사라지므로 실제 DB에 아무것도 쌓이지 않음

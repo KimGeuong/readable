@@ -166,6 +166,7 @@ export async function recommend(req: RecommendRequest): Promise<RecommendRespons
       holdings: holdingsOf(b.isbn13, req.lib_codes),
       hashtags: [], // L9: [샘플] 책은 태그가 없음 (백엔드 기본 mock 추천기와 같음) → 카드에 해시태그 줄 없음
       cover_url: null, // L9.1: [샘플] 책은 표지 주소가 없음 (백엔드와 같음) → 기본 표지
+      reason_detail: null, // L9.3: [샘플] 책은 상세 이유가 따로 없음 (백엔드와 같음) → 상세는 reason 그대로
     }))
     .sort((a, b) => b.score - a.score || a.isbn13.localeCompare(b.isbn13))
     .slice(0, topK)

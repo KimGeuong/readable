@@ -525,16 +525,21 @@ def test_API_ml_mock_취향만으로_실데이터_추천(real_factory, monkeypat
     assert r.status_code == 200 and plain.status_code == 200
     books = r.json()["books"]
     assert len(books) == 5
-    assert all(set(b) == {"isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url"} for b in books)  # 응답 모양 그대로 (L9: hashtags · L9.1: cover_url 추가)
+    assert all(set(b) == {"isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url", "reason_detail"} for b in books)  # 응답 모양 그대로 (L9: hashtags · L9.1: cover_url · L9.3: reason_detail 추가)
     assert all(b["holdings"] == [{"lib_code": MAPO, "homepage": ""}] for b in books)
     assert [b["score"] for b in books] == sorted((b["score"] for b in books), reverse=True)
     # L6 7단계: 실데이터 책의 이유는 [시험용] 으로 시작하고 [샘플] 이 없음
-    assert all(b["reason"].startswith("[시험용] ") and "[샘플]" not in b["reason"] for b in books), [b["reason"] for b in books]
+    # → L9.3: 실데이터 책의 이유는 PM 문장 틀. [시험용] · [샘플] · "인기 목록 밖" 이 없고,
+    #         장르를 골랐으므로 장르 근거가 있어 카드 · 상세 이유가 비지 않음
+    forbidden = ("[시험용]", "[샘플]", "인기 목록 밖")
+    assert all(b["reason"] and b["reason_detail"] and not any(w in b["reason"] + b["reason_detail"] for w in forbidden)
+               for b in books), [b["reason"] for b in books]
     with real_factory() as s:
         assert genre_count(s, [type("R", (), {"isbn13": b["isbn13"]}) for b in books], [ROMANCE, MYSTERY]) == \
             Counter({ROMANCE: 3, MYSTERY: 2})
     assert plain.json()["books"]  # 문장만도 실데이터 책이 나옴
-    assert all(b["reason"].startswith("[시험용] ") for b in plain.json()["books"])
+    # L9.3: 문장만 (고른 버튼 없음) + ml_mock(의미 검색 아님) → 근거 없음 = 이유 숨김 (R10, 둘 다 빈 글자)
+    assert all(b["reason"] == "" and b["reason_detail"] == "" for b in plain.json()["books"])
 
 
 # ---------- 추천 이유 앞머리 (L6 7단계, 김경 요청 11/30) ----------
@@ -580,4 +585,5 @@ def test_한_결과에_샘플과_실데이터가_섞여도_책마다_앞머리(d
         db, "", None, None, 5, context=RecommendContext(query="", preferences={"genres": [], "moods": [], "topics": []}))
     reasons = {r.isbn13: r.reason for r in recs}
     assert reasons["9790000000001"].startswith("[샘플] 취향 키워드")
-    assert reasons[real].startswith("[시험용] 취향 키워드")
+    # L9.3: 실데이터 책은 추천기가 이유를 주지 않음 (router 가 PM 문장 틀로 만듦, [시험용] 문장 없앰)
+    assert reasons[real] is None
