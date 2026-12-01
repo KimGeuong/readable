@@ -18,7 +18,17 @@ from app.config import (
 from app.log_filter import install_access_log_filter
 from app.origin_check import OriginCheckMiddleware
 from app.recommender import build_recommender
-from app.routers import auth, books, bookshelf, google_auth, health, libraries, preferences, recommend
+from app.routers import (
+    auth,
+    availability,
+    books,
+    bookshelf,
+    google_auth,
+    health,
+    libraries,
+    preferences,
+    recommend,
+)
 
 
 @asynccontextmanager
@@ -74,3 +84,4 @@ app.include_router(auth.router)  # 로그인 L1: /api/auth/...
 app.include_router(bookshelf.router)  # 로그인 L1: /api/bookshelf
 app.include_router(google_auth.router)  # 구글 로그인 L2: /api/auth/google/...
 app.include_router(preferences.router)  # 추가 질문 L3: /api/preferences/clarify
+app.include_router(availability.router)  # 대출 가능 여부 L10: /api/availability

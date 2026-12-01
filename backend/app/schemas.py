@@ -413,3 +413,23 @@ class WithdrawRequest(BaseModel):
     """
     password: str | None = Field(None, description="아이디 회원: 지금 비밀번호")
     confirm_text: str | None = Field(None, description='구글 회원: "탈퇴" 두 글자')
+
+
+# ---------------------------------------------------------------------------
+# 대출 가능 여부 (L10 3단계, 결정기록 L10 ①). 기존 응답 모양은 바꾸지 않고 새로 추가만
+# ---------------------------------------------------------------------------
+
+
+class AvailabilityItem(BaseModel):
+    """책 한 권의 대출 상태"""
+    isbn13: str
+    status: Literal["available", "unavailable", "check_holding", "unknown"] = Field(
+        ..., description="대출 가능 / 대출 불가 / 소장 확인 필요 / 상태 확인 불가 (모두 정보나루 조회 기준, 전날 상태)"
+    )
+    checked_at: datetime | None = Field(None, description="정보나루에서 받은 시각 (UTC). unknown 이면 null")
+    stale: bool = Field(False, description="이번에 새로 못 받고 이전 성공 값을 보여 주는 중이면 true")
+
+
+class AvailabilityResponse(BaseModel):
+    """GET /api/availability 응답 (요청한 순서 그대로, 중복은 하나로)"""
+    items: list[AvailabilityItem]
