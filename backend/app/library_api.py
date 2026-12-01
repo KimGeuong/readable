@@ -140,10 +140,12 @@ def fetch_book_exist(
     `from None`: 원래 예외(주소가 든 HTTPError 등)를 오류 내용에 이어 붙이지 않는다
     """
     started = time.perf_counter()
+    # Accept 는 */* (5단계 실제 확인 12/02): "application/json" 을 보내면 정보나루가 406(Not Acceptable, text/html)으로 거절,
+    #   */* 이면 200 (application/json). JSON 인지는 아래에서 직접 검사
     request = urllib.request.Request(
         book_exist_url(api_key, isbn13, base_url=base_url),
         method="GET",
-        headers={"Accept": "application/json"},
+        headers={"Accept": "*/*"},
     )
     try:
         try:

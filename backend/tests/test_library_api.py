@@ -49,8 +49,9 @@ class FakeLibrary:
         self.body: object = ok_body()  # dict 면 JSON 으로, bytes 면 그대로 보냄
         self.delay = 0.0
         self.headers: dict[str, str] = {}
-        self.requests: list[dict] = []  # 받은 요청 {path, query}
+        self.requests: list[dict] = []  # 받은 요청 {path, query, accept}
         self.url = ""
+        self.like_real_accept = True  # 진짜 정보나루처럼 Accept: application/json 에 406
 
 
 @pytest.fixture
@@ -60,7 +61,16 @@ def fake_library():
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             parts = urlsplit(self.path)
-            state.requests.append({"path": parts.path, "query": parse_qs(parts.query)})
+            state.requests.append({"path": parts.path, "query": parse_qs(parts.query), "accept": self.headers.get("Accept")})
+            # L10 5단계: 진짜 정보나루처럼 Accept: application/json 이면 406 (12/02 실제 확인)
+            if state.like_real_accept and self.headers.get("Accept") == "application/json":
+                body = b"<html>406</html>"
+                self.send_response(406)
+                self.send_header("Content-Type", "text/html;charset=UTF-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if state.delay:
                 time.sleep(state.delay)
             body = state.body if isinstance(state.body, bytes) else json.dumps(state.body).encode()
@@ -276,6 +286,13 @@ def test_요청은_GET_한_번_정해진_칸(fake_library):
     assert fake_library.requests[0]["query"] == {
         "authKey": [FAKE_KEY], "libCode": ["111467"], "isbn13": [ISBN], "format": ["json"],
     }
+
+
+def test_Accept는_application_json이_아님_진짜_정보나루는_406(fake_library):
+    """L10 5단계 실제 확인(12/02): Accept: application/json 을 보내면 정보나루가 406 → 15권 모두 실패했음.
+    가짜 서버도 진짜처럼 406 을 주게 해 두고, 우리 코드가 성공하는지 + 보낸 Accept 가 무엇인지 확인"""
+    assert fetch(fake_library) == BookExistResult("Y", "Y")
+    assert fake_library.requests[0]["accept"] == "*/*"
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 429, 500, 503])

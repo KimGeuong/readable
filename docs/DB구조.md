@@ -20,7 +20,7 @@
   - **시각(UTC)**: 날짜 + 시간 + 시간대. `2026-11-24 03:00:00+00`. 로그인용 표는 모두 UTC(세계 표준시, 한국 시간 −9시간)로 저장합니다
   - **참/거짓**: `true` 또는 `false`
 
-## 표 11개 한눈에 보기 (책·도서관 4개 + 로그인 3개 + 구글 로그인 1개 + 수요 점수 2개 + 도서 태그 1개)
+## 표 13개 한눈에 보기 (책·도서관 4개 + 로그인 3개 + 구글 로그인 1개 + 수요 점수 2개 + 도서 태그 1개 + 대출 상태 2개)
 
 | 표 | 무엇을 저장 | 줄 하나 = | 기본키 |
 |---|---|---|---|
@@ -35,6 +35,8 @@
 | `demand_scores` | 책마다의 수요 예측 점수 (ML 규격 Mock L4, 지금은 [샘플] 책용) | 책 1권 | `isbn13` |
 | `genre_demand_scores` | 실데이터 책 · 장르마다의 수요 점수 (L6) | (책, 장르) 한 쌍 | `isbn13` + `genre` (둘을 합쳐서) |
 | `book_tags` | 책마다 붙은 표준 태그 → 결과 카드 해시태그 (L9) | (책, 태그) 한 쌍 | `isbn13` + `tag_id` (둘을 합쳐서) |
+| `book_availability` | 정보나루 대출 상태 캐시 (L10) | (책, 정보나루 도서관) 한 쌍 | `isbn13` + `lib_code` (둘을 합쳐서) |
+| `availability_call_counts` | 하루에 정보나루를 부른 횟수 (L10) | 하루(한국 시간 날짜) 1개 | `day` |
 
 > **L6(11/29) 실데이터**: PM v3 책 8,731권(LOW 4,088 · HIGH 4,643)은 `books`에 `source_group`(LOW/HIGH)이 붙어 들어가고, 장르별 수요는 새 표 `genre_demand_scores`에 들어갑니다. [샘플] 책은 `source_group`이 비어(NULL) 있어서 구분됩니다. 기존 표는 칸을 **추가만** 했고 지우거나 바꾸지 않았습니다 (결정기록 L6 ②⑥).
 
@@ -279,6 +281,37 @@ PM v3 수요 CSV(`demand_scores_LOW_by_genre_STAGING_REVIEW_ONLY.csv`)와 **같�
 - 실데이터: 19,286줄 (confirmed 3,482 · similar 15,804), 태그가 붙은 책 8,731권. 추천 대상(점수 있는 LOW) 3,854권 중 confirmed 가 있는 책 1,271권
 - 불러오기: `python -m scripts.load_book_tags_csv <파일> [--dry-run] [--expect-sha256 64글자]` — 머리줄 정확히 17칸 · ISBN 13자리 · tag_id 사전 200개 안 · 이름 · 종류 · 버튼이 사전과 같음 · confirmed/similar 만 · (책, 태그) 중복 금지 · 책 표에 없는 ISBN → "도서 마스터를 먼저 적재해 주세요". 한 줄이라도 오류면 아무것도 안 씀, **표 전체 교체**. 순서: create_tables → 도서 → 수요 → **태그** (`backend/README.md`)
 
+## 12. `book_availability` — 정보나루 대출 상태 캐시 (L10, 12/02)
+
+새 API `GET /api/availability`(API명세 12장)가 정보나루 `bookExist` 결과를 12시간 저장해 두는 표입니다. PM 노션 5장의 8칸 그대로. 기존 표는 바꾸지 않고 **새 표만 추가**했습니다 (`create_tables`로만 생김, 서버를 켜는 것만으로는 생기지 않음).
+
+| 칸 | 형식 | 비어도 됨? | 뜻 | 예 |
+|---|---|---|---|---|
+| `isbn13` 🔑 | 글자(13) | — | 책 번호 (외래키 없음) | `9791192884394` |
+| `lib_code` 🔑 | 글자(20) | — | 정보나루 도서관 코드 (마포중앙도서관) | `111467` |
+| `has_book` | 글자(1) | 예 | 마지막 **성공** 값: 소장 `Y`/`N` | `Y` |
+| `loan_available` | 글자(1) | 예 | 마지막 **성공** 값: 전날 기준 대출 가능 `Y`/`N` | `N` |
+| `checked_at` | 시각(UTC) | 예 | 마지막 **성공** 시각 | `2026-12-02 03:41:10+00` |
+| `expires_at` | 시각(UTC) | 예 | 성공 값 만료 = `checked_at` + 12시간 | `2026-12-02 15:41:10+00` |
+| `sync_status` | 글자(10) | 아니오 | 마지막 시도 결과 `success` / `failed` | `success` |
+| `last_attempt_at` | 시각(UTC) | 아니오 | 마지막 시도 시각 (성공 · 실패 모두) | `2026-12-02 03:41:10+00` |
+
+- **성공**이면 8칸 모두 바뀜. **실패**면 `sync_status` · `last_attempt_at` 만 바뀌고 성공 값 4칸은 **절대 덮어쓰지 않음** (한 번도 성공 못 한 책은 4칸이 비어 있음)
+- `failed` 이고 `last_attempt_at` 이 10분 안이면 다시 부르지 않음 (서버를 다시 켜도 유지)
+- 외래키를 걸지 않는 이유: 책 표를 통째로 다시 넣어도 캐시가 막지 않게. `libraries` 와도 연결하지 않음 — `libraries` 의 임시 코드 `MAPO_CENTRAL` 은 정보나루 코드가 아님 (결정기록 L10 ②)
+- `hasBook = N` 이 와도 책을 지우거나 추천에서 빼지 않음 (화면 "소장 확인 필요"만)
+
+## 13. `availability_call_counts` — 하루 정보나루 호출 수 (L10, 12/02)
+
+| 칸 | 형식 | 비어도 됨? | 뜻 | 예 |
+|---|---|---|---|---|
+| `day` 🔑 | 날짜 | — | **한국 시간** 날짜 (0시에 바뀜) | `2026-12-02` |
+| `call_count` | 정수 | 아니오 | 그날 정보나루를 부른 횟수 (실패 · 재시도 포함) | `30` |
+| `updated_at` | 시각(UTC) | 아니오 | 마지막으로 센 시각 | `2026-12-02 03:41:10+00` |
+
+- 부르기 **전에** `UPDATE … SET call_count = call_count + 1 WHERE day = 오늘 AND call_count < 상한` 으로 올림 → 바뀐 줄이 0 이면 상한이라 부르지 않음. 동시에 와도 상한을 넘지 않음
+- 상한 = `.env` 의 `DATA4LIBRARY_DAILY_LIMIT` (비면 400). 정보나루 하루 한도: 서버 IP 미등록 500 · 등록 30,000
+
 ---
 
 ## 표끼리 연결
@@ -303,6 +336,10 @@ genre_demand_scores (장르별 수요 점수, L6)
 book_tags (도서별 표준 태그, L9)
   isbn13 + tag_id ▶ books.isbn13   (같이 삭제)
 
+book_availability (대출 상태 캐시, L10)
+  isbn13 ·········▶ books.isbn13   (외래키 없음, 번호만 같음)
+availability_call_counts (하루 호출 수, L10)   (다른 표와 연결 없음)
+
 users (회원) ◀──── sessions.user_id        (로그인 상태, 같이 삭제)
      ▲ ◀──────── oauth_accounts.user_id  (구글 계정 연결, 같이 삭제)
      ▲
@@ -322,6 +359,7 @@ users (회원) ◀──── sessions.user_id        (로그인 상태, 같이
 | `demand_scores.isbn13` → `books.isbn13` | 외래키 (같이 삭제) | 책 1권에 수요 점수는 한 줄뿐 (L4) |
 | `genre_demand_scores.isbn13` → `books.isbn13` | 외래키 (같이 삭제) | 책 1권에 장르마다 한 줄 (L6) |
 | `book_tags.isbn13` → `books.isbn13` | 외래키 (같이 삭제) | 책 1권에 태그마다 한 줄 (L9) |
+| `book_availability.isbn13` ~ `books.isbn13` | 번호만 같음 (외래키 없음) | 책 1권 · 도서관 1곳에 대출 상태 한 줄 (L10) |
 
 `holdings`가 도서관과 책을 이어주는 "다리" 역할을 합니다. 이런 관계를 다대다(N:M)라고 부릅니다.
 

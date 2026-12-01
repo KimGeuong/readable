@@ -65,6 +65,13 @@ docker compose up -d db
   - 셋 다 비우면 구글 로그인만 꺼집니다 (버튼이 안 보이고 아이디 로그인은 그대로).
   - 일부만 넣거나, 돌아올 주소가 `https://…`·`http://localhost…`가 아니면 서버가 켜지지 않습니다.
   - client secret은 `.env`에만 직접 넣습니다 (`.env.example`·채팅·캡처 금지).
+- 대출 가능 여부 (L10, 선택): `.env`의 `DATA4LIBRARY_API_KEY`(정보나루 인증키) · `DATA4LIBRARY_DAILY_LIMIT`(하루 호출 상한, 비면 400)
+  - 키가 비면 대출 상태 기능만 꺼집니다 (`/api/availability`는 모두 `unknown`, 화면은 "상태 확인 불가", 추천은 그대로)
+  - 키에 공백 · 한글이 있거나 상한이 1~30000 정수가 아니면 서버가 켜지지 않습니다 (오류에는 칸 이름만)
+  - 새 표 2개(`book_availability` · `availability_call_counts`)는 `create_tables`로 만들어야 합니다 (아래 "새 표가 추가됐을 때")
+  - `docker compose logs api` 에는 실패만 `정보나루 호출 실패 (HTTP 오류(406)), 39ms` 처럼 **오류 종류 · 시간**으로 남음 (키 · 정보나루 주소 · ISBN 없음). 성공 요약(`대출 조회: n권, 외부 호출 k번`)은 INFO 라서 지금 로그 설정에서는 보이지 않음 → 호출 수는 아래 표로 확인
+  - 오늘 호출 수 보기: `docker exec -it readable-db psql -U readable -d readable -c "SELECT * FROM availability_call_counts ORDER BY day DESC LIMIT 3;"`
+  - 규칙: [docs/API명세.md](../docs/API명세.md) 12장 · [docs/DB구조.md](../docs/DB구조.md) 12 · 13장
 
 ## 코드나 .env를 바꾼 뒤 다시 반영하기 (DB 데이터는 유지)
 ```powershell
@@ -254,6 +261,22 @@ Azure VM(Ubuntu) 배포 순서는 [docs/VM배포메모.md](../docs/VM배포메�
 5. **확인**: 사이트에서 장르 1 · 2 · 3개로 추천 → 5권 · 이유 R09 문장. `docker compose logs api --since 10m` 에 `취향 AI 응답: N권, …ms` 가 보이고, 검색 문장 · 키는 없어야 정상. 장르별 권수가 5권보다 적으면 결정기록 L9.2 ⑧ (GB01 은 후보가 16권뿐)
 6. **되돌리기**: `.env` 의 `RECOMMENDER=mock` → `docker compose up -d --force-recreate api`. AI 컨테이너는 그대로 둬도 됨 (`docker compose stop taste-ai` 로 멈출 수 있음, 모델 볼륨은 남음 — `down -v` 금지)
 
+### VM 배포 때 할 일 — 대출 가능 여부 켜기 (L10)
+
+1. **새 코드 반영**: `docker compose up -d --build`
+2. **새 표 만들기** (처음 한 번, 서버를 켜는 것만으로는 안 생김): `docker compose exec api python -m scripts.create_tables`
+   - 출력에 `새로 만든 표: availability_call_counts, book_availability` (두 번째부터는 "없음")
+3. **`backend/.env` 에 키 넣기** (VM 에서 직접 입력. 채팅 · 캡처 · git 금지)
+   ```
+   DATA4LIBRARY_API_KEY=<정보나루 인증키>
+   DATA4LIBRARY_DAILY_LIMIT=400     # VM IP 를 정보나루에 등록하면 한도 30,000 → 그때 올려도 됨
+   ```
+   → `docker compose up -d --force-recreate api` → `docker compose ps` 가 (healthy)
+4. **확인**: 사이트에서 실데이터 추천 → 카드에 "대출 가능 (조회 기준) · …" 등이 보임. `docker compose logs api --since 10m | grep 정보나루` 에 실패가 없어야 정상
+   - `HTTP 오류(406)` 이면 옛 코드(Accept 헤더) → 1번 다시. VM IP 가 막히면 다른 HTTP 오류 번호가 나옴 → 정보나루에 IP 등록 확인
+   - 같은 결과를 한 번 더 열어도 `availability_call_counts` 의 오늘 숫자가 늘지 않으면 정상 (12시간 캐시. 위 "설정"의 psql 명령)
+5. **끄기**: `.env` 의 `DATA4LIBRARY_API_KEY=` 를 비우고 `--force-recreate api` (표 · 데이터는 그대로, 화면은 "상태 확인 불가")
+
 ## 폴더 구조
 ```
 backend/
@@ -280,8 +303,10 @@ backend/
     ml_mock_recommender.py 추천기 ml_mock: 취향 후보(버튼마다) → 검사 → 한 번 더 거르기 → 수요(책 점수 하나) → 최종 점수 → 장르 채우기 · 이유 (L4 → L8). L9.2: 호출 · 최종 점수 · 이유를 메서드로 나눔
     ai_taste.py    진짜 취향 AI 호출부: 요청 JSON(moods · topics 앞 3개) · HTTP(X-API-Key · 7초 · 64KB · 리다이렉트/프록시 안 씀) · 응답 검사(틀리면 전체 거절) (L9.2)
     ai_recommender.py 추천기 ai: ml_mock 흐름 그대로 + 장르별 동시 호출(전체 8초) · 응답마다 취향 0~1 · 수요 0~1 뒤 80:20 · R09 이유 (L9.2)
+    library_api.py 정보나루 bookExist 한 번 부르기 + 응답 검사(Y/N 아니면 실패) · urllib · 3초 · 16KB · Accept */* · 리다이렉트/프록시 안 씀 (L10)
+    availability.py 대출 상태: 캐시 12시간 · 하루 상한(KST) · 재시도 1번 · 실패 10분 쉼 · 같은 ISBN 중복 합치기 · 전체 8초 (L10)
     mock_data.py   [샘플] 가짜 데이터 (seed 스크립트와 테스트만 사용)
-    routers/       주소별 기능 (health, recommend, books, libraries, auth, bookshelf, google_auth, preferences)
+    routers/       주소별 기능 (health, recommend, books, libraries, auth, bookshelf, google_auth, preferences, availability)
   scripts/
     seed_sample.py [샘플] 데이터를 DB에 넣는 스크립트
     create_tables.py 없는 표만 만들고, 있는 표에는 없는 칸만 붙이는 스크립트 (데이터는 넣지 않음, L6 칸 붙이기)
@@ -318,6 +343,8 @@ backend/
     test_realdata_recommend.py 실데이터 추천: 책 점수 하나 · 장르 버튼 채우기 · 버튼마다 부르기 · 점수 없는 책 제외 · HIGH 제외 (L6 → L8)
     test_ai_taste.py 취향 AI 호출부 · 응답 검사 · IREAD_ 설정 (가짜 AI 서버 http.server, 진짜 AI · 인터넷 접속 없음) (L9.2)
     test_ai_recommender.py 추천기 ai: 장르 0~3개 · 동시 호출 시간 · 하나 실패면 503 · 다른 장르 책 · 점수 섞기(요청마다) · R09 · 서버 시작 (L9.2)
+    test_library_api.py 정보나루 설정 · 새 표 2개 · 호출부 · 응답 검사 · Accept 406 · 키가 로그/오류에 없음 (가짜 정보나루 http.server) (L10)
+    test_availability.py 대출 상태 API: 캐시 · 실패 때 이전 값 유지 · 10분 쉼 · 재시도 · 하루 상한 · 전체 8초 · 동시 요청 1번 · 추천 API 그대로 (L10)
     fixtures/      가짜 실데이터 CSV (ISBN 990…, 몇 줄). 실제 데이터 파일은 저장소에 넣지 않음
   Dockerfile          FastAPI 이미지 만드는 방법
   .dockerignore       이미지에서 뺄 파일 (.env, .venv, tests 등)
