@@ -165,7 +165,7 @@ docker compose exec api python -m scripts.load_book_tags_csv /tmp/tags.csv --exp
 **시연 (실데이터 추천, L8)** — `.env`는 직접 고칩니다
 1. `backend/.env`에 `RECOMMENDER=ml_mock` → `docker compose up -d --force-recreate api` → `docker compose ps`가 (healthy)
 2. 화면에서 취향 모달 → 장르 1 · 2 · 3개(로맨스 포함) · 스토리 · 소재를 골라 결과 확인 (5권, [시험용] 이유, L9: 카드마다 해시태그 2~3개, L9.1: 카드 · 상세에 실제 책 표지)
-3. 끝나면 `.env`의 `RECOMMENDER`를 `mock`(또는 줄 삭제) → `docker compose up -d --force-recreate api` → `frontend`에서 `npm run ui-check` (L9.1: 223개). 실데이터는 DB에 남겨 둬도 됨 (기본 `mock` 추천기는 [샘플] 책만 봄 → 해시태그 줄 없음 · 기본 표지)
+3. 끝나면 `.env`의 `RECOMMENDER`를 `mock`(또는 줄 삭제) → `docker compose up -d --force-recreate api` → `frontend`에서 `npm run ui-check` (L9.3: 233개). 실데이터는 DB에 남겨 둬도 됨 (기본 `mock` 추천기는 [샘플] 책만 봄 → 해시태그 줄 없음 · 기본 표지)
 - 코드를 바꾼 뒤(L9 · L9.1 처럼)는 `--force-recreate` 대신 `docker compose up -d --build` (API 이미지를 새로 만듦)
 
 ### L6 실데이터 불러오기 · 시연 · 되돌리기 (L8 부터는 위 안내를 씀 — 아래 파일 · 명령은 옛 형식이라 지금 로더가 거절함, 기록용)
