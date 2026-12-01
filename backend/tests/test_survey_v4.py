@@ -295,15 +295,15 @@ def test_요청_JSON_취향만(client):
         "query": "",  # 문장이 없으면 빈 글자 ("취향 선택: …" 같은 만든 문장 없음)
         "genres": ["GB03", "GB01"],  # 보낸 순서 = 순위, 버튼 ID 그대로
         "moods": ["SB05"],  # 스토리 버튼 ID 그대로
-        "keywords": ["MB07"],  # 소재 → keywords 칸, 버튼 ID 그대로
-        "exclude_genres": [],
+        "topics": ["MB07"],  # 소재 → topics 칸(L9.2: keywords 에서 이름만 바뀜), 버튼 ID 그대로
+        "exclude_isbns": [],
         "top_k": 50,
     }
 
 
 def test_요청_JSON_문장만(client):
     assert _taste_json(client, {"query": "  비 오는 날 읽을 책  "}) == {
-        "query": "비 오는 날 읽을 책", "genres": [], "moods": [], "keywords": [], "exclude_genres": [], "top_k": 50,
+        "query": "비 오는 날 읽을 책", "genres": [], "moods": [], "topics": [], "exclude_isbns": [], "top_k": 50,
     }
 
 
@@ -318,8 +318,8 @@ def test_요청_JSON_문장_취향_추가질문(client):
         "query": "재미있는 책 비 오는 날",  # 추가 질문 직접 입력은 지금처럼 query 뒤에
         "genres": [],
         "moods": ["SB09", "SB08"],
-        "keywords": ["MB02", "MB03"],  # 중복(MB02) 제거, 순서 유지
-        "exclude_genres": [],
+        "topics": ["MB02", "MB03"],  # 중복(MB02) 제거, 순서 유지
+        "exclude_isbns": [],
         "top_k": 50,
     }
 
@@ -328,7 +328,7 @@ def test_사랑_연애_두_버튼은_다른_칸으로_감(client):
     """질문 2 · 3 의 "사랑·연애"는 글자가 같아도 ID 가 달라서 서로 다른 칸으로 간다"""
     body = {"preferences": {"moods": ["SB02"], "topics": ["MB01"]}}
     taste = _taste_json(client, body)
-    assert (taste["moods"], taste["keywords"]) == (["SB02"], ["MB01"])
+    assert (taste["moods"], taste["topics"]) == (["SB02"], ["MB01"])
 
 
 # ---------- 추가 질문 선택지 = 버튼 ID 목록 ----------

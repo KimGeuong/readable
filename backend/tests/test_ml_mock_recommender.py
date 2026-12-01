@@ -334,7 +334,7 @@ def test_취향_모델에_노션_6칸으로_넘김(db):
     #   (예전 기대값: 요청 1번, genres ["성장·가족", "일상·힐링"]). 나머지 칸은 두 번 모두 같음
     assert [r.to_json() for r in fake.requests] == [
         {"query": "원문", "genres": [genre], "moods": ["SB07"],
-         "keywords": ["MB02"], "exclude_genres": [], "top_k": 50}
+         "topics": ["MB02"], "exclude_isbns": [], "top_k": 50}  # L9.2: 칸 이름만 AI 규격으로
         for genre in ("GB05", "GB06")
     ]
 
@@ -343,7 +343,7 @@ def test_context가_없으면_받은_문장으로(db):
     fake = FakeTasteModel([])
     MlMockRecommender(fake, 0.8, 0.2).recommend(db, "그냥 문장", None, None, 5)
     assert fake.requests[0].to_json() == {
-        "query": "그냥 문장", "genres": [], "moods": [], "keywords": [], "exclude_genres": [], "top_k": 50,
+        "query": "그냥 문장", "genres": [], "moods": [], "topics": [], "exclude_isbns": [], "top_k": 50,
     }
 
 

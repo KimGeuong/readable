@@ -181,19 +181,19 @@ def test_요청_만들기는_노션_예시와_같음():
         "query": "마음이 따뜻해지는 성장 소설",
         "genres": ["GB05", "GB06"],
         "moods": ["SB07"],
-        "keywords": ["MB02", "MB03"],
-        "exclude_genres": [],
+        "topics": ["MB02", "MB03"],  # L9.2: keywords → topics (이름만)
+        "exclude_isbns": [],  # L9.2: exclude_genres → exclude_isbns (이름만, 항상 [])
         "top_k": 50,
     }
 
 
-def test_요청_moods_keywords는_합치고_중복_제거_순서_유지():
+def test_요청_moods_topics는_합치고_중복_제거_순서_유지():
     request = build_taste_request("책", [
         answer("mood", choices=["SB10", "SB09"]),
         answer("theme", choices=["MB02", "MB03"]),
     ], {"genres": ["GB01"], "moods": ["SB07", "SB10"], "topics": ["MB03"]})
     assert request.moods == ["SB07", "SB10", "SB09"]
-    assert request.keywords == ["MB03", "MB02"]
+    assert request.topics == ["MB03", "MB02"]
 
 
 def test_요청_직접_입력은_query_뒤에_붙고_건너뛴_답은_빠짐():
@@ -202,7 +202,7 @@ def test_요청_직접_입력은_query_뒤에_붙고_건너뛴_답은_빠짐():
         answer("theme", text="고양이"),
     ])
     assert request.query == "재미있는 책 비 오는 날 고양이"
-    assert request.moods == ["SB08"] and request.keywords == []
+    assert request.moods == ["SB08"] and request.topics == []
     skipped = build_taste_request("책", [answer("mood", skipped=True), answer("theme", skipped=True)])
     assert skipped.to_json() == TasteRequest(query="책").to_json()
 
@@ -211,7 +211,7 @@ def test_요청_직접_입력은_query_뒤에_붙고_건너뛴_답은_빠짐():
 def test_L6_문장이_없으면_query는_빈_글자_만든_문장_없음(query):
     request = build_taste_request(query, [], {"genres": [], "moods": ["SB09"], "topics": []})
     assert request.to_json() == {
-        "query": "", "genres": [], "moods": ["SB09"], "keywords": [], "exclude_genres": [], "top_k": 50,
+        "query": "", "genres": [], "moods": ["SB09"], "topics": [], "exclude_isbns": [], "top_k": 50,
     }
     assert "취향 선택" not in str(request.to_json())
 
@@ -231,9 +231,10 @@ def test_요청_genres는_순위_그대로(genres):
     ([answer("mood", choices=["SB07"])], {"genres": ["GB01", "GB03", "GB02"], "moods": [], "topics": ["MB02"]}),
     ([answer("theme", text="빼고 싶은 장르 공포")], {"genres": ["GB02"]}),
 ])
-def test_요청_exclude_genres는_항상_빈_목록(answers, preferences):
+def test_요청_exclude_isbns는_항상_빈_목록(answers, preferences):
+    """L9.2: 칸 이름 exclude_genres → exclude_isbns (AI 규격, 재검색용). 뜻은 그대로: 늘 빈 목록이지만 칸은 보냄"""
     request = build_taste_request("공포는 빼 줘", answers, preferences)
-    assert request.exclude_genres == [] and "exclude_genres" in request.to_json()
+    assert request.exclude_isbns == [] and "exclude_isbns" in request.to_json()
     assert request.top_k == 50
 
 

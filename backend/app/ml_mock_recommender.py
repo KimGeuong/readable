@@ -1,7 +1,7 @@
 """ML 규격 Mock 추천기 MlMockRecommender (RECOMMENDER=ml_mock, L4 4단계 → L5 3단계 노션 이름 → L6 5단계 실데이터)
 
 흐름
-  1) 설문 + 추가 질문 답으로 취향 모델 요청을 만든다 (build_taste_request: query/genres/moods/keywords/…)
+  1) 설문 + 추가 질문 답으로 취향 모델 요청을 만든다 (build_taste_request: query/genres/moods/topics/…)
   2) 취향 모델(TasteModel)에 후보 최대 50권을 받는다 (지금은 MockTasteModel)
      L6 5단계: 장르를 골랐으면 **장르마다 따로** 부른다 (genres=[그 장르 하나], 최대 3번 × 50권, 결정기록 L6 ⑰)
        → L8: 장르 칸에는 장르 버튼 ID 하나 (예: ["GB03"])
@@ -175,7 +175,7 @@ class MlMockRecommender:
     def _requests_per_genre(request: TasteRequest) -> list[TasteRequest]:
         """장르 버튼을 골랐으면 버튼마다 한 번씩 (genres=[그 버튼 ID 하나]), 안 골랐으면 한 번 (결정기록 L6 ⑰ · L8 0-3)
 
-        query · moods · keywords · exclude_genres · top_k 는 매번 같다. 요청 · 응답 JSON 모양은 그대로
+        query · moods · topics · exclude_isbns · top_k 는 매번 같다. 요청 · 응답 JSON 모양은 그대로
         → 1순위 장르 책이 아무리 많아도 다른 고른 장르의 후보를 따로 50권까지 받는다
         """
         if not request.genres:

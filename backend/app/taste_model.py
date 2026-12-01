@@ -3,7 +3,9 @@
 L5(11/26): 이름을 PM 노션 "API 입출력 명세(협의용 초안)" 7번에 맞췄다 (AI팀이 이 이름으로 개발).
   요청 TasteRequest → 취향 모델 → 응답(JSON 모양 dict) → check_taste_output() → TasteResponse
 
-  요청: {query, genres, moods, keywords, exclude_genres(항상 []), top_k(50)}
+  요청: {query, genres, moods, topics, exclude_isbns(항상 []), top_k(50)}
+    L9.2(12/01): AI팀과 합의한 규격에 맞춰 keywords → topics, exclude_genres → exclude_isbns 로 이름만 바꿈
+    (값 · 순서 · 뜻은 그대로. 진짜 AI 호출부는 ai_taste.py)
   응답: {status, model_version, dataset_version, candidate_count,
          candidates: [{isbn13, preference_score, rank, matched_keywords(선택)}]}
 
@@ -48,8 +50,8 @@ class TasteRequest:
     query: str  # 사용자가 쓴 원문 + 추가 질문의 직접 입력 글 (문장이 없으면 빈 글자 "", L6)
     genres: list[str] = field(default_factory=list)  # 장르 버튼 ID(GB…), 순서 = 순위 (L8)
     moods: list[str] = field(default_factory=list)  # 설문 스토리 버튼 ID(SB…) + 추가 질문 mood 답 (L8)
-    keywords: list[str] = field(default_factory=list)  # 설문 소재 버튼 ID(MB…) + 추가 질문 theme 답 (L8)
-    exclude_genres: list[str] = field(default_factory=list)  # 이번엔 기능 없음 → 항상 [] (칸은 보냄)
+    topics: list[str] = field(default_factory=list)  # 설문 소재 버튼 ID(MB…) + 추가 질문 theme 답 (L8, L9.2 이름 바꿈)
+    exclude_isbns: list[str] = field(default_factory=list)  # 재검색용. 이번엔 기능 없음 → 항상 [] (칸은 보냄, L9.2)
     top_k: int = MAX_CANDIDATES
 
     def to_json(self) -> dict:
@@ -95,8 +97,9 @@ def build_taste_request(
              문장이 없으면 빈 글자 "" (L6: "취향 선택: …" 같은 만든 문장을 넣지 않는다)
     - genres: 설문 장르 버튼 ID, 순위 그대로
     - moods: 설문 moods(스토리 버튼 ID) + 추가 질문 mood 답(같은 ID 목록), 중복 제거 · 순서 유지
-    - keywords: 설문 topics(소재 버튼 ID) + 추가 질문 theme 답(같은 ID 목록), 중복 제거 · 순서 유지
-    - exclude_genres: 항상 [] / top_k: 50
+    - topics: 설문 topics(소재 버튼 ID) + 추가 질문 theme 답(같은 ID 목록), 중복 제거 · 순서 유지
+    - exclude_isbns: 항상 [] / top_k: 50
+    (진짜 AI 에 보낼 때 moods · topics 를 앞 3개로 줄이는 일은 ai_taste.py 가 한다 — ml_mock 은 그대로)
     """
     prefs = preferences or {}
     texts: list[str] = []
@@ -116,8 +119,8 @@ def build_taste_request(
         query=" ".join(part for part in [query or "", *texts] if part),  # 빈 부분은 빼고 이음 (앞 공백 없음)
         genres=list(prefs.get("genres") or []),
         moods=_unique([*(prefs.get("moods") or []), *mood_answers]),
-        keywords=_unique([*(prefs.get("topics") or []), *theme_answers]),
-        exclude_genres=[],
+        topics=_unique([*(prefs.get("topics") or []), *theme_answers]),
+        exclude_isbns=[],
         top_k=MAX_CANDIDATES,
     )
 
@@ -238,12 +241,12 @@ KEYWORD_BONUS = 0.15  # 키워드 하나당 더하는 점수
 
 
 def asked_words(request: TasteRequest) -> list[str]:
-    """물어본 단어: query(원문 + 직접 입력) · genres · moods · keywords 에 들어 있는 사전 단어
+    """물어본 단어: query(원문 + 직접 입력) · genres · moods · topics 에 들어 있는 사전 단어
 
     부분 글자로 찾는다 ("판타지" ⊂ "판타지·모험", "성장" ⊂ "성장·인생")
-    L8 2단계: genres · moods · keywords 모두 버튼 ID 라서 화면 글자(label)로 바꿔서 찾는다
+    L8 2단계: genres · moods · topics 모두 버튼 ID 라서 화면 글자(label)로 바꿔서 찾는다
     """
-    labels = [label_of(v) for v in [*request.genres, *request.moods, *request.keywords]]
+    labels = [label_of(v) for v in [*request.genres, *request.moods, *request.topics]]
     text = " ".join([request.query, *labels])
     return [k for k in MOCK_KEYWORDS if k in text]
 
@@ -255,7 +258,7 @@ def cue_words(request: TasteRequest) -> list[str]:
     책 키워드 · 소개에 이 단어가 있으면 그 취향과 맞는 책. L8 4단계: 장르 버튼의 태그 단어도 (예: GB02 미스터리 · 본격 추리)
     """
     words: list[str] = []
-    for button_id in [*request.genres, *request.moods, *request.keywords]:
+    for button_id in [*request.genres, *request.moods, *request.topics]:
         button = BUTTONS_BY_ID.get(button_id)
         if button:
             words.extend(button.words())

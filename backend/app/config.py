@@ -71,6 +71,75 @@ def get_genre_fill() -> str:
     return raw
 
 
+# ---------------------------------------------------------------------------
+# 진짜 취향 AI (L9.2, 작업지시서 1 · 결정기록 L9.2)
+# ---------------------------------------------------------------------------
+
+# 이름은 AI팀 안내 그대로 (AI팀 문서 · VM 배포 때 그대로 복사해 쓰도록, 김경 결정 12/01)
+TASTE_API_ENV_NAMES = ("IREAD_TASTE_API_URL", "IREAD_API_KEY")
+TASTE_API_PATH = "/recommend"
+
+
+@dataclass(frozen=True)
+class TasteApiSettings:
+    """취향 AI 설정 2개 (RECOMMENDER=ai 일 때만 씀)
+
+    repr=False: 실수로 print · 로그 · 오류 메시지에 넣어도 키가 보이지 않게 (GoogleSettings 와 같은 방식)
+    """
+    base_url: str  # 기본 주소 (끝 / 없음), 예: http://127.0.0.1:8100
+    api_key: str = field(repr=False)
+
+    @property
+    def recommend_url(self) -> str:
+        """실제로 부르는 주소 = 기본 주소 + /recommend"""
+        return self.base_url + TASTE_API_PATH
+
+
+def _is_allowed_taste_api_url(url: str) -> bool:
+    """AI 주소 규칙: http/https 만, 호스트 필수. 공백 · 아이디:비밀번호@ · ? · # 은 금지 (이상한 주소로 키가 가지 않게)"""
+    if any(ch.isspace() for ch in url):
+        return False
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False
+    if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+        return False
+    try:
+        parts.port  # 포트가 숫자가 아니거나 범위 밖이면 여기서 ValueError
+    except ValueError:
+        return False
+    return True
+
+
+def _is_allowed_api_key(key: str) -> bool:
+    """키는 눈에 보이는 영문 · 숫자 · 기호만 (공백 · 줄바꿈 · 한글 금지 → 헤더에 이상한 줄이 끼지 않게)"""
+    return all(33 <= ord(ch) <= 126 for ch in key)
+
+
+def get_taste_api_settings() -> TasteApiSettings:
+    """.env 의 취향 AI 설정을 읽는다 (RECOMMENDER=ai 일 때 서버가 켜지면서 한 번)
+
+    - 둘 중 하나라도 비면 오류 → 서버가 켜지지 않음 (다른 설정과 같은 방식)
+    - 주소 · 키 규칙을 어겨도 오류
+    ⚠️ 오류 메시지에는 칸 "이름"만 넣고 값은 넣지 않는다 (키가 화면 · 로그에 나오지 않게)
+    """
+    values = {name: (os.getenv(name) or "").strip() for name in TASTE_API_ENV_NAMES}
+    missing = [name for name, value in values.items() if not value]
+    if missing:
+        raise ValueError(
+            "RECOMMENDER=ai 에는 IREAD_TASTE_API_URL 과 IREAD_API_KEY 가 모두 필요합니다. "
+            f"비어 있는 칸: {', '.join(missing)}"
+        )
+    url = values["IREAD_TASTE_API_URL"].rstrip("/")
+    if not _is_allowed_taste_api_url(url):
+        raise ValueError(
+            "IREAD_TASTE_API_URL 은 http://… 또는 https://… 기본 주소여야 합니다 (아이디 · ? · # 없이)."
+        )
+    if not _is_allowed_api_key(values["IREAD_API_KEY"]):
+        raise ValueError("IREAD_API_KEY 에 쓸 수 없는 글자가 있습니다 (공백 · 줄바꿈 · 한글 금지).")
+    return TasteApiSettings(base_url=url, api_key=values["IREAD_API_KEY"])
+
+
 def get_clarifier_name() -> str:
     """사용할 추가 질문 판단기 이름 (없거나 빈 값이면 mock, L3)"""
     return os.getenv("CLARIFIER") or "mock"

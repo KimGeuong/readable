@@ -217,6 +217,17 @@ def _score_weights_default(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _taste_api_settings_off(monkeypatch):
+    """L9.2: 모든 테스트에서 취향 AI 설정(IREAD_TASTE_API_URL · IREAD_API_KEY)을 비운다
+
+    내 backend/.env 에 진짜 AI 주소 · 키를 넣어 둬도 테스트가 진짜 AI 에 접속하지 않게.
+    필요한 테스트는 가짜 AI 서버 주소와 가짜 키를 monkeypatch.setenv 로 따로 넣는다.
+    """
+    for name in ("IREAD_TASTE_API_URL", "IREAD_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def ml_mock_db_factory():
     """[샘플] 데이터가 든 테스트 DB (수요 점수는 비어 있음 → 테스트가 필요한 만큼 넣는다)"""

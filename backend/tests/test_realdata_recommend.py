@@ -362,7 +362,7 @@ def test_Mock은_단서_단어를_책_키워드에서_찾음(db):
     robot = b.add([FANTASY_SF], keywords=["로봇", "인공지능"])
     plain = b.add([FANTASY_SF], keywords=["가족"])
     # L8: 소재 버튼 ID → 버튼의 태그 단어 (MB07 과학·미래사회: 외계인 · 인공지능 · 로봇 … 순서)
-    by_isbn = {c.isbn13: c for c in _mock(db, keywords=["MB07"]).candidates}
+    by_isbn = {c.isbn13: c for c in _mock(db, topics=["MB07"]).candidates}
     assert by_isbn[robot].matched_keywords == ["인공지능", "로봇"]
     assert by_isbn[plain].matched_keywords == []
 
@@ -403,7 +403,7 @@ def _crowded(db):
 def test_장르를_한_번에_보내면_후보_50권을_1순위가_다_차지(db):
     """왜 버튼마다 따로 부르는지 (결정기록 L6 ⑰): 한 번에 보내면 50권이 모두 GB03, GB01 0권"""
     sf, ro, _ = _crowded(db)
-    request = TasteRequest(query="", genres=[FANTASY_SF, ROMANCE], keywords=["MB07"])
+    request = TasteRequest(query="", genres=[FANTASY_SF, ROMANCE], topics=["MB07"])
     pool = [c.isbn13 for c in check_taste_output(MockTasteModel().candidates(db, request)).candidates]
     assert len(pool) == 50 and set(pool) <= set(sf) and not set(pool) & set(ro)
 
@@ -432,8 +432,8 @@ def test_버튼마다_한_번씩_장르_칸에_버튼_ID_하나_나머지는_같
         preferences={"genres": [MYSTERY, FANTASY_SF, ROMANCE], "moods": ["SB09"], "topics": []}))
     assert [r.genres for r in fake.requests] == [[MYSTERY], [FANTASY_SF], [ROMANCE]]  # 순위 순서대로, 버튼 ID 하나
     rest = [{k: v for k, v in r.to_json().items() if k != "genres"} for r in fake.requests]
-    assert rest == [{"query": "비 오는 날 고양이", "moods": ["SB09"], "keywords": ["MB02"],
-                     "exclude_genres": [], "top_k": 50}] * 3
+    assert rest == [{"query": "비 오는 날 고양이", "moods": ["SB09"], "topics": ["MB02"],
+                     "exclude_isbns": [], "top_k": 50}] * 3  # L9.2: 칸 이름만 AI 규격으로
 
 
 def test_버튼_0개면_한_번만(db):
