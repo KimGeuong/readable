@@ -577,6 +577,20 @@ button.primary:disabled {
 .cover-tone-4 { background: #e9e7ec; }
 .cover-tone-5 { background: #e1e9e4; }
 
+/* L9.1 표지 이미지 (결과 카드 .card-cover · 상세 .detail-cover 공통)
+   상자 크기·테두리·그림자는 원래 클래스 그대로 → 이미지가 있어도 레이아웃이 흔들리지 않는다.
+   이미지는 상자를 꽉 채우고(object-fit: cover = 비율을 지키며 넘치는 부분만 잘라냄), 모서리 밖은 숨긴다 */
+.cover-has-image {
+  overflow: hidden;
+}
+
+.cover-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .card-body {
   display: flex;
   flex-direction: column;

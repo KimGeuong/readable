@@ -1540,6 +1540,104 @@ try {
   await send('Fetch.disable')
   eventHandlers.splice(eventHandlers.indexOf(fakeHashtags), 1)
 
+  // ===== L9.1: 책 표지 (real, 응답만 바꿔치기 — 백엔드 · DB 는 그대로, 인터넷 없이) =====
+  // [샘플] 책은 서버가 cover_url null 을 주므로, 브라우저가 받은 응답의 cover_url 칸만 가짜 주소로 바꾼다
+  //   카드 1번: 불러오기 성공 주소 / 2번: 불러오기 실패 주소(404) / 3번: null / 상세: 성공 주소
+  // 표지 서버로 가는 요청도 가로채서 성공 주소는 가짜 그림(SVG), 실패 주소는 404 로 바로 답한다 (실제 서버에 가지 않음)
+  const COVER_OK = 'https://image.aladin.co.kr/ui-check/fake-cover-ok.svg'
+  const COVER_BROKEN = 'https://bookthumb-phinf.pstatic.net/ui-check/fake-cover-broken.jpg'
+  const L91_COVERS = [COVER_OK, COVER_BROKEN, null]
+  const FAKE_COVER_SVG =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="150" height="220" viewBox="0 0 150 220">' +
+    '<rect width="150" height="220" fill="#2f6047"/><rect x="12" y="12" width="126" height="196" fill="none" stroke="#f4efe2" stroke-width="2"/>' +
+    '<text x="75" y="115" fill="#f4efe2" font-size="18" text-anchor="middle" font-family="sans-serif">FAKE COVER</text></svg>'
+  const fakeCovers = async (m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const { requestId, request, responseHeaders } = m.params
+    if (request.url === COVER_OK) {
+      return send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'image/svg+xml' }], body: Buffer.from(FAKE_COVER_SVG, 'utf8').toString('base64') })
+    }
+    if (request.url === COVER_BROKEN) return send('Fetch.fulfillRequest', { requestId, responseCode: 404, body: '' })
+    if (!responseHeaders || (request.method !== 'POST' && request.method !== 'GET')) return send('Fetch.continueRequest', { requestId })
+    const body = (await send('Fetch.getResponseBody', { requestId })).result
+    const data = JSON.parse(body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body)
+    if (Array.isArray(data.books)) data.books.forEach((b, i) => (b.cover_url = L91_COVERS[i] ?? null)) // 추천 응답
+    else if (data.isbn13) data.cover_url = COVER_OK // 상세 응답
+    await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders, body: Buffer.from(JSON.stringify(data), 'utf8').toString('base64') })
+  }
+  eventHandlers.push(fakeCovers)
+  await send('Fetch.enable', {
+    patterns: [
+      { urlPattern: '*/api/recommend', requestStage: 'Response' },
+      { urlPattern: '*/api/books/*', requestStage: 'Response' },
+      { urlPattern: 'https://image.aladin.co.kr/ui-check/*', requestStage: 'Request' },
+      { urlPattern: 'https://bookthumb-phinf.pstatic.net/ui-check/*', requestStage: 'Request' },
+    ],
+  })
+  /** 카드 표지 상태: 이미지 속성 · 기본 표지(▤) · 상자 크기 */
+  const cardCovers = () =>
+    ev(`[...document.querySelectorAll('.card')].map(c => { const box = c.querySelector('.card-cover'); const img = box.querySelector('img'); const r = box.getBoundingClientRect()
+      return { img: img ? { src: img.getAttribute('src'), loading: img.getAttribute('loading'), referrer: img.getAttribute('referrerpolicy'), alt: img.getAttribute('alt'), loaded: img.complete && img.naturalWidth > 0 } : null,
+        fallback: box.textContent.includes('▤') && box.getAttribute('aria-hidden') === 'true', w: Math.round(r.width), h: Math.round(r.height),
+        title: c.querySelector('.card-title').textContent } })`)
+  /** 이미지가 표지 상자 안에 꽉 차 있는지 (밖으로 넘치지 않음) */
+  const imgFitsBox = (boxSel) =>
+    ev(`[...document.querySelectorAll(${JSON.stringify(boxSel)})].filter(b => b.querySelector('img')).every(b => { const o = b.getBoundingClientRect(), r = b.querySelector('img').getBoundingClientRect()
+      return r.left >= o.left - 0.5 && r.right <= o.right + 0.5 && r.top >= o.top - 0.5 && r.bottom <= o.bottom + 0.5 })`)
+  const coverCards = async () => {
+    await go(REAL)
+    await search('모험', 'question')
+    await waitFor(`document.querySelectorAll('.card').length === 3`)
+    await ev(`document.querySelectorAll('.card').forEach(c => c.scrollIntoView()), window.scrollTo(0, 0), true`) // lazy 이미지도 불러오게
+    await waitFor(`(() => { const i = document.querySelectorAll('.card')[0].querySelector('img'); return !!i && i.complete && i.naturalWidth > 0 && !document.querySelectorAll('.card')[1].querySelector('img') })()`)
+    return cardCovers()
+  }
+  let covers = await coverCards()
+  const [cOk, cBroken, cNull] = covers
+  ok(
+    '[L9.1] 표지 주소가 있으면 <img> (lazy · no-referrer · alt="<제목> 표지"), 그림이 실제로 보임',
+    !!cOk.img && cOk.img.src === COVER_OK && cOk.img.loading === 'lazy' && cOk.img.referrer === 'no-referrer' && cOk.img.alt === `${cOk.title} 표지` && cOk.img.loaded,
+    JSON.stringify(cOk.img),
+  )
+  ok('[L9.1] 표지 불러오기 실패(onError)면 기본 표지(▤) 그대로', !cBroken.img && cBroken.fallback, JSON.stringify(cBroken))
+  ok('[L9.1] 표지 주소가 null 이면 기본 표지(▤) 그대로', !cNull.img && cNull.fallback, JSON.stringify(cNull))
+  // 크기는 화면에서 잰 값 = CSS 크기 + 테두리 1px 양쪽 (75×109 → 77×111)
+  ok(
+    '[L9.1] 표지가 있어도 카드 표지 상자 크기는 기본 표지와 같음 (CSS 75×109, 테두리 포함 77×111)',
+    covers.every((c) => c.w === 77 && c.h === 111) && (await imgFitsBox('.card-cover')),
+    JSON.stringify(covers.map((c) => [c.w, c.h])),
+  )
+  await shot('L9.1_cover_1280')
+  await ev(`document.querySelector('.card').click(), true`)
+  await waitFor(`(() => { const i = document.querySelector('.detail-cover img'); return !!i && i.complete && i.naturalWidth > 0 })()`)
+  const detailCover = await ev(`(() => { const box = document.querySelector('.detail-cover'); const img = box.querySelector('img'); const r = box.getBoundingClientRect()
+    return { alt: img?.getAttribute('alt'), loading: img?.getAttribute('loading'), referrer: img?.getAttribute('referrerpolicy'), title: document.querySelector('.detail-title').textContent,
+      noFallbackText: !box.textContent.includes('표지 이미지 없음'), w: Math.round(r.width), h: Math.round(r.height) } })()`)
+  ok(
+    '[L9.1] 상세: 표지 <img> (lazy · no-referrer · alt), 상자 크기 그대로 (그리드 칸 184 × CSS 272 + 테두리 = 274)',
+    detailCover.alt === `${detailCover.title} 표지` && detailCover.loading === 'lazy' && detailCover.referrer === 'no-referrer' && detailCover.noFallbackText && detailCover.w === 184 && detailCover.h === 274 && (await imgFitsBox('.detail-cover')),
+    JSON.stringify(detailCover),
+  )
+  await shot('L9.1_cover_detail_1280')
+  await viewport(375, 812)
+  covers = await coverCards()
+  await noHScroll('[L9.1] 표지가 있는 결과', 375)
+  ok(
+    '[L9.1] 375px: 카드 표지 상자 크기 그대로 (CSS 50×79, 테두리 포함 52×81), 이미지가 상자 밖으로 넘치지 않음',
+    covers.every((c) => c.w === 52 && c.h === 81) && !!covers[0].img && (await imgFitsBox('.card-cover')),
+    JSON.stringify(covers.map((c) => [c.w, c.h])),
+  )
+  await shot('L9.1_cover_375')
+  await ev(`document.querySelector('.card').click(), true`)
+  await waitFor(`(() => { const i = document.querySelector('.detail-cover img'); return !!i && i.complete && i.naturalWidth > 0 })()`)
+  await noHScroll('[L9.1] 표지가 있는 상세', 375)
+  const detail375 = await ev(`(() => { const r = document.querySelector('.detail-cover').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)] })()`)
+  ok('[L9.1] 375px: 상세 표지 상자 크기 그대로 (CSS 150×220, 테두리 포함 152×222)', detail375[0] === 152 && detail375[1] === 222 && (await imgFitsBox('.detail-cover')), JSON.stringify(detail375))
+  await shot('L9.1_cover_detail_375')
+  await viewport(1280, 900)
+  await send('Fetch.disable')
+  eventHandlers.splice(eventHandlers.indexOf(fakeCovers), 1)
+
   // =====================================================================
   // 로그인 L1 (11단계에서 새로 추가. 위의 기존 48개는 그대로)
   //   - 가짜(mock) 서버에서 확인한다: 페이지를 다시 열면 가짜 계정·책장이 사라지므로 실제 DB에 아무것도 쌓이지 않음

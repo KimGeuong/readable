@@ -145,7 +145,7 @@ def test_B3_형식이_틀리면_DB를_찾지_않음(client, monkeypatch):
 def test_B3_정상_ISBN은_그대로_200(client):
     r = client.get(f"/api/books/{B1}")
     assert r.status_code == 200
-    assert set(r.json()) == {"isbn13", "title", "authors", "publisher", "description", "holdings"}
+    assert set(r.json()) == {"isbn13", "title", "authors", "publisher", "description", "holdings", "cover_url"}  # L9.1: cover_url 추가
 
 
 def test_B3_형식은_맞지만_없는_책은_지금처럼_404(client):

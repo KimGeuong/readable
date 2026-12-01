@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app import crud
+from app.covers import clean_cover_url
 from app.db import get_db
 from app.schemas import BookDetail, ErrorResponse
 
@@ -49,4 +50,5 @@ def get_book(isbn13: str, db: Session = Depends(get_db)):
         publisher=book.publisher,
         description=book.description,
         holdings=crud.get_holdings(db, [isbn13])[isbn13],
+        cover_url=clean_cover_url(book.cover_image_url),  # L9.1: DB 원본을 정리해서 (못 쓰면 None)
     )

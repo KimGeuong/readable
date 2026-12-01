@@ -499,7 +499,7 @@ def test_API_실데이터_책_상세는_홈페이지_빈_글자(session_factory,
     body = r.json()
     assert body["holdings"] == [{"lib_code": MAPO_LIB_CODE, "homepage": ""}]
     assert body["publisher"] == "가짜출판사"
-    assert set(body) == {"isbn13", "title", "authors", "publisher", "description", "holdings"}  # 응답 칸 그대로
+    assert set(body) == {"isbn13", "title", "authors", "publisher", "description", "holdings", "cover_url"}  # 응답 칸 그대로 (L9.1: cover_url 추가)
 
     r = auth_client.get(f"/api/books/{NO_PUBLISHER}")
     assert r.status_code == 200 and r.json()["publisher"] == ""

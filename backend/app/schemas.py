@@ -219,6 +219,9 @@ class RecommendedBook(BaseModel):
     # L9 3단계: 카드에 보일 해시태그 (최대 3개, 예 ["#본격 추리", "#성장"]). 태그 없는 책은 빈 목록
     # 기존 칸 뒤에 "추가만" — 기존 칸 · 이름 · 순서는 그대로 (결정기록 L9 ②)
     hashtags: list[str] = Field(default_factory=list)
+    # L9.1: 표지 주소 (서버가 app/covers.py 에서 https · 허용 호스트로 정리한 값). 못 쓰면 null → 화면은 기본 표지
+    # 기존 칸 뒤에 "추가만" (결정기록 L9.1 ②)
+    cover_url: str | None = None
 
 
 class RecommendResponse(BaseModel):
@@ -233,6 +236,8 @@ class BookDetail(BaseModel):
     publisher: str
     description: str
     holdings: list[Holding]
+    # L9.1: 표지 주소 (추천 응답의 cover_url 과 같은 규칙). 기존 칸 뒤에 "추가만"
+    cover_url: str | None = None
 
 
 class ErrorResponse(BaseModel):

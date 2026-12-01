@@ -14,7 +14,10 @@
 //   - 카드 전체가 버튼이라 해시태그도 버튼 · 링크가 아닌 글자(span)로만 (눌러서 검색은 이번 범위 밖)
 //   - 글자는 React 가 글자 그대로 넣는다 (HTML 로 해석하지 않음 → 이상한 글자가 와도 안전)
 //   - 빈 목록이면 줄 자체를 그리지 않는다 ([샘플] 책)
+//
+// L9.1: 표지 자리에 실제 표지 (BookCover). 주소가 없거나 불러오기 실패면 지금 회색 상자 그대로
 import type { RecommendedBook } from '../types/api.ts'
+import { BookCover } from './BookCover.tsx'
 import { SaveButton } from './SaveButton.tsx'
 
 /** 카드 하나에 보일 해시태그 최대 개수 (서버 app/hashtags.py 의 MAX_HASHTAGS 와 같은 값, 화면에서도 한 번 더 자름) */
@@ -49,10 +52,10 @@ export function BookCard({ book, rank, onSelect, saved, saving, onToggleSave }: 
           <span className="visually-hidden">위</span>
         </span>
 
-        {/* 표지 자리: 지금 API에 표지 이미지가 없어서 회색 상자만 둔다. 순위마다 바탕색을 조금씩 다르게 */}
-        <span className={`card-cover cover-tone-${((rank - 1) % 5) + 1}`} aria-hidden="true">
+        {/* 표지: L9.1 서버가 준 표지 주소가 있으면 이미지, 없거나 실패하면 지금의 회색 상자(순위마다 바탕색 조금씩 다르게) */}
+        <BookCover url={book.cover_url} title={book.title} className={`card-cover cover-tone-${((rank - 1) % 5) + 1}`}>
           ▤
-        </span>
+        </BookCover>
 
         <span className="card-body">
           <span className="card-title">{book.title}</span>

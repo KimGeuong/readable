@@ -42,6 +42,8 @@ export interface RecommendedBook {
   holdings: Holding[]
   /** L9: 카드에 보일 해시태그 (서버가 최대 3개 · confirmed 먼저로 골라 줌, 예 ["#본격 추리", "#성장"]). 태그 없는 책은 [] */
   hashtags: string[]
+  /** L9.1: 표지 주소 (서버가 https · 허용 호스트 4곳으로 정리한 값). null 이면 기본 표지. 옛 서버 응답엔 칸이 없을 수 있어 ? */
+  cover_url?: string | null
 }
 
 /** schemas.RecommendResponse: POST /api/recommend 응답 */
@@ -57,6 +59,8 @@ export interface BookDetail {
   publisher: string
   description: string
   holdings: Holding[]
+  /** L9.1: 표지 주소 (추천 응답의 cover_url 과 같은 규칙). null 이면 기본 표지 */
+  cover_url?: string | null
 }
 
 /** schemas.ErrorResponse: 404 등 에러 응답 ({"detail": "..."}) */

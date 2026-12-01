@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app import crud
+from app.covers import clean_cover_url
 from app.db import get_db
 from app.hashtags import get_hashtags
 from app.models import Book
@@ -108,6 +109,7 @@ def recommend(
                 reason=r.reason if has_text(r.reason) else make_reason(query, book),
                 holdings=holdings[r.isbn13],
                 hashtags=hashtags.get(r.isbn13, []),
+                cover_url=clean_cover_url(book.cover_image_url),  # L9.1: DB 원본을 정리해서 (못 쓰면 None)
             )
         )
     return RecommendResponse(books=results)

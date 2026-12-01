@@ -14,6 +14,7 @@
 //     추천 이유는 결과 화면에서만 넘어오므로 내 책장에서 들어오면 상자가 없다 (기존 동작)
 import { useCallback, type ReactNode } from 'react'
 import { getBook, getLibraries } from '../api/index.ts'
+import { BookCover } from '../components/BookCover.tsx'
 import { HomepageLink } from '../components/HomepageLink.tsx'
 import { ErrorState } from '../components/status/ErrorState.tsx'
 import { SaveButton } from '../components/SaveButton.tsx'
@@ -124,11 +125,11 @@ function BookInfo({ book, libNames, reason, save }: DetailData & { reason?: stri
   return (
     <article>
       <div className="detail-grid">
-        {/* 표지 자리: 지금 API에 표지 이미지가 없어서 회색 상자만 둔다 */}
-        <div className="detail-cover" aria-hidden="true">
+        {/* 표지: L9.1 서버가 준 표지 주소가 있으면 이미지, 없거나 실패하면 지금의 회색 상자 */}
+        <BookCover url={book.cover_url} title={book.title} className="detail-cover" as="div">
           <span className="detail-cover-icon">▤</span>
           <span>표지 이미지 없음</span>
-        </div>
+        </BookCover>
 
         <div className="detail-main">
           <p className="section-eyebrow">BOOK DETAIL · 도서 정보</p>
