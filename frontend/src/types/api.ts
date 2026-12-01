@@ -54,6 +54,25 @@ export interface RecommendResponse {
   books: RecommendedBook[]
 }
 
+/** L10: 대출 상태 4가지 (정보나루 조회 기준 = 전날 상태)
+ *  available 대출 가능 / unavailable 대출 불가 / check_holding 소장 확인 필요 / unknown 상태 확인 불가 */
+export type AvailabilityStatus = 'available' | 'unavailable' | 'check_holding' | 'unknown'
+
+/** schemas.AvailabilityItem: 책 한 권의 대출 상태 */
+export interface AvailabilityItem {
+  isbn13: string
+  status: AvailabilityStatus
+  /** 정보나루에서 받은 시각 (UTC, 예 "2026-12-02T01:05:00Z"). unknown 이면 null */
+  checked_at: string | null
+  /** 이번에 새로 못 받고 이전 성공 값을 보여 주는 중이면 true ("이전 조회") */
+  stale: boolean
+}
+
+/** schemas.AvailabilityResponse: GET /api/availability 응답 */
+export interface AvailabilityResponse {
+  items: AvailabilityItem[]
+}
+
 /** schemas.BookDetail: GET /api/books/{isbn13} 응답 */
 export interface BookDetail {
   isbn13: string

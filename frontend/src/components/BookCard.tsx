@@ -16,7 +16,13 @@
 //   - 빈 목록이면 줄 자체를 그리지 않는다 ([샘플] 책)
 //
 // L9.1: 표지 자리에 실제 표지 (BookCover). 주소가 없거나 불러오기 실패면 지금 회색 상자 그대로
-import type { RecommendedBook } from '../types/api.ts'
+//
+// L10: 아래 줄 위에 대출 상태 한 줄 (예: "대출 가능 (조회 기준) · 12월 2일 10:05")
+//   - 카드 전체가 버튼이라 글자(span)로만. 도서관 링크 · 안내 문구는 카드 밖(결과 화면 아래)에 한 번만
+//   - "소장 도서관 n곳"(.card-meta)과는 다른 줄 (기존 글자 그대로)
+//   - availability 가 undefined 면 "대출 상태 확인 중…" (추천 결과 카드는 그대로 보임)
+import type { AvailabilityItem, RecommendedBook } from '../types/api.ts'
+import { loanText, safeStatus } from '../utils/availability.ts'
 import { BookCover } from './BookCover.tsx'
 import { SaveButton } from './SaveButton.tsx'
 
@@ -35,9 +41,13 @@ interface Props {
   /** 담기·빼기 요청 중인지 */
   saving: boolean
   onToggleSave: (isbn13: string) => void
+  /** L10: 대출 상태. undefined = 조회 중, null = 결과 없음(상태 확인 불가) */
+  availability?: AvailabilityItem | null
 }
 
-export function BookCard({ book, rank, onSelect, saved, saving, onToggleSave }: Props) {
+export function BookCard({ book, rank, onSelect, saved, saving, onToggleSave, availability }: Props) {
+  // L10: 조회 중이면 "loading", 아니면 상태 4가지 중 하나 (CSS 색과 ui-check 가 이 값을 봄)
+  const loanStatus = availability === undefined ? 'loading' : safeStatus(availability)
   // 추천 이유가 빈 글자이거나 공백뿐이면 이유 줄을 숨긴다 (앞뒤 공백을 지운 뒤 판단)
   const reason = book.reason.trim()
   // L9.3: 상세 화면에 넘길 이유. 빈 글자("")는 "숨김"이라 그대로 넘긴다 (?? 는 null · undefined 일 때만 reason 으로)
@@ -73,6 +83,9 @@ export function BookCard({ book, rank, onSelect, saved, saving, onToggleSave }: 
               ))}
             </span>
           )}
+          <span className="card-loan" data-status={loanStatus}>
+            {loanText(availability)}
+          </span>
           <span className="card-bottom">
             <span className="card-meta">소장 도서관 {book.holdings.length}곳</span>
             <span className="card-more">

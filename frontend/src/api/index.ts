@@ -14,6 +14,8 @@ const api = API_MODE === 'mock' ? mockApi : createHttpApi(API_BASE_URL)
 export const recommend = api.recommend
 export const getBook = api.getBook
 export const getLibraries = api.getLibraries
+// 대출 가능 여부 L10
+export const getAvailability = api.getAvailability
 // 로그인 L1
 export const signup = api.signup
 export const login = api.login

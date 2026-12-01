@@ -5,6 +5,8 @@
 // axios: 브라우저에서 서버로 HTTP 요청을 보내는 라이브러리 (JSON 변환, 시간 제한, 에러 구분이 편함)
 import axios, { type AxiosInstance } from 'axios'
 import type {
+  AvailabilityItem,
+  AvailabilityResponse,
   BookDetail,
   BookshelfBook,
   BookshelfResponse,
@@ -98,6 +100,16 @@ export function createHttpApi(baseURL: string, timeout: number = REQUEST_TIMEOUT
       const data = await call(() => client.get<Library[]>('/api/libraries'))
       expect(Array.isArray(data), 'libraries')
       return data
+    },
+
+    /** L10: GET /api/availability?isbn13=a,b,… (1~5개) → 책마다 대출 상태
+     *  결과 화면이 추천을 받은 "뒤에" 따로 부른다. 실패하면 ApiError (화면은 모두 "상태 확인 불가"로 처리) */
+    async getAvailability(isbns: string[]): Promise<AvailabilityItem[]> {
+      const data = await call(() =>
+        client.get<AvailabilityResponse>('/api/availability', { params: { isbn13: isbns.join(',') } }),
+      )
+      expect(Array.isArray(data?.items), 'availability.items')
+      return data.items
     },
 
     // ---------- 로그인 L1 ----------

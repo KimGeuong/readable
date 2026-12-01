@@ -6,21 +6,69 @@
 //     L6-2 3단계: 설문 화면이 없어져 "취향 다시 고르기" → 홈으로 간 뒤 취향 모달 (고른 것 · 문장 유지, 결정기록 L6-2 ②)
 //     L6-2 4단계 (작업지시서 0-2): 결과 위 요약은 있는 것을 모두 — 문장이 있으면 "처음 요청: “…”"(+ 추가로 고른 취향),
 //       취향이 있으면 "고른 취향: …". 문장 + 취향이면 두 줄 다. 오른쪽 버튼은 취향이 있으면 "취향 다시 고르기"(지금과 같음)
-import { useCallback } from 'react'
-import { recommend } from '../api/index.ts'
+//     L10: 카드가 뜬 "뒤에" 대출 상태를 따로 조회 (추천은 기다리지 않음). 조회가 실패해도 결과 화면은 그대로이고
+//       모든 카드가 "상태 확인 불가". 안내 문구 + 도서관 홈페이지 링크는 카드 목록 아래 한 번만 (카드 전체가 버튼이라 안에 못 넣음)
+import { useCallback, useEffect, useState } from 'react'
+import { getAvailability, recommend } from '../api/index.ts'
 import { BookCard } from '../components/BookCard.tsx'
+import { HomepageLink } from '../components/HomepageLink.tsx'
 import { EmptyState } from '../components/status/EmptyState.tsx'
 import { ErrorState } from '../components/status/ErrorState.tsx'
 import { LoadingState } from '../components/status/LoadingState.tsx'
 import { countSelected, selectedLabels } from '../constants/preferences.ts'
 import { useApi } from '../hooks/useApi.ts'
-import type { RecommendRequest } from '../types/api.ts'
+import type { AvailabilityItem, RecommendRequest, RecommendedBook } from '../types/api.ts'
+import { LOAN_LIBRARY, LOAN_NOTE } from '../utils/availability.ts'
 import { toUserMessage } from '../utils/errorMessage.ts'
 import { summarizeAnswers } from '../utils/preferenceRules.ts'
 
 // L3 로딩 보완 문구 (작업지시서 5장, 그대로 쓰기)
 const LOADING_GUIDE = '말씀해 주신 취향에 맞는 책을 살펴보고 있어요. 추천할 책을 찾으면 바로 보여드릴게요.'
 const LOADING_SLOW = '조금 더 시간이 걸리고 있어요. 결과가 준비되면 바로 보여드릴게요.'
+
+/** L10: 대출 조회 한 번에 보낼 수 있는 최대 권수 (서버 규칙과 같음) */
+const AVAILABILITY_BATCH = 5
+
+/** 어떤 책 목록에 대한 대출 조회 결과인지(key) + 책 번호 → 상태 (없는 책 = 상태 확인 불가) */
+interface LoanState {
+  key: string
+  items: Map<string, AvailabilityItem>
+}
+
+/** 대출 상태를 5권씩 나눠 조회. 하나라도 실패하면 전체 실패 → 화면은 모두 "상태 확인 불가" */
+async function loadAvailability(isbns: string[]): Promise<AvailabilityItem[]> {
+  const batches: string[][] = []
+  for (let i = 0; i < isbns.length; i += AVAILABILITY_BATCH) batches.push(isbns.slice(i, i + AVAILABILITY_BATCH))
+  return (await Promise.all(batches.map((batch) => getAvailability(batch)))).flat()
+}
+
+/** L10: 결과 책들의 대출 상태. 반환값: 책 번호 → undefined(조회 중) / null(상태 확인 불가) / 상태 */
+function useAvailability(books: RecommendedBook[] | null) {
+  const [loan, setLoan] = useState<LoanState | null>(null)
+  const isbns = books?.map((b) => b.isbn13) ?? []
+  const key = isbns.join(',')
+
+  useEffect(() => {
+    if (!key) return
+    let ignore = false // 다른 검색으로 바뀐 뒤 늦게 온 결과는 버림
+    loadAvailability(key.split(',')).then(
+      (items) => {
+        if (!ignore) setLoan({ key, items: new Map(items.map((item) => [item.isbn13, item])) })
+      },
+      (error: unknown) => {
+        // 실패해도 결과 화면 오류로 만들지 않음. 원인은 개발 중에만 콘솔에 (화면에는 "상태 확인 불가"만)
+        if (import.meta.env.DEV) console.error('[대출 상태 조회 실패]', error)
+        if (!ignore) setLoan({ key, items: new Map() })
+      },
+    )
+    return () => {
+      ignore = true
+    }
+  }, [key])
+
+  return (isbn13: string): AvailabilityItem | null | undefined =>
+    loan?.key === key ? (loan.items.get(isbn13) ?? null) : undefined
+}
 
 interface Props {
   request: RecommendRequest
@@ -58,6 +106,8 @@ export function ResultsPage({
   // request 가 바뀔 때만 새 요청 함수를 만든다 (useCallback)
   const load = useCallback(() => recommend(request), [request])
   const { state, retry } = useApi(load)
+  // L10: 추천 결과가 도착한 뒤에만 대출 상태 조회 (결과가 없거나 실패면 조회하지 않음)
+  const availabilityOf = useAvailability(state.status === 'success' ? state.data.books : null)
   // L3: 추가 질문에서 고른 답 요약 (건너뛴 답은 빼고, 없으면 줄을 그리지 않음)
   const answersSummary = summarizeAnswers(request.answers ?? [])
 
@@ -140,19 +190,26 @@ export function ResultsPage({
       )}
 
       {state.status === 'success' && state.data.books.length > 0 && (
-        <ol className="card-list">
-          {state.data.books.map((book, i) => (
-            <BookCard
-              key={book.isbn13}
-              book={book}
-              rank={i + 1}
-              onSelect={onSelect}
-              saved={savedIsbns.has(book.isbn13)}
-              saving={savingIsbns.has(book.isbn13)}
-              onToggleSave={onToggleSave}
-            />
-          ))}
-        </ol>
+        <>
+          <ol className="card-list">
+            {state.data.books.map((book, i) => (
+              <BookCard
+                key={book.isbn13}
+                book={book}
+                rank={i + 1}
+                onSelect={onSelect}
+                saved={savedIsbns.has(book.isbn13)}
+                saving={savingIsbns.has(book.isbn13)}
+                onToggleSave={onToggleSave}
+                availability={availabilityOf(book.isbn13)}
+              />
+            ))}
+          </ol>
+          {/* L10: 카드 밖에 한 번만 (카드 전체가 버튼이라 링크를 안에 넣을 수 없음) */}
+          <p className="loan-note">
+            {LOAN_NOTE} <HomepageLink url={LOAN_LIBRARY.homepage} label={LOAN_LIBRARY.name} />
+          </p>
+        </>
       )}
     </section>
   )

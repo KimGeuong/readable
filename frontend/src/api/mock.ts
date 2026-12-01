@@ -13,6 +13,7 @@
 // ※ L3: 추가 질문 판단(clarify)과 추천의 answers·preferences 도 백엔드와 같은 규칙으로 흉내 냅니다
 //   (규칙은 utils/preferenceRules.ts 한 곳: 422 검사, Mock 판단, 합친 문장, 언어권·형식 kdc)
 import type {
+  AvailabilityItem,
   BookDetail,
   BookshelfBook,
   BookshelfResponse,
@@ -206,6 +207,37 @@ export async function getBook(isbn13: string): Promise<BookDetail> {
     holdings: holdingsOf(book.isbn13),
     cover_url: null, // L9.1: [샘플] 책은 표지 주소가 없음 → 기본 표지
   }
+}
+
+// ---------------------------------------------------------------------------
+// L10: 대출 상태 (가짜. 정보나루를 부르지 않음)
+// ---------------------------------------------------------------------------
+
+/** [샘플] 책마다 고정한 가짜 상태 (화면에 4가지가 다 보이게). 시각은 한국 시간 12월 2일 10:05 */
+const MOCK_CHECKED_AT = '2026-12-02T01:05:00Z'
+const MOCK_STALE_AT = '2026-12-01T00:30:00Z' // 한국 시간 12월 1일 9:30 (이전 조회 예시)
+const MOCK_AVAILABILITY: Record<string, Pick<AvailabilityItem, 'status' | 'stale'>> = {
+  '9790000000001': { status: 'available', stale: false },
+  '9790000000002': { status: 'unavailable', stale: false },
+  '9790000000003': { status: 'check_holding', stale: false },
+  '9790000000004': { status: 'unknown', stale: false },
+  '9790000000005': { status: 'available', stale: true },
+}
+
+/** GET /api/availability 흉내. 모르는 ISBN 은 "상태 확인 불가" (백엔드: DB 에 없는 책)
+ *  ?mock_loan=unknown · stale · fail · slow 로 대출 조회만 바꿔 볼 수 있음 (mockOptions.ts) */
+export async function getAvailability(isbns: string[]): Promise<AvailabilityItem[]> {
+  const { loan } = currentMockOptions()
+  if (loan === 'slow') await new Promise((resolve) => setTimeout(resolve, 3000))
+  await simulate('getAvailability')
+  if (loan === 'fail') throw new ApiError('server', 500, '[mock] getAvailability 일부러 실패: mock_loan=fail')
+  return [...new Set(isbns)].map((isbn13) => {
+    if (loan === 'unknown') return { isbn13, status: 'unknown', checked_at: null, stale: false }
+    if (loan === 'stale') return { isbn13, status: 'available', checked_at: MOCK_STALE_AT, stale: true }
+    const fixed = MOCK_AVAILABILITY[isbn13]
+    if (!fixed || fixed.status === 'unknown') return { isbn13, status: 'unknown', checked_at: null, stale: false }
+    return { isbn13, status: fixed.status, checked_at: fixed.stale ? MOCK_STALE_AT : MOCK_CHECKED_AT, stale: fixed.stale }
+  })
 }
 
 /** GET /api/libraries 흉내 */

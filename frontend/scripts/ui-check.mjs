@@ -1725,6 +1725,161 @@ try {
     JSON.stringify(mockCardReason),
   )
 
+  // ===== L10: 대출 상태 (새로 추가. 위의 기존 점검은 그대로) =====
+  //   mock: [샘플] 책마다 고정한 가짜 상태 + ?mock_loan=slow · unknown · stale · fail 로 대출 조회만 바꿔 봄
+  //   real: [샘플] 책은 정보나루를 부르지 않아 "상태 확인 불가" + 응답만 바꿔치기해서 4가지 · 실패 확인 (백엔드 · DB 는 그대로)
+  const L10_NOTE = '대출 상태는 정보나루의 전날 기준 자료예요. 실제 대출 가능 여부는 도서관 홈페이지에서 확인해 주세요.'
+  const L10_HOME = 'https://mplib.mapo.go.kr/mcl/index.do'
+  /** 카드마다 {제목, 대출 줄 글자, data-status} */
+  const loanCards = () =>
+    ev(`[...document.querySelectorAll('.card')].map(c => { const l = c.querySelector('.card-loan'); return { title: c.querySelector('.card-title').textContent, loan: l?.textContent ?? null, status: l?.dataset.status ?? null } })`)
+  const loanDone = `document.querySelectorAll('.card').length > 0 && [...document.querySelectorAll('.card-loan')].length === document.querySelectorAll('.card').length && [...document.querySelectorAll('.card-loan')].every(e => e.dataset.status !== 'loading')`
+  /** 주소로 가서 '모험' 검색 → 카드 3장 → 대출 줄이 다 정해질 때까지 */
+  async function loanSearch(url) {
+    await go(url)
+    await search('모험', 'question')
+    await waitFor(`document.querySelectorAll('.card').length === 3`)
+    return waitFor(loanDone, 9000)
+  }
+  const byTitle = (cards, part) => cards.find((c) => c.title.includes(part))
+
+  // --- mock 기본: [샘플] 3권 = 대출 가능 · 대출 불가 · 소장 확인 필요 ---
+  ok('[L10] mock: 결과 카드 뒤에 대출 줄이 정해짐', await loanSearch(MOCK))
+  const l10Mock = await loanCards()
+  ok(
+    '[L10] mock: 대출 가능 / 대출 불가 / 소장 확인 필요 + 조회 시각(한국 시간)',
+    byTitle(l10Mock, '바다로 간 고양이')?.loan === '대출 가능 (조회 기준) · 12월 2일 10:05' && byTitle(l10Mock, '바다로 간 고양이')?.status === 'available' &&
+      byTitle(l10Mock, '처음 만나는 우주')?.loan === '대출 불가 (조회 기준) · 12월 2일 10:05' && byTitle(l10Mock, '처음 만나는 우주')?.status === 'unavailable' &&
+      byTitle(l10Mock, '조선의 하루')?.loan === '소장 확인 필요' && byTitle(l10Mock, '조선의 하루')?.status === 'check_holding',
+    JSON.stringify(l10Mock),
+  )
+  ok('[L10] 기존 "소장 도서관 n곳" 글자는 그대로', (await texts('.card-meta')).every((m) => /^소장 도서관 \d+곳$/.test(m)))
+  const l10Note = await ev(`(() => { const p = [...document.querySelectorAll('.loan-note')]; const a = p[0]?.querySelector('a'); return { count: p.length, text: p[0]?.textContent ?? '', href: a?.getAttribute('href'), target: a?.target, rel: a?.rel, inCard: !!document.querySelector('.card .loan-note, .card a') } })()`)
+  ok('[L10] 카드 아래 안내 문구 한 번 (PM 문구 그대로)', l10Note.count === 1 && l10Note.text.includes(L10_NOTE), JSON.stringify(l10Note.text))
+  ok(
+    '[L10] 도서관 홈페이지 링크: 마포중앙도서관 공식 주소 · 새 탭 · noopener noreferrer · 카드(버튼) 밖',
+    l10Note.href === L10_HOME && l10Note.target === '_blank' && l10Note.rel === 'noopener noreferrer' && l10Note.text.includes('마포중앙도서관 홈페이지') && !l10Note.inCard,
+    JSON.stringify(l10Note),
+  )
+  ok('[L10] 카드 안에는 여전히 버튼 · 링크 없음', await ev(`document.querySelectorAll('.card button, .card a').length === 0`))
+  ok('[L10] 화면에 "실시간" 글자 없음', !(await ev(`document.body.innerText.includes('실시간')`)))
+  const l10Score = await ev(`document.body.innerText.match(/(^|[^\\d.])0\\.\\d{2}(?!\\d)/g) ?? []`)
+  ok('[L10] 조회 시각이 생겨도 0.xx 모양 숫자 없음', l10Score.length === 0, JSON.stringify(l10Score))
+  const l10Colors = await ev(`[...document.querySelectorAll('.card-loan')].map(e => [e.dataset.status, getComputedStyle(e).color])`)
+  const isReddish = (rgb) => { const [r, g, b] = rgb.match(/\d+/g).map(Number); return r > 150 && r > g + 50 && r > b + 50 }
+  ok(
+    '[L10] 색: "대출 가능"만 녹색 강조, 빨간색 없음',
+    l10Colors.every(([, c]) => !isReddish(c)) && l10Colors.find(([s]) => s === 'available')?.[1] === 'rgb(49, 93, 79)' && l10Colors.filter(([s]) => s !== 'available').every(([, c]) => c !== 'rgb(49, 93, 79)'),
+    JSON.stringify(l10Colors),
+  )
+  await shot('L10_loan_mock_1280')
+
+  // --- 조회 중: 카드는 그대로 보이고 대출 줄만 "확인 중" ---
+  await go(MOCK + '?mock_loan=slow')
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  const l10Loading = await loanCards()
+  ok(
+    '[L10] 조회 중: 카드 3장은 이미 보이고 대출 줄은 "대출 상태 확인 중…"',
+    l10Loading.length === 3 && l10Loading.every((c) => c.loan === '대출 상태 확인 중…' && c.status === 'loading'),
+    JSON.stringify(l10Loading),
+  )
+  await shot('L10_loan_loading_1280')
+  ok('[L10] 조회가 끝나면 상태로 바뀜', await waitFor(loanDone, 9000))
+
+  // --- 결과 없음 · 이전 조회 ---
+  await loanSearch(MOCK + '?mock_loan=unknown')
+  const l10Unknown = await loanCards()
+  ok('[L10] 결과 없음 → 모든 카드 "상태 확인 불가" (시각 없음)', l10Unknown.every((c) => c.loan === '상태 확인 불가' && c.status === 'unknown'), JSON.stringify(l10Unknown))
+  await loanSearch(MOCK + '?mock_loan=stale')
+  const l10Stale = await loanCards()
+  ok('[L10] 이전 성공 값 → "… · 12월 1일 09:30 (이전 조회)"', l10Stale.every((c) => c.loan === '대출 가능 (조회 기준) · 12월 1일 09:30 (이전 조회)'), JSON.stringify(l10Stale))
+
+  // --- 조회 실패: 결과 화면은 정상, "대출 불가"로 보이지 않음 ---
+  await loanSearch(MOCK + '?mock_loan=fail')
+  const l10Fail = await loanCards()
+  ok(
+    '[L10] 대출 조회 실패 → 결과 카드 3장 그대로 · 오류 화면 없음 · 모두 "상태 확인 불가"',
+    l10Fail.length === 3 && !(await ev(`!!document.querySelector('.status-error')`)) && l10Fail.every((c) => c.loan === '상태 확인 불가' && c.status === 'unknown'),
+    JSON.stringify(l10Fail),
+  )
+  ok('[L10] 대출 조회 실패를 "대출 불가"로 보이지 않음', !(await ev(`document.body.innerText.includes('대출 불가')`)))
+  await shot('L10_loan_fail_1280')
+
+  // --- 375px ---
+  await viewport(375, 812)
+  await loanSearch(MOCK)
+  await noHScroll('[L10] 대출 줄 · 안내 문구가 있는 결과', 375)
+  ok(
+    '[L10] 375px: 대출 줄은 카드 안, 안내 문구는 화면 안',
+    await ev(`[...document.querySelectorAll('.card')].every(c => { const box = c.getBoundingClientRect(); const r = c.querySelector('.card-loan').getBoundingClientRect(); return r.left >= box.left - 0.5 && r.right <= box.right + 0.5 }) && document.querySelector('.loan-note').getBoundingClientRect().right <= 375`),
+  )
+  await shot('L10_loan_375')
+  await viewport(1280, 900)
+
+  // --- real: [샘플] 책 = 정보나루를 부르지 않음 → "상태 확인 불가", 키 · 정보나루 주소가 응답 · 화면에 없음 ---
+  const l10Bodies = []
+  const l10Reqs = new Set()
+  const keepAvailability = async (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.url.includes('/api/availability')) {
+      l10Reqs.add(m.params.requestId)
+    } else if (m.method === 'Network.loadingFinished' && l10Reqs.has(m.params.requestId)) {
+      const body = (await send('Network.getResponseBody', { requestId: m.params.requestId })).result
+      if (body) l10Bodies.push(body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body)
+    }
+  }
+  eventHandlers.push(keepAvailability)
+  ok('[L10] real: 결과 카드 뒤에 대출 줄이 정해짐', await loanSearch(REAL))
+  for (let i = 0; i < 30 && l10Bodies.length === 0; i++) await sleep(100)
+  eventHandlers.splice(eventHandlers.indexOf(keepAvailability), 1)
+  const l10Real = await loanCards()
+  ok('[L10] real: [샘플] 책은 모두 "상태 확인 불가"', l10Real.length === 3 && l10Real.every((c) => c.loan === '상태 확인 불가'), JSON.stringify(l10Real))
+  ok(
+    '[L10] real: 대출 조회 응답 · 화면에 키 · 정보나루 주소 없음 (authKey · data4library)',
+    l10Bodies.length > 0 && l10Bodies.every((b) => !/authKey|data4library/i.test(b)) && !(await ev(`/authKey|data4library/i.test(document.documentElement.outerHTML)`)),
+    JSON.stringify(l10Bodies.map((b) => b.slice(0, 120))),
+  )
+
+  // --- real: 응답만 바꿔치기 → http 쪽이 4가지 · 이전 조회 · 실패를 그대로 그림 ---
+  let l10Mode = 'states'
+  const l10SentIsbns = []
+  const fakeAvailability = async (m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const { requestId, request } = m.params
+    const isbns = (new URL(request.url).searchParams.get('isbn13') ?? '').split(',')
+    l10SentIsbns.push(isbns)
+    if (l10Mode === 'fail') return send('Fetch.fulfillRequest', { requestId, responseCode: 500, responseHeaders: [{ name: 'Content-Type', value: 'text/plain' }], body: Buffer.from('Internal Server Error').toString('base64') })
+    const fakes = [
+      { status: 'available', checked_at: '2026-12-02T01:05:00Z', stale: false },
+      { status: 'unavailable', checked_at: '2026-12-01T14:59:00Z', stale: true },
+      { status: 'check_holding', checked_at: '2026-12-02T01:05:00Z', stale: false },
+    ]
+    const items = isbns.map((isbn13, i) => ({ isbn13, ...(fakes[i] ?? { status: 'unknown', checked_at: null, stale: false }) }))
+    await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ items }), 'utf8').toString('base64') })
+  }
+  eventHandlers.push(fakeAvailability)
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/availability*', requestStage: 'Request' }] })
+  await loanSearch(REAL)
+  const l10States = await loanCards()
+  ok(
+    '[L10] real(응답 바꿔치기): 카드 순서대로 대출 가능 · 대출 불가(이전 조회, 한국 시간 12월 1일 23:59) · 소장 확인 필요',
+    l10States[0]?.loan === '대출 가능 (조회 기준) · 12월 2일 10:05' &&
+      l10States[1]?.loan === '대출 불가 (조회 기준) · 12월 1일 23:59 (이전 조회)' &&
+      l10States[2]?.loan === '소장 확인 필요',
+    JSON.stringify(l10States),
+  )
+  ok('[L10] real: 화면은 결과 카드 3권의 ISBN 을 한 번에(쉼표) 보냄', l10SentIsbns.at(-1)?.length === 3 && l10SentIsbns.at(-1).every((i) => /^\d{13}$/.test(i)), JSON.stringify(l10SentIsbns.at(-1)))
+  l10Mode = 'fail'
+  await loanSearch(REAL)
+  const l10RealFail = await loanCards()
+  ok(
+    '[L10] real: 대출 조회 500 → 결과 화면 정상, 모두 "상태 확인 불가", "대출 불가" 글자 없음',
+    l10RealFail.length === 3 && !(await ev(`!!document.querySelector('.status-error')`)) && l10RealFail.every((c) => c.loan === '상태 확인 불가') && !(await ev(`document.body.innerText.includes('대출 불가')`)),
+    JSON.stringify(l10RealFail),
+  )
+  await send('Fetch.disable')
+  eventHandlers.splice(eventHandlers.indexOf(fakeAvailability), 1)
+
   // =====================================================================
   // 로그인 L1 (11단계에서 새로 추가. 위의 기존 48개는 그대로)
   //   - 가짜(mock) 서버에서 확인한다: 페이지를 다시 열면 가짜 계정·책장이 사라지므로 실제 DB에 아무것도 쌓이지 않음
