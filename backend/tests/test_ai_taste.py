@@ -49,6 +49,8 @@ class FakeAi:
         self.headers: dict[str, str] = {}  # 더 보낼 응답 헤더 (예: Location)
         self.requests: list[dict] = []  # 받은 요청 {path, headers, body}
         self.url = ""
+        # L9.2 3단계: 요청마다 다르게 답하기 (예: 장르마다 다른 책 · 지연). 받은 본문 → (상태, 응답, 지연초)
+        self.route = None
 
 
 @pytest.fixture
@@ -60,12 +62,14 @@ def fake_ai():
             raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             # 헤더 이름은 대소문자를 가리지 않는다 (HTTP 규칙, urllib 은 X-api-key 로 보냄) → 소문자로 모아 둠
             headers = {name.lower(): value for name, value in self.headers.items()}
-            state.requests.append({"path": self.path, "headers": headers, "body": json.loads(raw)})
-            if state.delay:
-                time.sleep(state.delay)
-            body = state.body if isinstance(state.body, bytes) else json.dumps(state.body).encode()
+            sent = json.loads(raw)
+            state.requests.append({"path": self.path, "headers": headers, "body": sent})
+            status, body, delay = state.route(sent) if state.route else (state.status, state.body, state.delay)
+            if delay:
+                time.sleep(delay)
+            body = body if isinstance(body, bytes) else json.dumps(body).encode()
             try:
-                self.send_response(state.status)
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 for name, value in state.headers.items():

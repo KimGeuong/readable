@@ -204,8 +204,16 @@ def build_recommender(name: str) -> Recommender:
         taste_weight, demand_weight = get_score_weights()
         # L6 5단계: 장르 채우기 방식(GENRE_FILL, 기본 split)을 추천기에 연결
         return MlMockRecommender(MockTasteModel(), taste_weight, demand_weight, genre_fill=get_genre_fill())
-    # 나중에 추가 예: if name == "azure_ml": return MlMockRecommender(AzureTasteModel(...), ...)
-    raise ValueError(f"알 수 없는 RECOMMENDER 값입니다: {name!r} (사용 가능: mock, ml_mock)")
+    if name == "ai":
+        # L9.2: 진짜 취향 AI. IREAD_TASTE_API_URL · IREAD_API_KEY 중 하나라도 없거나 틀리면 여기서 오류 → 서버가 켜지지 않음
+        from app.ai_recommender import AiRecommender
+        from app.ai_taste import AiTasteClient
+        from app.config import get_genre_fill, get_score_weights, get_taste_api_settings
+
+        client = AiTasteClient(get_taste_api_settings())
+        taste_weight, demand_weight = get_score_weights()
+        return AiRecommender(client, taste_weight, demand_weight, genre_fill=get_genre_fill())
+    raise ValueError(f"알 수 없는 RECOMMENDER 값입니다: {name!r} (사용 가능: mock, ml_mock, ai)")
 
 
 def get_recommender(request: Request) -> Recommender:

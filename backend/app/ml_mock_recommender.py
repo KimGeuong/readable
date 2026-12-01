@@ -121,7 +121,7 @@ class MlMockRecommender:
 
         # 1) · 2) · 3) 취향 모델 → 응답 검사 (걸린 시간은 백엔드가 직접 잰다)
         request = build_taste_request(ctx.query, ctx.answers, ctx.preferences)
-        responses = [self._ask_taste_model(db, r) for r in self._requests_per_genre(request)]
+        responses = self._ask_all(db, self._requests_per_genre(request))
         model_ms = int((time.perf_counter() - started) * 1000)
 
         # 장르마다 받은 후보를 합친다: 같은 isbn 은 한 번만 — 먼저 부른(= 더 높은 순위) 장르 쪽 값을 남김
@@ -139,14 +139,9 @@ class MlMockRecommender:
 
         # 5) 수요 점수 · 6) 최종 점수 (수요 점수가 없는 책은 뺀다)
         demand, genres_of, source_of = self._demand_scores(db, [c.isbn13 for c in candidates])
-        final_of: dict[str, float] = {}
-        by_isbn = {}
-        for c in candidates:
-            demand_score = demand.get(c.isbn13)
-            if demand_score is None:
-                continue  # 수요 점수가 없는 책은 뺀다 (실데이터: 점수 없는 LOW 234권 등, 0으로 채우지 않음)
-            final_of[c.isbn13] = round(self.taste_weight * c.preference_score + self.demand_weight * demand_score, 2)
-            by_isbn[c.isbn13] = c
+        # 수요 점수가 없는 책은 뺀다 (실데이터: 점수 없는 LOW 234권 등, 0으로 채우지 않음)
+        by_isbn = {c.isbn13: c for c in candidates if demand.get(c.isbn13) is not None}
+        final_of = self._final_scores(list(by_isbn.values()), demand)
 
         # 7) 고르기: 장르를 골랐으면 장르 채우기, 아니면 점수 순 (둘 다 최종 점수 ↓ → isbn ↑, 같은 책은 한 번만)
         scored = list(final_of.items())
@@ -155,21 +150,36 @@ class MlMockRecommender:
         else:
             picked = sorted(scored, key=lambda pair: (-pair[1], pair[0]))[:top_k]
         recs = [
-            Recommendation(
-                isbn13=isbn13, score=final,
-                # 이유 앞머리: [샘플] 책은 [샘플], 실데이터 책은 [시험용] (L6 7단계)
-                reason=make_ml_reason(by_isbn[isbn13].matched_keywords, reason_label(source_of.get(isbn13))),
-            )
+            Recommendation(isbn13=isbn13, score=final, reason=self._reason(by_isbn[isbn13], source_of.get(isbn13)))
             for isbn13, final in picked
         ]
 
         logger.info(
-            "ml_mock 추천: 모델 %s, 데이터 %s, 호출 %d번, 모델 후보 %d권(겹침 뺀 %d권), 규칙 통과 %d권, 수요 있음 %d권, "
+            "%s 추천: 모델 %s, 데이터 %s, 호출 %d번, 모델 후보 %d권(겹침 뺀 %d권), 규칙 통과 %d권, 수요 있음 %d권, "
             "결과 %d권, 모델 %dms, 전체 %dms",
-            responses[0].model_version, responses[0].dataset_version, len(responses), model_count, len(seen),
-            len(candidates), len(scored), len(recs), model_ms, int((time.perf_counter() - started) * 1000),
+            self.log_name, responses[0].model_version, responses[0].dataset_version, len(responses), model_count,
+            len(seen), len(candidates), len(scored), len(recs), model_ms, int((time.perf_counter() - started) * 1000),
         )
         return recs
+
+    # ---- 아래 세 메서드는 L9.2 에서 나눔: ai 추천기(ai_recommender.py)가 이 부분만 바꿔 쓴다. ml_mock 동작은 그대로 ----
+
+    log_name = "ml_mock"  # 로그 앞머리
+
+    def _ask_all(self, db: Session, requests: list[TasteRequest]):
+        """장르별 요청을 차례로 부르고 검사 (ml_mock: 가짜 모델이라 순서대로)"""
+        return [self._ask_taste_model(db, r) for r in requests]
+
+    def _final_scores(self, candidates, demand: dict[str, float]) -> dict[str, float]:
+        """최종 점수 = TASTE_WEIGHT × preference_score + DEMAND_WEIGHT × 수요 (소수 둘째 자리, L4)"""
+        return {
+            c.isbn13: round(self.taste_weight * c.preference_score + self.demand_weight * demand[c.isbn13], 2)
+            for c in candidates
+        }
+
+    def _reason(self, candidate, source_group: str | None) -> str | None:
+        """이유 앞머리: [샘플] 책은 [샘플], 실데이터 책은 [시험용] (L6 7단계). 키워드가 없으면 None → router 기본 문장"""
+        return make_ml_reason(candidate.matched_keywords, reason_label(source_group))
 
     @staticmethod
     def _requests_per_genre(request: TasteRequest) -> list[TasteRequest]:
