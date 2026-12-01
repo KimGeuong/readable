@@ -1,6 +1,10 @@
 # AI팀 연동 가이드 — 진짜 취향 모델 · 수요 CSV 붙이기
 
-> **11/30 L8 (`survey-v4`) — 가장 최근 변경**: ① 취향 값은 **PM 버튼 30개의 `button_id`** — `genres` = 장르 `GB01`~`GB07`, `moods` = **스토리** `SB01`~`SB11`, `keywords` = **소재** `MB01`~`MB12` (칸 이름 · JSON 모양은 그대로, 옛 14장르 이름 · 분위기 · 주제 ID 는 이제 오지 않음) ② 장르를 고르면 **버튼마다 따로** 부르고 `genres` 에는 **버튼 ID 하나** ③ 표준 태그 200개(`backend/app/standard_tags.py`)를 어떻게 쓸지는 AI 쪽 몫 (Mock 은 버튼의 태그 단어로 책을 찾음) ④ 수요는 **책 하나에 점수 하나 = PM 월간 대출량 예측**(0~1 확률 아님, 0 이상 실수), 점수 없는 책은 추천에서 빠짐 (2-1 · 4-4)
+> **12/01 L9.2 (`ai-v1`) — 가장 최근 변경: 진짜 취향 AI 를 붙였습니다.** 지금 기준 규격은 **바로 아래 "0-1. 실제 규격"** 입니다.
+> 백엔드 쪽 코드는 모두 만들었으므로(`RECOMMENDER=ai`), AI팀은 아래 규격대로 서버만 띄우면 됩니다.
+> 2-2 · 2-3 의 옛 노션 응답 모양(`status` · `candidates[preference_score]`)은 이제 **가짜 모델(`ml_mock`)에만** 쓰입니다. 요청 칸 이름은 L9.2 부터 `keywords` → **`topics`**, `exclude_genres` → **`exclude_isbns`** (가짜 모델도 같은 이름)
+>
+> **11/30 L8 (`survey-v4`)**: ① 취향 값은 **PM 버튼 30개의 `button_id`** — `genres` = 장르 `GB01`~`GB07`, `moods` = **스토리** `SB01`~`SB11`, `keywords` = **소재** `MB01`~`MB12` (칸 이름 · JSON 모양은 그대로, 옛 14장르 이름 · 분위기 · 주제 ID 는 이제 오지 않음) ② 장르를 고르면 **버튼마다 따로** 부르고 `genres` 에는 **버튼 ID 하나** ③ 표준 태그 200개(`backend/app/standard_tags.py`)를 어떻게 쓸지는 AI 쪽 몫 (Mock 은 버튼의 태그 단어로 책을 찾음) ④ 수요는 **책 하나에 점수 하나 = PM 월간 대출량 예측**(0~1 확률 아님, 0 이상 실수), 점수 없는 책은 추천에서 빠짐 (2-1 · 4-4)
 >
 > **11/29 L6 (`realdata-v3`)**: ① 분위기 · 주제는 **ID**로 보냅니다(`warm_comforting`, `family` …) ② 사용자 문장이 없으면(설문만) **`query: ""`** — 만든 문장을 넣지 않음 ③ 세부 장르를 고르면 **장르마다 따로 부름**(최대 3번) ④ 실데이터 수요는 **(책, 장르)마다** 점수 — 백엔드가 고름 ⑤ 실데이터 책 8,731권(추천 후보는 LOW 중 수요가 있는 3,855권). 요청 · 응답 **JSON 모양은 그대로** (2-1 · 3장 · 4-4)
 >
@@ -12,7 +16,45 @@
 
 ---
 
-## 0. 한 줄 요약
+## 0-1. 실제 규격 (L9.2, 12/01 AI팀 합의 — 지금 기준)
+
+합의: 12/01 15:58 (상진님, API 코드는 지수님). 백엔드 코드: `backend/app/ai_taste.py`(호출 · 검사) · `backend/app/ai_recommender.py`(추천기 `ai`)
+
+**요청** `POST {IREAD_TASTE_API_URL}/recommend`, 헤더 `X-API-Key: {IREAD_API_KEY}`, `Content-Type: application/json`
+```json
+{"query": "", "genres": ["GB03"], "moods": ["SB07"], "topics": ["MB02"], "exclude_isbns": [], "top_k": 50}
+```
+| 칸 | 규칙 (백엔드가 지킴) |
+|---|---|
+| `query` | 사용자 원문 (+ 추가 질문 직접 입력), 없으면 `""` |
+| `genres` | `[]` 또는 장르 버튼 **1개** (`GB01`~`GB07`). 장르를 여러 개 고르면 **장르마다 따로, 동시에** 부름 (최대 3번) |
+| `moods` | 스토리 버튼 `SB01`~`SB11` **0~3개** (설문 → 추가 질문 답 순서로 합치고 중복 뺀 뒤 **앞 3개만**) |
+| `topics` | 소재 버튼 `MB01`~`MB12` **0~3개** (같은 방식, 앞 3개만) |
+| `exclude_isbns` | 늘 `[]` (재검색용, 아직 기능 없음) |
+| `top_k` | `50` |
+
+**응답** (HTTP 200)
+```json
+{"results": [{"isbn13": "9791190000001", "taste_score": 0.93}, {"isbn13": "9791190000002", "taste_score": 0.88}]}
+```
+- 백엔드 검사 — **하나라도 어기면 응답 전체를 버리고 503**: 객체 · `results` 목록 · **최대 50개** · 후보마다 객체 · `isbn13` 은 **13자리 숫자 글자** · `taste_score` 는 **0~1 숫자**(글자 · `true` · NaN · 무한대 거절) · **ISBN 중복 금지** · 응답 64KB 이하 · JSON
+- 모르는 칸은 무시. 순서는 검사하지 않음(백엔드가 점수로 다시 정렬). 결과가 없으면 `{"results": []}` (200)
+- 오류: 401 키 틀림 · 422 요청 값 오류 · 503 모델 준비 안 됨 → 백엔드는 모두 **503**(화면 문장 고정), **가짜로 바꿔 보여 주지 않음**. 그 밖의 상태 · 3xx(따라가지 않음) · 시간 초과 · 연결 실패도 503
+
+**백엔드가 받은 뒤 하는 일** (3장 규칙 그대로 + L9.2)
+1. 장르별 응답마다 `taste_score` 를 **그 응답 안에서** 0~1로 맞춤 (AI 문서: 다른 요청의 점수는 직접 비교하지 말 것, 결정기록 L9.2 ⑨)
+2. 합침(같은 ISBN 은 더 높은 순위 장르 쪽) → 소장 · 인기 · HIGH 거르기 → 수요 점수 없는 책 빼기
+3. 수요(월간 대출량 예측)를 합친 후보 안에서 0~1로 맞춤 → 최종 = 0.8 × 취향 + 0.2 × 수요 (소수 넷째 자리, 결정기록 L9.2 ①)
+4. 장르 채우기(5 / 3·2 / 3·1·1). **AI 가 다른 장르 책을 보내도 고른 장르가 없는 책은 넣지 않음** → 고른 장르 책이 모자라면 5권 미만 (GB01 은 추천 가능 책이 16권뿐, 결정기록 L9.2 ⑧)
+5. 추천 이유: 모든 책에 R09 임시 문장 "입력하신 내용과 책 소개가 관련 있는 작품으로 찾았어요." (L9.3 전까지)
+
+**시간**: 한 번 7초 · 장르별 동시 호출 전체 8초 (화면은 10초). 하나라도 실패하면 나머지를 기다리지 않고 503
+**설정** (`backend/.env`, 값은 채팅 · 캡처 금지): `RECOMMENDER=ai` · `IREAD_TASTE_API_URL`(기본 주소, `/recommend` 는 백엔드가 붙임, http/https 만) · `IREAD_API_KEY`. 둘 중 하나라도 비면 서버가 켜지지 않음. VM 에서 같이 띄우는 순서는 `backend/README.md` "VM 배포 때 할 일"
+**로그**: 호출 수 · 권수 · 걸린 시간 · 오류 종류만 (검색 문장 · 키 · 응답 내용 없음)
+
+---
+
+## 0. 한 줄 요약 (L4 ~ L8 때 쓴 안내 — L9.2 에서 아래 1장의 일을 백엔드가 모두 함)
 
 **`TasteModel` 약속을 지키는 클래스 하나를 만들고, `build_recommender`에 `RECOMMENDER` 이름 한 줄을 추가하면 됩니다.**
 출력 검사 · 소장/인기 거르기 · 수요 점수 합치기 · 최종 점수 · 추천 이유 · API 응답은 이미 백엔드에 있고 그대로 재사용합니다.
@@ -78,21 +120,22 @@ if name == "azure_ml":
 
 예 1) 설문만 — 장르 2개 · 스토리 1개 · 소재 1개 → **요청 2번** (장르만 다름, L8 버튼 ID)
 ```json
-{"query": "", "genres": ["GB05"], "moods": ["SB07"], "keywords": ["MB02"], "exclude_genres": [], "top_k": 50}
-{"query": "", "genres": ["GB06"], "moods": ["SB07"], "keywords": ["MB02"], "exclude_genres": [], "top_k": 50}
+{"query": "", "genres": ["GB05"], "moods": ["SB07"], "topics": ["MB02"], "exclude_isbns": [], "top_k": 50}
+{"query": "", "genres": ["GB06"], "moods": ["SB07"], "topics": ["MB02"], "exclude_isbns": [], "top_k": 50}
 ```
 예 2) 문장 + 추가 질문 답 (장르 없음) → **요청 1번**
 ```json
-{"query": "재미있는 책 비 오는 날", "genres": [], "moods": ["SB08"], "keywords": ["MB02", "MB03"], "exclude_genres": [], "top_k": 50}
+{"query": "재미있는 책 비 오는 날", "genres": [], "moods": ["SB08"], "topics": ["MB02", "MB03"], "exclude_isbns": [], "top_k": 50}
 ```
+(L9.2: 칸 이름 `keywords` → `topics`, `exclude_genres` → `exclude_isbns`. 값 · 순서 · 뜻은 그대로)
 
 | 칸 | 타입 | 범위 · 규칙 (백엔드가 이미 검사한 값, `build_taste_request`가 만듦) |
 |---|---|---|
 | `query` | 문자열 | 사용자가 쓴 **원문**(1~500자). 추가 질문에 **직접 입력**한 글이 있으면 원문 뒤에 띄어쓰기로 붙임. **L6: 문장 없이 설문만 왔으면 빈 글자 `""`** ("취향 선택: …" 같은 만든 문장을 넣지 않음 — 모델이 사용자 말로 착각하지 않게) |
 | `genres` | 문자열 목록 (`button_id`) | **장르를 골랐으면 늘 1개**(버튼마다 따로 부름, 순위 순서로), 안 골랐으면 `[]`. **L8: 장르 버튼 `GB01`~`GB07`** 중에서만 |
 | `moods` | 문자열 목록 (`button_id`) | 설문 **스토리** + 추가 질문 mood 답, 중복 제거 · 순서 유지. **L8: `SB01`~`SB11`** 중에서만 |
-| `keywords` | 문자열 목록 (`button_id`) | 설문 **소재** + 추가 질문 theme 답, 중복 제거 · 순서 유지. **L8: `MB01`~`MB12`** 중에서만 |
-| `exclude_genres` | 문자열 목록 | **항상 `[]`** (이번엔 기능 없음, PM 확정). 칸은 보냄 |
+| `topics` (L9.2 전 `keywords`) | 문자열 목록 (`button_id`) | 설문 **소재** + 추가 질문 theme 답, 중복 제거 · 순서 유지. **L8: `MB01`~`MB12`** 중에서만. 진짜 AI 에는 앞 3개만 (0-1) |
+| `exclude_isbns` (L9.2 전 `exclude_genres`) | 문자열 목록 | **항상 `[]`** (재검색용, 이번엔 기능 없음). 칸은 보냄 |
 | `top_k` | 정수 | 항상 50 (장르마다 50) |
 
 **L8 버튼 30개** (PM `C:\dev\v4\읽어볼래_취향버튼_30.csv`, 서버 상수 `backend/app/preferences.py`, 원본 대조 `tests/test_survey_v4.py`)
@@ -107,6 +150,8 @@ if name == "azure_ml":
 - **보내지 않는 것**: 옛 `genre`(KDC) 칸 · 도서관(`lib_codes`) · 수요 점수 — 백엔드가 응답을 받은 뒤 우리 규칙으로 거르고 합칩니다 (3장). 모델은 대출 이력 · 수요를 쓰지 않습니다
 
 ### 2-2. 응답 (모델 → 백엔드, 이 모양만 받음)
+
+> **L9.2: 이 모양은 이제 가짜 모델(`ml_mock`) 전용입니다.** 진짜 AI 응답은 0-1 의 `{"results": [{isbn13, taste_score}]}`
 
 ```json
 {
@@ -139,6 +184,8 @@ if name == "azure_ml":
 - 확인 (11/26): L4 때 받은 옛 이름 샘플(`model_version` · `inference_ms` · `items[taste_score · keywords]`)은 `status 가 success 가 아님`으로 거절되고, 같은 내용을 위 이름으로 바꾸면 통과합니다
 
 ### 2-3. 클래스 뼈대 (예시, 새 패키지 없이 파이썬 기본 `urllib`)
+
+> **L9.2: 실제로 만든 것은 `backend/app/ai_taste.py`** (헤더는 `Authorization` 이 아니라 `X-API-Key`, 실패 · 시간 초과는 503 으로 정함). 아래는 L4 때 예시로 남겨 둠
 
 ```python
 import json, urllib.request
@@ -281,7 +328,9 @@ isbn13,genre,demand_percentile_within_genre,genre_candidate_count,demand_model_v
 
 | 이름 | 기본 | 규칙 (어기면 서버가 켜지지 않음) |
 |---|---|---|
-| `RECOMMENDER` | `mock` | `mock` · `ml_mock` (+ 새로 추가할 이름) |
+| `RECOMMENDER` | `mock` | `mock` · `ml_mock` · `ai` (L9.2) |
+| `IREAD_TASTE_API_URL` | (없음) | `RECOMMENDER=ai` 일 때 필수. http/https 기본 주소 (L9.2) |
+| `IREAD_API_KEY` | (없음) | `RECOMMENDER=ai` 일 때 필수. 눈에 보이는 영문 · 숫자 · 기호만 (L9.2) |
 | `TASTE_WEIGHT` | `0.8` | 0~1 숫자 |
 | `DEMAND_WEIGHT` | `0.2` | 0~1 숫자, 두 값의 합 = 1 (±0.001) |
 | `GENRE_FILL` | `split` | `split` · `sequential` (L5, 기본 `split`은 PM 확정 11/26. L6부터 `ml_mock` 추천에 씀) |
@@ -303,6 +352,8 @@ isbn13,genre,demand_percentile_within_genre,genre_candidate_count,demand_model_v
 ---
 
 ## 7. 연결 확인 체크리스트
+
+> **L9.2 상태 (12/01)**: "코드" · "테스트"는 백엔드가 끝냄 — 가짜 AI 서버(`http.server`)로 정상 · 빈 결과 · 401 · 422 · 503 · 시간 초과 · 연결 실패 · 모양 틀림 · 점수 범위 밖 · ISBN 중복 · 로그 · 설정 빠짐 · 장르 0~3개 · 동시 호출 · 점수 섞기 (`tests/test_ai_taste.py` · `tests/test_ai_recommender.py`). **"실제로"는 진짜 AI 를 띄운 뒤** (VM 순서: `backend/README.md` "VM 배포 때 할 일")
 
 **코드**
 - [ ] 새 클래스가 `candidates(db, request) -> dict`를 지킴 (요청은 `request.to_json()`, 응답 JSON은 그대로)

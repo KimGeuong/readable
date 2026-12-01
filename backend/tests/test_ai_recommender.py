@@ -10,7 +10,7 @@ from collections import Counter
 import pytest
 from fastapi.testclient import TestClient
 
-from app.ai_recommender import AI_REASON, AiRecommender, min_max
+from app.ai_recommender import AI_REASON, AiRecommender, min_max, normalize_taste
 from app.ai_taste import TasteApiError
 from app.main import app
 from app.recommender import RecommendContext
@@ -221,6 +221,45 @@ def test_점수는_0에서_1_소수_넷째_자리(db, fake_ai):
     scores = [r.score for r in run(db, recommender(fake_ai), genres=[FANTASY_SF])]
     assert all(0 <= s <= 1 and s == round(s, 4) for s in scores)
     assert max(scores) <= 1.0
+
+
+def test_normalize_taste는_응답_하나_안에서_0에서_1로_원본은_그대로():
+    from app.taste_model import TasteCandidate, TasteResponse
+    original = TasteResponse("success", "ai", "ai", 3, [
+        TasteCandidate("9791100000001", 0.80, 1), TasteCandidate("9791100000002", 0.75, 2),
+        TasteCandidate("9791100000003", 0.70, 3)])
+    scaled = normalize_taste(original)
+    assert [c.preference_score for c in scaled.candidates] == pytest.approx([1.0, 0.5, 0.0])
+    assert [c.preference_score for c in original.candidates] == [0.80, 0.75, 0.70]  # 원본은 바꾸지 않음
+    assert [(c.isbn13, c.rank) for c in scaled.candidates] == [(c.isbn13, c.rank) for c in original.candidates]
+
+
+def test_취향_점수는_장르_요청마다_따로_맞춘_뒤_합침(db, fake_ai):
+    """AI 문서: 다른 요청의 점수는 직접 비교하지 말 것 (결정기록 L9.2 ⑨)
+
+    판타지 요청: f1 0.95 · f2 0.90 / 로맨스 요청: r1 0.75 · r2 0.70 (수요는 모두 같음)
+    - 요청마다 맞추면: 각 요청의 1등이 1, 꼴찌가 0 → f1 = r1 = 0.8, f2 = r2 = 0
+    - 합친 뒤 맞추면(틀림): f1 0.8 · f2 0.6 · r1 0.2 · r2 0 → 판타지 요청 점수가 높다는 이유만으로 로맨스가 밀림
+    """
+    b = Books(db)
+    f1, f2 = b.add([FANTASY_SF]), b.add([FANTASY_SF])
+    r1, r2 = b.add([ROMANCE]), b.add([ROMANCE])
+    by_genre(fake_ai, {FANTASY_SF: {f1: 0.95, f2: 0.90}, ROMANCE: {r1: 0.75, r2: 0.70}})
+    recs = run(db, recommender(fake_ai), genres=[FANTASY_SF, ROMANCE])
+    assert {r.isbn13: r.score for r in recs} == {f1: 0.8, r1: 0.8, f2: 0.0, r2: 0.0}
+
+
+def test_취향_점수는_우리_규칙으로_거르기_전_응답_전체_안에서_맞춤(db, fake_ai):
+    """AI 가 그 요청에서 매긴 순위를 그대로 0~1로 옮긴다 (거른 뒤 남은 책끼리 다시 늘리지 않음)
+
+    응답: HIGH 책 0.99(우리 규칙으로 빠짐) · a 0.80 · c 0.70 → a = (0.80-0.70)/(0.99-0.70) ≈ 0.3448, c = 0
+    """
+    b = Books(db)
+    high = b.add([FANTASY_SF], source="HIGH")
+    a, c = b.add([FANTASY_SF]), b.add([FANTASY_SF])
+    by_genre(fake_ai, {FANTASY_SF: {high: 0.99, a: 0.80, c: 0.70}})
+    recs = run(db, recommender(fake_ai), genres=[FANTASY_SF])
+    assert [(r.isbn13, r.score) for r in recs] == [(a, round(0.8 * 0.10 / 0.29, 4)), (c, 0.0)]
 
 
 def test_후보가_한_권이면_점수_0(db, fake_ai):

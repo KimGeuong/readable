@@ -262,10 +262,10 @@ class Clarifier(Protocol):
 PM 노션 "API 입출력 명세(협의용 초안)" 이름 그대로입니다. 진짜 모델을 붙일 때는 **이 약속을 지키는 클래스 하나**를 만들면 됩니다. JSON 예시와 칸별 규칙은 [`docs/AI팀_연동가이드.md`](AI팀_연동가이드.md) 2장.
 
 ```python
-TasteRequest(query, genres, moods, keywords, exclude_genres=[], top_k=50)   # .to_json() 이 보내는 JSON
+TasteRequest(query, genres, moods, topics, exclude_isbns=[], top_k=50)   # .to_json() 이 보내는 JSON (L9.2: keywords → topics, exclude_genres → exclude_isbns)
   # build_taste_request(원문, 답, 설문)이 만든다:
   #   query = 원문 + 직접 입력 글(띄어쓰기로), genres = 설문 순위 그대로,
-  #   moods = 설문 moods + mood 답, keywords = 설문 topics + theme 답 (중복 제거 · 순서 유지), exclude_genres 항상 []
+  #   moods = 설문 moods + mood 답, topics = 설문 topics + theme 답 (중복 제거 · 순서 유지), exclude_isbns 항상 []
   #   genre(KDC) · 도서관은 보내지 않음 (추천기가 받은 뒤 거름)
 class TasteModel(Protocol):
     def candidates(self, db, request: TasteRequest) -> dict: ...   # 모델이 준 JSON 그대로
@@ -338,3 +338,21 @@ router (/api/recommend)
 - `--remove`: `sample-fake-0.1` 수요 줄 + 201~215번의 소장 · 책만. 내 책장에 담긴 책은 책을 남기고 소장만 지움 → 기본 추천 결과는 원래대로 (테스트로 확인)
 - ⚠️ 들어 있으면 기본 추천기(`mock`) 결과도 바뀝니다 → **시연 전 넣기 / ui-check 전 `--remove`**
 - 시연 예: "가족 이야기가 있는 따뜻한 성장 소설" → 5권, 이유 `[샘플] 취향 키워드 '…'` / 설문 세부 장르 "성장·가족" + 분위기 "따뜻하고 잔잔한" → 키워드 이유가 붙은 여러 권 (L5: 언어권 · 형식 설문 예시는 삭제)
+
+## 11. 진짜 취향 AI 연결 (L9.2, `docs/AI연결_L9.2_작업지시.md`)
+
+> 실제 요청 · 응답 JSON 과 칸 규칙은 [`docs/AI팀_연동가이드.md`](AI팀_연동가이드.md) **0-1** 한 곳에 둡니다. 여기에는 규약(약속)만 적습니다.
+
+| 약속 | 내용 | 근거 |
+|---|---|---|
+| 추천기 | `RECOMMENDER=ai` → `AiRecommender` (`ml_mock` 흐름 그대로, 취향만 진짜 AI). `mock` · `ml_mock` 은 그대로 남음 | 작업지시서 1 |
+| 주소 · 키 | `.env` 의 `IREAD_TASTE_API_URL` · `IREAD_API_KEY` 만 사용 (요청에서 주소를 받지 않음). 하나라도 비거나 틀리면 서버가 켜지지 않음 | 결정기록 L9.2 ② |
+| 호출 | 장르 버튼마다 한 번씩 **동시에** (`genres` 는 `[]` 또는 1개). 한 번 7초 · 전체 8초 · 응답 64KB 상한 · 리다이렉트 · 프록시 안 씀 | 결정기록 L9.2 ③ · ⑦ |
+| 실패 | 401 · 422 · 503 · 그 밖의 상태 · 시간 초과 · 연결 실패 · 응답 검사 실패 → **전체 503**, 하나만 실패해도 503. 가짜(`ml_mock`)로 바꾸지 않음 | 결정기록 L9.2 ④ |
+| 응답 검사 | 모양 · ISBN 13자리 글자 · 점수 0~1 · 중복 없음 · 최대 50. 하나라도 틀리면 전체 거절 (L5 와 같은 방식) | 결정기록 L9.2 ④ |
+| 점수 | 취향은 **응답(장르 요청)마다** 0~1, 수요는 합친 후보 안에서 0~1 → 0.8 : 0.2 (소수 넷째 자리) | 결정기록 L9.2 ① · ⑨ |
+| 장르 | AI 가 다른 장르 책을 보내도 장르 채우기 규칙대로 (고른 장르가 없는 책은 넣지 않음, 모자라면 5권 미만) | 결정기록 L9.2 ⑧ |
+| moods · topics | AI 에는 앞 3개만 (설문 → 추가 질문 답 순서) | 결정기록 L9.2 ⑤ |
+| 이유 | R09 임시 문장 (L9.3 전까지, PM 규칙상 관련성 확인 시에만 쓰는 문장이라 임시) | 결정기록 L9.2 ⑥ |
+| 로그 | 호출 수 · 권수 · 걸린 시간 · 오류 종류만. 검색 문장 · 키 · AI 응답 내용 없음 | 작업지시서 1 |
+| 테스트 | 진짜 AI · 인터넷 접속 없이 가짜 AI 서버(`http.server`)로 | 작업지시서 2 |

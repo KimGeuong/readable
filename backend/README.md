@@ -39,7 +39,12 @@ docker compose up -d db
 ```
 
 ## 설정
-- 추천기 선택: `.env`의 `RECOMMENDER` (`mock` · `ml_mock`, 없으면 mock, 모르는 값이면 서버가 켜지지 않음). 서버가 켜질 때 한 번 읽으므로 바꾸면 `docker compose up -d --force-recreate api`.
+- 추천기 선택: `.env`의 `RECOMMENDER` (`mock` · `ml_mock` · `ai`, 없으면 mock, 모르는 값이면 서버가 켜지지 않음). 서버가 켜질 때 한 번 읽으므로 바꾸면 `docker compose up -d --force-recreate api`.
+  - `ai` (L9.2): **진짜 취향 AI** + 수요. `.env`에 `IREAD_TASTE_API_URL`(기본 주소, 끝의 `/recommend`는 서버가 붙임) · `IREAD_API_KEY`가 **둘 다** 있어야 서버가 켜짐 (오류에는 칸 이름만, 값은 안 보임)
+    - 장르를 여러 개 고르면 장르마다 **동시에** 부름 (한 번 7초 · 전체 8초). 하나라도 실패(401 · 422 · 503 · 시간 초과 · 연결 실패 · 응답 검사 실패)하면 `/api/recommend`가 503 — `ml_mock`(가짜)으로 바꿔 보여 주지 않음
+    - 점수: 취향은 AI 응답(장르 요청)마다, 수요는 합친 후보 안에서 각각 0~1로 맞춘 뒤 `TASTE_WEIGHT` : `DEMAND_WEIGHT` (결정기록 L9.2 ① · ⑨). 이유는 모든 책에 R09 임시 문장 (L9.3 전까지)
+    - 로그에는 호출 수 · 권수 · 걸린 시간 · 오류 종류만 (`ai 추천: 취향 AI 호출 N번, …ms`, `취향 AI 호출 실패 (키 틀림(401))` 등). 검색 문장 · 키 · AI 응답 내용은 남지 않음
+    - 규칙: [docs/AI팀_연동가이드.md](../docs/AI팀_연동가이드.md) 2장 · [docs/AI연동규약.md](../docs/AI연동규약.md) 11장
   - `ml_mock` (L4): 취향(가짜 취향 모델) × `TASTE_WEIGHT` + 수요 × `DEMAND_WEIGHT`. **수요 점수가 없는 책은 추천하지 않으므로** 기본 샘플 DB만 있으면 결과가 비어 있습니다 (문학 샘플 스크립트나 L6 실데이터로 채움)
     - L6: 실데이터 LOW 책은 `genre_demand_scores`(맡는 장르 점수 / 장르 0개면 평균), [샘플] 책은 `demand_scores`. HIGH 책은 제외. 세부 장르를 고르면 취향 모델을 장르마다 따로 부르고 `GENRE_FILL`로 5권 채우기
   - `mock` (기본): **[샘플] 책만** 후보 (L6). 실데이터를 넣어 둬도 결과 · ui-check가 그대로
@@ -215,6 +220,40 @@ docker compose exec api python -m scripts.seed_sample
 ## 배포
 Azure VM(Ubuntu) 배포 순서는 [docs/VM배포메모.md](../docs/VM배포메모.md)를 참고하세요.
 
+### VM 배포 때 할 일 — 진짜 취향 AI 같이 띄우기 (L9.2, 아직 하지 않음)
+
+> L9.2 에서는 코드 · 설정 양식만 준비했고, `docker-compose.yml` 은 바꾸지 않았습니다 (작업지시서 범위 밖). 아래는 강의실에서 VM 에 올릴 때의 순서입니다.
+> AI 이미지 이름 · 컨테이너 안 포트 · AI 쪽 키 설정 이름 · 모델 저장 폴더는 **AI팀 패키지 안내를 그대로** 따릅니다 (아래 `<…>` 자리).
+
+1. **compose 에 AI 서비스 추가** (`backend/docker-compose.yml`, 이때 새로 바꿈)
+   ```yaml
+     taste-ai:                       # 서비스 이름 = api 컨테이너가 부르는 주소의 호스트 이름
+       image: <AI팀 이미지>            # 또는 build: <AI 패키지 폴더>
+       restart: unless-stopped
+       env_file: <AI용 env 파일>       # AI 쪽 키 설정 (AI팀 안내 이름). git 에 올리지 않음
+       volumes:
+         - taste-model:<AI 모델 저장 폴더>   # 모델을 한 번만 내려받게 (컨테이너를 다시 만들어도 남음)
+       # ports: 를 적지 않는다 → VM 밖은 물론 VM 안에서도 compose 네트워크 밖에서는 못 부름
+   volumes:
+     taste-model:
+   ```
+   - **포트를 열지 않습니다.** api 컨테이너는 같은 compose 네트워크 안에서 **서비스 이름**으로 부르므로 `ports:` 가 필요 없습니다. 디버깅으로 잠깐 열어야 하면 반드시 `"127.0.0.1:<VM 포트>:<AI 포트>"` (우리 8000 과 겹치지 않게, `127.0.0.1:` 은 절대 빼지 않음)
+   - `api` 의 `depends_on` 에 AI 가 "healthy" 일 때까지 기다리게 **넣지 않는 것**을 권함: 모델 준비가 늦어도 로그인 · 책장 · 상세는 바로 쓰도록. 준비 전 추천은 503
+2. **`backend/.env` 에 IREAD_ 설정** (직접 입력, 채팅 · 캡처 금지)
+   ```
+   IREAD_TASTE_API_URL=http://taste-ai:<AI 컨테이너 안 포트>   # localhost 아님! 컨테이너 안의 localhost 는 api 자기 자신
+   IREAD_API_KEY=<AI 쪽에 설정한 키와 같은 값>
+   ```
+   - 이때는 아직 `RECOMMENDER=mock` 그대로 (AI 가 준비된 뒤에 바꿈)
+3. **AI 먼저 띄우고 첫 기동을 기다림**: `docker compose up -d taste-ai` → `docker compose logs -f taste-ai`
+   - **첫 기동 때 모델을 내려받습니다.** 몇 분 걸릴 수 있고(AI팀 안내 시간 · 모델 크기 확인), VM 이 인터넷에 나갈 수 있어야 하며, 디스크 · 메모리 여유를 미리 확인 (`df -h`, `free -h`)
+   - 준비 전에는 AI 가 503 → 우리 `/api/recommend` 도 503 (의도대로, 가짜로 바꾸지 않음). 두 번째 기동부터는 볼륨에 모델이 있어 빠름
+   - 모델이 다 올라온 뒤 첫 요청이 느리면 한 번 7초 · 전체 8초 제한에 걸릴 수 있음 → 그때는 결정기록 L9.2 ③ 의 시간을 다시 의논
+4. **추천기 바꾸기**: `.env` 의 `RECOMMENDER=ai` → `docker compose up -d --force-recreate api` → `docker compose ps` 가 (healthy)
+   - 서버가 안 켜지면 `docker compose logs api` — "비어 있는 칸: IREAD_…" 처럼 **이름만** 나옴
+5. **확인**: 사이트에서 장르 1 · 2 · 3개로 추천 → 5권 · 이유 R09 문장. `docker compose logs api --since 10m` 에 `취향 AI 응답: N권, …ms` 가 보이고, 검색 문장 · 키는 없어야 정상. 장르별 권수가 5권보다 적으면 결정기록 L9.2 ⑧ (GB01 은 후보가 16권뿐)
+6. **되돌리기**: `.env` 의 `RECOMMENDER=mock` → `docker compose up -d --force-recreate api`. AI 컨테이너는 그대로 둬도 됨 (`docker compose stop taste-ai` 로 멈출 수 있음, 모델 볼륨은 남음 — `down -v` 금지)
+
 ## 폴더 구조
 ```
 backend/
@@ -238,7 +277,9 @@ backend/
     clarifier.py   추가 질문 판단 모듈 (Mock 단어 규칙, 나중에 AI로 교체, L3)
     taste_model.py 취향 모델 약속(PM 노션 7번 이름, L5) + 요청 만들기 + 가짜 취향 모델(L8: 버튼 태그 단어 · 장르 버튼) + 응답 검사(틀리면 전체 거절) (L4 → L8)
     genre_fill.py  장르 순위로 N권 채우기 split · sequential (L5, L6에서 ml_mock 에 연결, L8: 장르 버튼)
-    ml_mock_recommender.py 추천기 ml_mock: 취향 후보(버튼마다) → 검사 → 한 번 더 거르기 → 수요(책 점수 하나) → 최종 점수 → 장르 채우기 · 이유 (L4 → L8)
+    ml_mock_recommender.py 추천기 ml_mock: 취향 후보(버튼마다) → 검사 → 한 번 더 거르기 → 수요(책 점수 하나) → 최종 점수 → 장르 채우기 · 이유 (L4 → L8). L9.2: 호출 · 최종 점수 · 이유를 메서드로 나눔
+    ai_taste.py    진짜 취향 AI 호출부: 요청 JSON(moods · topics 앞 3개) · HTTP(X-API-Key · 7초 · 64KB · 리다이렉트/프록시 안 씀) · 응답 검사(틀리면 전체 거절) (L9.2)
+    ai_recommender.py 추천기 ai: ml_mock 흐름 그대로 + 장르별 동시 호출(전체 8초) · 응답마다 취향 0~1 · 수요 0~1 뒤 80:20 · R09 이유 (L9.2)
     mock_data.py   [샘플] 가짜 데이터 (seed 스크립트와 테스트만 사용)
     routers/       주소별 기능 (health, recommend, books, libraries, auth, bookshelf, google_auth, preferences)
   scripts/
@@ -275,6 +316,8 @@ backend/
     test_hashtags.py 해시태그 고르기 (confirmed 먼저 · 최대 3 · 안 B) · 추천 응답 hashtags 칸 · 로그에 안 남음 (L9)
     test_survey_v4.py 버튼 30 · 태그 200 상수 ↔ PM 원본 CSV 대조(파일 없으면 건너뜀) · 요청 규칙 · 요청 JSON 모양 (L8, L6 test_survey_v3 대신)
     test_realdata_recommend.py 실데이터 추천: 책 점수 하나 · 장르 버튼 채우기 · 버튼마다 부르기 · 점수 없는 책 제외 · HIGH 제외 (L6 → L8)
+    test_ai_taste.py 취향 AI 호출부 · 응답 검사 · IREAD_ 설정 (가짜 AI 서버 http.server, 진짜 AI · 인터넷 접속 없음) (L9.2)
+    test_ai_recommender.py 추천기 ai: 장르 0~3개 · 동시 호출 시간 · 하나 실패면 503 · 다른 장르 책 · 점수 섞기(요청마다) · R09 · 서버 시작 (L9.2)
     fixtures/      가짜 실데이터 CSV (ISBN 990…, 몇 줄). 실제 데이터 파일은 저장소에 넣지 않음
   Dockerfile          FastAPI 이미지 만드는 방법
   .dockerignore       이미지에서 뺄 파일 (.env, .venv, tests 등)
