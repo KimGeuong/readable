@@ -1,5 +1,6 @@
 # 읽어볼래 API 명세
 
+> **12/01 표지 주소 (L9.1)**: `/api/recommend`의 책과 `/api/books/{isbn13}` 응답 맨 끝에 `cover_url`(https 표지 주소 또는 `null`) 칸이 **추가만** 됐습니다. 기존 칸 · 순서는 그대로 (2장 "표지 주소 규칙")
 > **11/29 설문 v3 · 실데이터 (L6)**: `/api/recommend`는 **문장만 / 취향만 / 문장 + 취향** 모두 됩니다 — `query`는 선택(보내면 1~500자), 둘 다 없으면 422(위치 `["body","query"]` 그대로). `preferences`는 묶음마다 **0~3개**, 분위기 · 주제는 **ID**(예: `warm_comforting`). 추가 질문 `options`도 ID. **성공 응답의 모양은 그대로** (2장 · 10장). 실데이터 책은 `ml_mock` 추천기에서만 나오고, 소장 도서관은 임시 `MAPO_CENTRAL`(홈페이지 `""`)
 > **11/26 노션 초안 이름으로 변경 (L5)**: `/api/recommend`의 `preferences`가 3묶음(`genres` 세부 장르 1~3개 · 순서 = 순위, `moods`, `topics`)으로 바뀜. 옛 `regions` · `forms` · `story_types`는 422 (10-3). 취향 모델 응답이 약속과 다르면 503 (5장). **성공 응답의 모양은 그대로.** 취향 AI 쪽 이름은 `docs/AI팀_연동가이드.md` 2장.
 > 11/25 팀 회의 공유용 · 작성 2026-11-22
@@ -105,7 +106,8 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
       "holdings": [
         { "lib_code": "SAMPLE002", "homepage": "https://example.com/lib2" }
       ],
-      "hashtags": []
+      "hashtags": [],
+      "cover_url": null
     },
     {
       "isbn13": "9790000000001",
@@ -116,7 +118,8 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
         { "lib_code": "SAMPLE001", "homepage": "https://example.com/lib1" },
         { "lib_code": "SAMPLE002", "homepage": "https://example.com/lib2" }
       ],
-      "hashtags": []
+      "hashtags": [],
+      "cover_url": null
     },
     {
       "isbn13": "9790000000002",
@@ -126,7 +129,8 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
       "holdings": [
         { "lib_code": "SAMPLE001", "homepage": "https://example.com/lib1" }
       ],
-      "hashtags": []
+      "hashtags": [],
+      "cover_url": null
     }
   ]
 }
@@ -143,6 +147,7 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
 | `holdings[].lib_code` | 글자 | 예 | 도서관 코드 |
 | `holdings[].homepage` | 글자 | 예 | 도서관 홈페이지. 화면은 `https://`로 시작하는 주소만 새 탭 링크로 보여줌 |
 | `books[].hashtags` | 글자 목록 | 예 (없으면 `[]`) | **L9(12/01) 새 칸, 맨 끝에 추가만.** 결과 카드에 보일 해시태그 **최대 3개** (예: `["#본격 추리", "#성장", "#치유"]`). 아래 "해시태그 규칙" |
+| `books[].cover_url` | 글자 또는 `null` | 예 (못 쓰면 `null`) | **L9.1(12/01) 새 칸, `hashtags` 뒤에 추가만.** 책 표지 주소 — 서버가 정리한 **https 주소**만 (예: `"https://image.aladin.co.kr/product/25495/5/cover/k612633028_1.jpg"`). 아래 "표지 주소 규칙" |
 
 **해시태그 규칙 (L9, 결정기록 L9 ① ②)**
 - 책마다 붙은 표준 태그(`book_tags` 표, PM `book_standard_tags.csv`)에서 서버가 고름. mock · ml_mock 모두 같은 함수(`app/hashtags.py`)
@@ -151,6 +156,15 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
 - 스위치 `HASHTAG_FILL_WITH_SIMILAR`(`app/hashtags.py`): `True`(지금) = 위 규칙 / `False` = confirmed 만 (confirmed 없는 책은 `[]`). PM 이 confirmed 만 원하면 이 상수만 바꿈
 - [샘플] 책 · 태그가 없는 책은 `[]` → 화면은 해시태그 줄을 그리지 않음. 상세 API(`/api/books/{isbn13}`)에는 없음
 - 실데이터 예 (`RECOMMENDER=ml_mock`, 장르 "추리·스릴러"): `["#본격 추리", "#연쇄살인", "#탐정"]` · `["#반전", "#탐정"]` 처럼 카드마다 2~3개 (김경 PC 실제 DB, 12/01) (5단계 확인: 13가지 조합 카드 65장 모두 2~3개)
+
+**표지 주소 규칙 (L9.1, 결정기록 L9.1 ①~④)** — 추천 · 상세 응답의 `cover_url` 이 같은 규칙
+- DB `books.cover_image_url`(PM 원본, http 도 섞임)을 서버가 한 곳(`app/covers.py` `clean_cover_url`)에서 정리해서 보냄. DB 값은 바꾸지 않음
+- 허용 호스트 4곳만: `image.aladin.co.kr` · `bookthumb-phinf.pstatic.net` · `shopping-phinf.pstatic.net` · `image.yes24.com` (호스트가 **정확히** 같을 때만)
+- `http://` → `https://` 로 바꿈 (배포 사이트가 https 라서 http 그림은 브라우저가 막음). 쿼리(`?type=m1…`)는 남기고 `#` 뒤는 버림
+- 그 외 호스트 · 빈 값 · `javascript:` 같은 값 · 아이디@ · 포트 · 그림 경로 없음 → `null`
+- [샘플] 책은 표지 주소가 없어서 `null` → 화면은 지금의 기본 표지(회색 상자)
+- 화면: 주소가 있으면 표지 상자 안에 `<img loading="lazy" referrerPolicy="no-referrer" alt="<제목> 표지">`, `null` 이거나 그림을 못 불러오면 기본 표지 (상자 크기 같음). 내 책장(`/api/bookshelf`)에는 이 칸이 없음
+- 실데이터 (김경 PC 실제 DB, 12/01): 실데이터 8,731권 중 8,728권이 통과(원본 http 2,380개 포함), 빈 값 3권만 `null`. `ml_mock` 13가지 조합 카드 65장 모두 `cover_url` 있음, 실제로 받아 보니 카드 표지 46개(겹침 뺀 수) 모두 그림이 옴
 
 **지금 추천 규칙** (Mock 추천기, AI가 오기 전 임시)
 1. 도서관에 **소장 중인** 책만
@@ -178,7 +192,8 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
         { "lib_code": "SAMPLE001", "homepage": "https://example.com/lib1" },
         { "lib_code": "SAMPLE002", "homepage": "https://example.com/lib2" }
       ],
-      "hashtags": []
+      "hashtags": [],
+      "cover_url": null
     }
   ]
 }
@@ -209,7 +224,8 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
   "holdings": [
     { "lib_code": "SAMPLE001", "homepage": "https://example.com/lib1" },
     { "lib_code": "SAMPLE002", "homepage": "https://example.com/lib2" }
-  ]
+  ],
+  "cover_url": null
 }
 ```
 
@@ -221,6 +237,7 @@ Docker가 서버 상태를 확인할 때와 배포 후 점검할 때 씁니다.
 | `publisher` | 글자 | 예 (없으면 `""`) | 출판사 |
 | `description` | 글자 | 예 (없으면 `""`) | 책 소개 |
 | `holdings` | 목록 | 예 (없으면 `[]`) | 소장 도서관 (추천 응답과 같은 모양) |
+| `cover_url` | 글자 또는 `null` | 예 (못 쓰면 `null`) | **L9.1(12/01) 새 칸, 맨 끝에 추가만.** 표지 주소 — 추천 응답의 "표지 주소 규칙"과 같음 (https · 허용 호스트 4곳만) |
 
 - 인기 책이라 추천에서는 빠지는 책도 상세 정보는 조회됩니다. 예: `9790000000004`
 - 화면은 도서관 이름을 보여주려고 `/api/libraries`도 같이 부릅니다.

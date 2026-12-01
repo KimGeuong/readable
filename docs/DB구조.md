@@ -72,7 +72,7 @@
 | 칸 | 형식 | 뜻 | 실데이터 예 |
 |---|---|---|---|
 | `publication_year_raw` | 글자(20) | 출판연도 글자 그대로 (`c1989`, `2003(c1976)`, `2012-2016` 같은 값이 있어 숫자로 바꾸지 않음) | `2017` |
-| `cover_image_url` | 글자(500) | 표지 주소 원본 그대로 (http 2,380개도 바꾸지 않음, 빈 값 7개는 NULL). 지금 화면 · API에는 쓰지 않음 | `http://image.aladin.co.kr/…` |
+| `cover_image_url` | 글자(500) | 표지 주소 원본 그대로 (http 2,380개도 바꾸지 않음, 빈 값 3개는 NULL). L9.1부터 API는 이 값을 그대로 보내지 않고 `app/covers.py`가 정리한 https 주소(허용 호스트 4곳, 그 외는 null)를 `cover_url`로 보냄 → 결과 카드 · 도서 상세 표지 | `http://image.aladin.co.kr/…` |
 | `keywords_merged_json` | 긴 글 | 키워드 목록 (JSON 배열 글자) — 취향 모델이 단서 단어를 찾는 곳 | `["가족","우정",…]` |
 | `detailed_genres_json` | 긴 글 | 세부 장르 14개 중 1~2개 (JSON 배열 글자) — 장르 채우기 · 수요 고르기에 씀 | `["로맨스","SF"]` |
 | `detailed_genres_original_json` | 긴 글 | 원래 장르 이름 (보관용) | `["과학 소설"]` |
