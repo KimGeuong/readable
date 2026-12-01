@@ -140,6 +140,57 @@ def get_taste_api_settings() -> TasteApiSettings:
     return TasteApiSettings(base_url=url, api_key=values["IREAD_API_KEY"])
 
 
+# ---------------------------------------------------------------------------
+# 정보나루 대출 가능 여부 (L10, 작업지시서 0 · 결정기록 L10 ⑤)
+# ---------------------------------------------------------------------------
+
+LIBRARY_API_KEY_ENV = "DATA4LIBRARY_API_KEY"
+LIBRARY_DAILY_LIMIT_ENV = "DATA4LIBRARY_DAILY_LIMIT"
+DEFAULT_LIBRARY_DAILY_LIMIT = 400  # 서버 IP 등록 여부를 몰라서 미등록 한도 500 안에서 여유 (작업지시서 0)
+MAX_LIBRARY_DAILY_LIMIT = 30000  # 정보나루 IP 등록 시 하루 한도
+
+
+@dataclass(frozen=True)
+class LibraryApiSettings:
+    """정보나루 설정 2개
+
+    api_key 가 빈 글자 = 기능 꺼짐 (새 API 는 모두 "상태 확인 불가", 외부 호출 0, 서버는 정상 시작)
+    repr=False: 실수로 print · 로그 · 오류 메시지에 넣어도 키가 보이지 않게 (TasteApiSettings 와 같은 방식)
+    """
+    daily_limit: int  # 하루(KST 0시 기준) 정보나루를 부를 수 있는 최대 횟수 (재시도 포함)
+    api_key: str = field(repr=False)
+
+    @property
+    def enabled(self) -> bool:
+        """키가 있으면 켜짐"""
+        return bool(self.api_key)
+
+
+def _read_daily_limit() -> int:
+    """하루 상한: 없거나 비면 400, 1~30000 사이 정수(0~9 숫자만)가 아니면 오류 (값은 메시지에 넣지 않음)"""
+    raw = (os.getenv(LIBRARY_DAILY_LIMIT_ENV) or "").strip()
+    if not raw:
+        return DEFAULT_LIBRARY_DAILY_LIMIT
+    # isdigit() 를 쓰지 않는 이유: 전각 숫자(４００) 같은 것도 숫자로 인정해 버림 (ISBN 검사와 같은 이유)
+    if not all("0" <= ch <= "9" for ch in raw) or not (1 <= int(raw) <= MAX_LIBRARY_DAILY_LIMIT):
+        raise ValueError(f"{LIBRARY_DAILY_LIMIT_ENV} 는 1~{MAX_LIBRARY_DAILY_LIMIT} 사이 정수여야 합니다.")
+    return int(raw)
+
+
+def get_library_api_settings() -> LibraryApiSettings:
+    """.env 의 정보나루 설정을 읽는다 (서버가 켜질 때 한 번 검사 + 대출 조회 때마다)
+
+    - 키가 비면 기능만 꺼짐 (취향 AI 와 달리 오류가 아님: 이 기능 없이도 추천은 그대로 돼야 해서)
+    - 키에 공백 · 줄바꿈 · 한글이 있으면 오류, 하루 상한이 이상해도 오류 → 서버가 켜지지 않음
+    ⚠️ 오류 메시지에는 칸 "이름"만 넣고 값은 넣지 않는다
+    """
+    daily_limit = _read_daily_limit()
+    key = (os.getenv(LIBRARY_API_KEY_ENV) or "").strip()
+    if key and not _is_allowed_api_key(key):
+        raise ValueError(f"{LIBRARY_API_KEY_ENV} 에 쓸 수 없는 글자가 있습니다 (공백 · 줄바꿈 · 한글 금지).")
+    return LibraryApiSettings(daily_limit=daily_limit, api_key=key)
+
+
 def get_clarifier_name() -> str:
     """사용할 추가 질문 판단기 이름 (없거나 빈 값이면 mock, L3)"""
     return os.getenv("CLARIFIER") or "mock"

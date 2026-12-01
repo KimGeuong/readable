@@ -228,6 +228,17 @@ def _taste_api_settings_off(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _library_api_settings_off(monkeypatch):
+    """L10: 모든 테스트에서 정보나루 설정(DATA4LIBRARY_API_KEY · DATA4LIBRARY_DAILY_LIMIT)을 비운다
+
+    내 backend/.env 에 진짜 정보나루 키를 넣어 둬도 테스트가 정보나루에 접속하지 않게 (= 기능 꺼짐, 상한 400).
+    필요한 테스트는 가짜 키 · 가짜 서버 주소를 따로 넣는다.
+    """
+    for name in ("DATA4LIBRARY_API_KEY", "DATA4LIBRARY_DAILY_LIMIT"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def ml_mock_db_factory():
     """[샘플] 데이터가 든 테스트 DB (수요 점수는 비어 있음 → 테스트가 필요한 만큼 넣는다)"""

@@ -11,6 +11,7 @@ from app.config import (
     get_cors_origins,
     get_genre_fill,
     get_google_settings,
+    get_library_api_settings,
     get_recommender_name,
     get_score_weights,
 )
@@ -37,6 +38,9 @@ async def lifespan(app: FastAPI):
     # 구글 로그인(L2): .env 의 GOOGLE_… 셋 중 일부만 있거나 돌아올 주소가 틀리면 서버가 켜질 때 바로 멈춘다
     #   (셋 다 없으면 구글 로그인만 꺼지고 서버는 그대로 켜진다)
     get_google_settings()
+    # L10: 정보나루 하루 상한(DATA4LIBRARY_DAILY_LIMIT)이 1~30000 정수가 아니거나 키에 이상한 글자가 있으면 멈춘다
+    #   (키가 비어 있으면 대출 상태 기능만 꺼지고 서버는 그대로 켜진다)
+    get_library_api_settings()
     yield
     # (yield 아래는 서버가 꺼질 때 실행. 지금은 정리할 것이 없음)
 

@@ -229,3 +229,42 @@ class BookTag(Base):
     tag_id: Mapped[str] = mapped_column(String(10), primary_key=True)  # 표준 태그 ID (예: G004 · S001 · M001)
     tag_status: Mapped[str] = mapped_column(String(20))  # confirmed(근거로 확인됨) / similar(비슷하다고 계산됨)
     dataset_version: Mapped[str] = mapped_column(String(50))  # 태그 파일 판 이름 (book-tags-sha256-<앞 12글자>)
+
+
+# ---------------------------------------------------------------------------
+# 대출 가능 여부 표 2개 (L10 2단계에서 새로 추가. 위의 표들은 바꾸지 않는다, 결정기록 L10 ②)
+#   - scripts/create_tables 로만 만든다 (서버를 켜는 것만으로는 생기지 않음)
+#   - 시간 칸은 모두 UTC
+# ---------------------------------------------------------------------------
+
+
+class BookAvailability(Base):
+    """책 · 도서관마다 정보나루 bookExist 조회 결과 캐시 (PM 노션 5장 8칸, (책, 도서관) 1쌍 = 1줄)
+
+    성공: 8칸 모두 갱신. 실패: sync_status · last_attempt_at 만 바꾸고
+      has_book · loan_available · checked_at · expires_at 은 절대 덮어쓰지 않는다 (한 번도 성공 못 하면 null)
+    books 외래키를 걸지 않는 이유: 책 표를 통째로 다시 넣어도 캐시가 막지 않게 (결정기록 L10 ②)
+    lib_code 는 정보나루 도서관 코드(111467). libraries 표의 임시 코드(MAPO_CENTRAL)와 달라서 연결하지 않음
+    """
+    __tablename__ = "book_availability"
+
+    isbn13: Mapped[str] = mapped_column(String(13), primary_key=True)
+    lib_code: Mapped[str] = mapped_column(String(20), primary_key=True)
+    has_book: Mapped[str | None] = mapped_column(String(1), default=None)  # 마지막 성공 값 Y/N (소장)
+    loan_available: Mapped[str | None] = mapped_column(String(1), default=None)  # 마지막 성공 값 Y/N (전날 기준 대출 가능)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)  # 마지막 성공 시각
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)  # 성공 값 만료 = checked_at + 12시간
+    sync_status: Mapped[str] = mapped_column(String(10))  # 마지막 시도 결과: success / failed
+    last_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # 마지막 시도 시각 (성공 · 실패 모두)
+
+
+class AvailabilityCallCount(Base):
+    """하루에 정보나루를 몇 번 불렀는지 (하루 = 한국 시간 0시 기준 날짜, 1일 = 1줄)
+
+    부르기 "전에" 한 칸 올린다 → 실패한 호출 · 재시도도 센다. 상한(DATA4LIBRARY_DAILY_LIMIT)에 닿으면 더 부르지 않음 (3단계)
+    """
+    __tablename__ = "availability_call_counts"
+
+    day: Mapped[date] = mapped_column(primary_key=True)  # 한국 시간 날짜
+    call_count: Mapped[int] = mapped_column(default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 마지막으로 센 시각
