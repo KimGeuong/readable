@@ -181,7 +181,7 @@
 - 구글로 처음 들어오면 `users`에 아이디·비밀번호가 빈 회원이 새로 생기고, 이 표에 한 줄이 생깁니다. 아이디 계정과 자동으로 합치지 않습니다.
 
 ### 회원을 지우면? (ON DELETE CASCADE)
-- `sessions`, `bookshelf`, `oauth_accounts`(L11.2 부터 `recommendation_feedback` 도)의 `user_id`에는 **"같이 삭제"** 규칙이 있습니다. 회원 줄을 지우면 그 회원의 로그인 상태·책장·구글 연결 줄을 DB가 함께 지웁니다.
+- `sessions`, `bookshelf`, `oauth_accounts`(L11.2 부터 `recommendation_feedback`, L11.4 부터 `saved_preferences` 도)의 `user_id`에는 **"같이 삭제"** 규칙이 있습니다. 회원 줄을 지우면 그 회원의 로그인 상태·책장·구글 연결 줄을 DB가 함께 지웁니다.
 - ~~회원 탈퇴 기능은 아직 없지만(후속 작업), 탈퇴할 때 개인 정보가 남지 않게 미리 걸어 두었습니다.~~ → **L7(11/30)에서 회원 탈퇴(`POST /api/auth/withdraw`)가 이 규칙을 씁니다**: `users` 한 줄만 지우면 세션(모든 기기) · 책장 · 구글 연결이 함께 지워집니다. 탈퇴 뒤 네 표 0줄인지 테스트로 확인 (`docs/L7_보안점검표.md`). **표 · 칸은 바꾸지 않았습니다.**
 - L7 비밀번호 변경 · 탈퇴의 "현재 비밀번호 틀림"은 로그인과 같은 `users.failed_login_count` · `locked_until` 칸에 셉니다 (새 칸 없음)
 - 책(`books`)에는 이 규칙이 없습니다. 책은 지우는 일이 없습니다.
@@ -333,6 +333,22 @@ PM v3 수요 CSV(`demand_scores_LOW_by_genre_STAGING_REVIEW_ONLY.csv`)와 **같�
 - **저장하지 않는 것**: 검색 문장 · 취향 선택값 · IP · 브라우저 정보
 - 추천 순위 · 점수에는 쓰지 않음. 집계는 `python -m scripts.feedback_summary`(읽기만, 회원 · 책 정보 출력 없음)
 
+## 15. `saved_preferences` — 저장한 취향 (L11.4, 12/03)
+
+취향 모달의 "내 취향 저장"(API명세 15장). **회원 전용 · 회원 1명당 1줄**, 회원이 버튼을 눌렀을 때만 저장합니다 (PM 승인 12/02 — 전에는 "취향은 저장하지 않음"). 기존 표는 바꾸지 않고 **새 표만 추가**했습니다 (`create_tables`로만 생김).
+
+| 칸 | 형식 | 비어도 됨? | 뜻 | 예 |
+|---|---|---|---|---|
+| `user_id` 🔑🔗 | 정수 | — | 누구 → `users.id` (**같이 삭제**). 이 칸이 표의 키라서 회원마다 한 줄뿐 | `3` |
+| `preferences_json` | 글자(긴 글) | 아니오 | 고른 버튼 ID 를 JSON 글자로. 장르는 순서 = 순위 | `{"genres":["GB03","GB01"],"moods":["SB02"],"topics":["MB01"]}` |
+| `schema_version` | 작은 정수 | 아니오 | 저장 모양의 판 번호 (지금 1). 모양을 바꾸면 올림 | `1` |
+| `updated_at` | 시각(UTC) | 아니오 | 마지막으로 저장한 시각 | |
+
+- JSON 을 글자 칸 하나에 두는 이유: 저장할 때마다 한 줄을 통째로 덮어쓰면 끝나고, API 요청 모양 그대로라 바꿀 일이 없음 (`books.*_json` 칸과 같은 방식, 결정기록 L11.4 ①)
+- 저장할 때 서버가 검사(지금 있는 버튼만 · 묶음마다 0~3개 · 중복 없음 · 합계 1개 이상). 읽을 때는 지금 없는 버튼을 빼고 돌려주고 DB 는 고치지 않음
+- **저장하지 않는 것**: 검색 문장 · IP · 브라우저 정보
+- 추천 순위 · 점수에는 쓰지 않음. 화면의 "불러오기"만 씀
+
 ---
 
 ## 표끼리 연결
@@ -367,7 +383,9 @@ users (회원) ◀──── sessions.user_id        (로그인 상태, 같이
      └──────── bookshelf (내 책장) ────────▶ books.isbn13
      ▲         user_id + isbn13 (같이 삭제)
      └──────── recommendation_feedback (추천 반응, L11.2) ──▶ books.isbn13
-               user_id (같이 삭제) · (user_id, isbn13) 중복 금지
+     ▲         user_id (같이 삭제) · (user_id, isbn13) 중복 금지
+     └──────── saved_preferences (저장한 취향, L11.4)
+               user_id 가 키 (같이 삭제) · 회원마다 한 줄
 ```
 
 | 연결 | 관계 | 쉬운 말 |
@@ -385,6 +403,7 @@ users (회원) ◀──── sessions.user_id        (로그인 상태, 같이
 | `book_availability.isbn13` ~ `books.isbn13` | 번호만 같음 (외래키 없음) | 책 1권 · 도서관 1곳에 대출 상태 한 줄 (L10) |
 | `recommendation_feedback.user_id` → `users.id` | 외래키 (같이 삭제) | 탈퇴하면 그 회원의 반응도 사라진다 (L11.2) |
 | `recommendation_feedback.isbn13` → `books.isbn13` | 외래키 | 책 1권에 회원마다 반응 한 줄 (L11.2) |
+| `saved_preferences.user_id` → `users.id` | 외래키 (같이 삭제) · 표의 키 | 회원 1명에 저장한 취향 한 줄. 탈퇴하면 사라진다 (L11.4) |
 
 `holdings`가 도서관과 책을 이어주는 "다리" 역할을 합니다. 이런 관계를 다대다(N:M)라고 부릅니다.
 

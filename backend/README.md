@@ -55,7 +55,7 @@ docker compose up -d db
 - 추가 질문 판단기 선택 (L3): `.env`의 `CLARIFIER` (지금은 `mock`만, 없거나 비면 mock, 모르는 값이면 서버가 켜지지 않음). `.env`에 넣지 않아도 됩니다.
   - `POST /api/preferences/clarify`: 로그인·쿠키 없음, 출처 검사 대상 아님 (`/api/recommend`와 같은 취급)
   - `/api/recommend`의 선택 칸 `answers`·`preferences`: 안 보내면 전과 완전히 같음. 규칙은 [docs/API명세.md](../docs/API명세.md)
-  - 검색 문장·답·설문은 DB·로그 어디에도 저장하지 않습니다
+  - 검색 문장·답·설문은 DB·로그 어디에도 저장하지 않습니다 (L11.4: 회원이 취향 모달에서 "내 취향 저장"을 누를 때만 그 취향 1세트를 `/api/saved-preferences` 로 따로 저장. 추천 요청은 그대로 저장 안 함)
 - CORS 허용 주소: `.env`의 `CORS_ALLOW_ORIGINS` (쉼표로 여러 개, `*` 금지, 없으면 `http://localhost:5173`). 허용 메서드는 GET·POST만.
 - 요청 출처 검사 (로그인 L1): `/api/auth/`·`/api/bookshelf`의 POST·DELETE는 `Origin`이 `CORS_ALLOW_ORIGINS` 목록에 있거나 없을 때만 통과, 아니면 403
   - Swagger(`http://127.0.0.1:8000/docs`)에서 로그인·책장 POST를 누르면 **403이 정상**입니다. 이 API들은 화면과 pytest로 확인하세요.
@@ -297,6 +297,16 @@ Azure VM(Ubuntu) 배포 순서는 [docs/VM배포메모.md](../docs/VM배포메�
    - 회원 번호 · 아이디 · 책 번호는 나오지 않음 (숫자만). 반응이 없으면 "아직 반응이 없어요"
    - 내 PC: `.venv\Scripts\python -m scripts.feedback_summary` (backend 폴더에서)
 
+### VM 배포 때 할 일 — 내 취향 저장 (L11.4)
+
+1. **새 코드 반영**: `docker compose up -d --build` (api · 프론트 모두)
+2. **새 표 만들기** (처음 한 번, 서버를 켜는 것만으로는 안 생김): `docker compose exec api python -m scripts.create_tables`
+   - 출력에 `새로 만든 표: saved_preferences` (두 번째부터는 "없음"). 기존 표 · 데이터는 그대로
+   - 표를 만들기 전에 취향 모달을 열면 "저장한 취향을 확인하지 못했어요", 저장하면 "취향을 저장하지 못했어요" (모달 · 추천은 그대로)
+3. **확인**: 회원으로 로그인 → "나의 취향" → 몇 개 고르고 [내 취향 저장] → × 로 닫고 새로고침 → 다시 열어 [불러오기] → 같은 취향 → [지우기]
+4. **저장된 줄 수만 보기** (내용은 보지 않음): `docker exec -it readable-db psql -U readable -d readable -c "SELECT count(*) FROM saved_preferences;"`
+   - 회원 탈퇴 → 그 회원의 줄은 DB 가 같이 지움 (ON DELETE CASCADE)
+
 ## 폴더 구조
 ```
 backend/
@@ -305,11 +315,11 @@ backend/
     schemas.py     요청/응답 데이터 모양 (Pydantic)
     config.py      .env 에서 설정 읽기
     db.py          DB 연결 준비
-    models.py      DB 표 정의 (SQLAlchemy). 책·도서관 4개 + 로그인용 3개(users, sessions, bookshelf) + 구글 연결 1개 + 수요 점수 2개(demand_scores L4, genre_demand_scores L6). L6: books 에 실데이터 칸 8개 추가, L8: 장르 버튼 칸 major_genre_ids_json 추가, L11.2: 추천 반응 recommendation_feedback
+    models.py      DB 표 정의 (SQLAlchemy). 책·도서관 4개 + 로그인용 3개(users, sessions, bookshelf) + 구글 연결 1개 + 수요 점수 2개(demand_scores L4, genre_demand_scores L6). L6: books 에 실데이터 칸 8개 추가, L8: 장르 버튼 칸 major_genre_ids_json 추가, L11.2: 추천 반응 recommendation_feedback, L11.4: 저장한 취향 saved_preferences
     clock.py       시간 도우미 (지금 UTC 시각, DB에서 꺼낸 시각을 UTC로 맞추기)
     security.py    비밀번호 해시(Argon2id), 세션 값 만들기·해시(SHA-256)
     auth_crud.py   로그인용 DB 함수 (사용자, 세션, 실패 횟수·잠금, 내 책장)
-    origin_check.py 요청 출처 검사 (로그인·책장·추천 반응(L11.2) API의 POST·PUT·DELETE)
+    origin_check.py 요청 출처 검사 (로그인·책장·추천 반응(L11.2)·저장한 취향(L11.4) API의 POST·PUT·DELETE)
     log_filter.py  접속 로그에서 구글 로그인 주소의 ? 뒤(code·state) 가리기
     google_oauth.py 구글 로그인 계산 (state·PKCE·nonce, 구글 주소, 임시 쿠키, 토큰 교환, id_token 검사, 닉네임 정리)
     crud.py        DB 조회 함수 (책, 소장, 도서관)
@@ -327,7 +337,7 @@ backend/
     availability.py 대출 상태: 캐시 12시간 · 하루 상한(KST) · 재시도 1번 · 실패 10분 쉼 · 같은 ISBN 중복 합치기 · 전체 8초 (L10)
     search_store.py 같은 취향으로 다른 책 보기: 첫 추천 후보를 서버 메모리에 30분 · 최대 500개 · 잠금 · 최대 3번 (L11.1, 서버를 다시 켜면 비어서 시작)
     mock_data.py   [샘플] 가짜 데이터 (seed 스크립트와 테스트만 사용)
-    routers/       주소별 기능 (health, recommend, books, libraries, auth, bookshelf, google_auth, preferences, availability, feedback(L11.2 추천 반응))
+    routers/       주소별 기능 (health, recommend, books, libraries, auth, bookshelf, google_auth, preferences, availability, feedback(L11.2 추천 반응), saved_preferences(L11.4 저장한 취향))
   scripts/
     seed_sample.py [샘플] 데이터를 DB에 넣는 스크립트
     create_tables.py 없는 표만 만들고, 있는 표에는 없는 칸만 붙이는 스크립트 (데이터는 넣지 않음, L6 칸 붙이기)
@@ -370,6 +380,7 @@ backend/
     test_recommend_more.py 같은 취향으로 다른 책 보기: 5·5·2 · 4번째 거절 · 30분 · 500개 · 동시 20번 · 422/404 · 재시작 · 로그 · 가짜 AI 호출 0 · 장르 배분 · 이유 그대로 (L11.1)
     test_feedback.py 추천 반응 표 · API: 저장 · 바꿈 · 취소 · 멱등 · 401/404/422 · 남의 것 못 봄 · 끼어든 저장도 한 줄 · 탈퇴 0줄 · 출처 403 · 추천 응답 그대로 (L11.2)
     test_feedback_summary.py 추천 반응 집계 스크립트: 0건 · 건수 · 비율 · 추천 방식별 · 회원 · 책 정보 출력 없음 · DB 그대로 (L11.2)
+    test_saved_preferences.py 저장한 취향 표 · API: 저장 · 덮어쓰기 · 지우기 · 401/422 · 남의 것 못 봄 · 끼어든 저장도 한 줄 · 탈퇴 0줄 · 없는 ID 빼고 불러오기 · 출처 403 · 추천 응답 그대로 (L11.4)
     fixtures/      가짜 실데이터 CSV (ISBN 990…, 몇 줄). 실제 데이터 파일은 저장소에 넣지 않음
   Dockerfile          FastAPI 이미지 만드는 방법
   .dockerignore       이미지에서 뺄 파일 (.env, .venv, tests 등)
