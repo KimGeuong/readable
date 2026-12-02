@@ -139,16 +139,17 @@ function BookInfo({ book, libNames, reason, save }: DetailData & { reason?: stri
             {book.authors} · {book.publisher} · ISBN {book.isbn13}
           </p>
 
-          {/* 로그인 L1: ♡ 내 책장 */}
-          {save}
-
-          {/* 추천 이유 강조 상자: 결과 화면에서 온 reason 이 공백을 지워도 남아 있을 때만 (글자 그대로 표시) */}
+          {/* 추천 이유 강조 상자: 결과 화면에서 온 reason 이 공백을 지워도 남아 있을 때만 (글자 그대로 표시)
+              D1 (시안 v12): 파란 왼쪽 줄 상자. ♡ 버튼은 시안처럼 이유 상자 "아래"로 옮김 */}
           {shownReason && (
             <div className="detail-reason">
               <strong>이 책을 추천한 이유</strong>
               <p>{shownReason}</p>
             </div>
           )}
+
+          {/* 로그인 L1: ♡ 내 서재 (D1: 이유 상자 아래, 상세에서는 글자도 보이는 버튼) */}
+          {save}
         </div>
       </div>
 

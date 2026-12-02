@@ -53,6 +53,8 @@ export function LoginPage({ onSuccess, onGoSignup, googleEnabled, onGoogleStart 
   return (
     <section className="auth-page">
       <div className="auth-card">
+        {/* D1 (시안 v12): 카드 위 "읽어볼래?" 로고. 꾸밈이라 alt="" (제목 "로그인"이 화면 이름) */}
+        <img className="auth-logo" src="/logo-wordmark.png" alt="" width={466} height={171} />
         <p className="section-eyebrow">MEMBERSHIP · 로그인</p>
         <h1>로그인</h1>
         <p className="auth-desc">로그인하면 마음에 드는 책을 내 서재에 담아 둘 수 있어요.</p>

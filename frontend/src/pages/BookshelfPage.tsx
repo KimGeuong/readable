@@ -34,7 +34,10 @@ export function BookshelfPage({ user, onLogin, onSignup, ...rest }: Props) {
         <div>
           <p className="section-eyebrow">MY LIBRARY · 내 서재</p>
           <h1>내 서재</h1>
-          <p className="muted">마음에 들어서 담아 둔 책을 다시 볼 수 있어요.</p>
+          {/* D1: 시안 "○○님의 내 서재" 느낌을 설명 줄에 (제목 글자는 그대로). 닉네임은 글자 그대로 표시 */}
+          <p className="muted">
+            {user ? `${user.nickname}님이 마음에 들어서 담아 둔 책을 다시 볼 수 있어요.` : '마음에 들어서 담아 둔 책을 다시 볼 수 있어요.'}
+          </p>
         </div>
       </div>
 
@@ -128,7 +131,8 @@ function ShelfList({
       </p>
 
       {books.length === 0 ? (
-        <div className="status status-empty">
+        // D1: 시안 .empty-shelf — 점선 상자 (shelf-empty 클래스만 더함, 문구 · 버튼 그대로)
+        <div className="status status-empty shelf-empty">
           <div className="state-icon" aria-hidden="true">
             ♡
           </div>

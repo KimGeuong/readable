@@ -207,6 +207,19 @@ const setValue = (sel, v) =>
 const clickText = (sel, text) =>
   ev(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(sel)})].find(e => e.textContent.includes(${JSON.stringify(text)})); if (!el) return false; el.click(); return true })()`)
 const texts = (sel) => ev(`[...document.querySelectorAll(${JSON.stringify(sel)})].map(e => e.textContent.trim())`)
+/**
+ * D1 4단계: 브라우저가 계산한 "접근 가능한 이름"(화면 낭독기가 실제로 읽는 이름)으로 버튼 찾기
+ *   textContent 는 aria-hidden(♡) · 숨김 글자를 가리지 않고 다 붙여서, 낭독기가 읽는 이름과 다를 수 있다.
+ *   CDP Accessibility.getFullAXTree = 크롬이 화면 낭독기에 넘겨주는 접근성 나무 그대로 → 이름 · 눌림 상태(pressed)를 받는다
+ */
+async function axButtons(includes) {
+  await send('Accessibility.enable')
+  const r = await send('Accessibility.getFullAXTree')
+  await send('Accessibility.disable')
+  return (r.result?.nodes ?? [])
+    .filter((n) => !n.ignored && n.role?.value === 'button' && (n.name?.value ?? '').includes(includes))
+    .map((n) => ({ name: n.name.value, pressed: String(n.properties?.find((p) => p.name === 'pressed')?.value?.value ?? '') }))
+}
 const noHScroll = async (label, w) => {
   const sw = await ev(`document.documentElement.scrollWidth`)
   ok(`${label}: 가로 스크롤 없음 (${w}px)`, sw <= w, `scrollWidth=${sw}`)
@@ -421,6 +434,12 @@ try {
   await ev(`document.querySelector('.card').click(), true`)
   ok('카드 → 상세 화면', await waitFor(`!!document.querySelector('.detail-title')`))
   ok('상세: 추천 이유 상자 = 카드의 이유', (await texts('.detail-reason p'))[0] === firstReason)
+  // D1 4단계 새 점검: 시안처럼 ♡ 버튼이 추천 이유 상자 "아래" (화면 위치 · 읽는 순서 둘 다)
+  ok(
+    '[D1] 상세: ♡ 버튼이 "이 책을 추천한 이유" 상자 아래',
+    await ev(`(() => { const r = document.querySelector('.detail-reason'), s = document.querySelector('.detail-save')
+      return !!r && !!s && r.getBoundingClientRect().bottom <= s.getBoundingClientRect().top && !!(r.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) })()`),
+  )
   ok('상세: 저자 · 출판사 · ISBN 줄', /ISBN \d{13}/.test((await texts('.detail-meta'))[0] ?? ''))
   const links = await ev(`[...document.querySelectorAll('.holding-list a')].map(a => ({ href: a.href, target: a.target, rel: a.rel }))`)
   ok('상세: 도서관 링크는 https + 새 탭 + noopener noreferrer', links.length > 0 && links.every((l) => l.href.startsWith('https://') && l.target === '_blank' && l.rel === 'noopener noreferrer'), JSON.stringify(links))
@@ -1985,6 +2004,12 @@ try {
   // ----- 로그인 화면 -----
   await clickText('.site-header button', '로그인')
   ok('[로그인] 헤더 "로그인" → 로그인 화면, 아이디 칸에 커서, 구글 버튼 없음', await waitFor(`document.querySelector('h1')?.textContent === '로그인' && document.activeElement?.id === 'login-id'`) && !(await ev(`/구글|Google/.test(document.querySelector('main').textContent)`)))
+  // D1 4단계 새 점검: 로그인 카드 위 로고는 꾸밈 그림(alt="") · 화면 이름은 제목 "로그인" 그대로 · 아이디/비밀번호 이름표는 보이는 글자로 남음
+  ok(
+    '[D1] 로그인 카드: 위에 "읽어볼래?" 로고(꾸밈 alt="") · 이름표 "아이디" · "비밀번호"는 화면에 보임',
+    await ev(`(() => { const img = document.querySelector('.auth-card .auth-logo'); const labels = [...document.querySelectorAll('.auth-card label[for]')].filter(l => l.offsetHeight > 0).map(l => l.textContent)
+      return !!img && img.getAttribute('alt') === '' && img.getAttribute('src') === '/logo-wordmark.png' && labels.includes('아이디') && labels.includes('비밀번호') })()`),
+  )
   await setInput('#login-id', 'sample01')
   await setInput('#login-password', 'wrong-pass')
   await ev(`document.querySelector('.auth-submit').click(), true`)
@@ -2190,6 +2215,14 @@ try {
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   // D1 허락분(12/02, 표 #2 · #4 · #5): 이 아래 ♡ · 책장 점검은 화면 글자 "내 책장" → "내 서재", 헤더 목록 → loggedIn(n) 만 바꿈 (확인하는 동작 · 개수는 그대로)
   ok('[♡] 결과 카드마다 "♡ 내 서재에 담기" (aria-pressed=false), 카드 버튼과 형제', await ev(`(() => { const b = [...document.querySelectorAll('.card-save')]; return b.length === 3 && b.every(x => x.textContent === '♡ 내 서재에 담기' && x.getAttribute('aria-pressed') === 'false' && x.parentElement.tagName === 'LI' && x.previousElementSibling.classList.contains('card')) && document.querySelectorAll('.card button').length === 0 })()`))
+  // D1 4단계 새 점검 (김경 요청 12/02): 하트만 보이는 ♡ 에도 화면 낭독기 이름이 남아 있는지 — 브라우저가 계산한 이름 그대로 확인
+  //   ♡ 모양은 aria-hidden 이라 이름에 안 들어가야 하고(→ "♡ 내 서재에 담기"가 아니라 "내 서재에 담기"), 눌림 상태도 같이 읽혀야 함
+  const axLoggedOut = await axButtons('내 서재에 담')
+  ok(
+    '[D1] 1280px: 하트만 보이는 카드 ♡ 3개의 낭독기 이름 = "내 서재에 담기" (눌림 아님), ♡ 기호는 이름에 없음',
+    axLoggedOut.length === 3 && axLoggedOut.every((b) => b.name === '내 서재에 담기' && b.pressed === 'false'),
+    JSON.stringify(axLoggedOut),
+  )
   await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
   ok('[♡] 로그인 전 ♡ → "내 서재에 담으려면 로그인이 필요해요" (결과 화면 그대로)', await waitFor(`document.querySelector('.login-required')?.textContent.includes('내 서재에 담으려면 로그인이 필요해요') && document.querySelectorAll('.card').length === 3`))
   await clickText('.login-required button', '로그인')
@@ -2199,6 +2232,12 @@ try {
   await ev(`document.querySelector('.auth-submit').click(), true`)
   ok('[♡] 로그인 성공 → 결과로 돌아와 그 책을 이어서 담음 (♥ 담김 · 헤더 1권 · 안내)', await waitFor(`document.querySelectorAll('.card-save')[0]?.textContent === '♥ 내 서재에 담김' && document.querySelectorAll('.card-save')[0].getAttribute('aria-pressed') === 'true' && ${headerIs(loggedIn(1))} && !!document.querySelector('.app-notice[role=status]')`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
   await shot('22_results_saved_1280')
+  const axSaved = await axButtons('내 서재에 담')
+  ok(
+    '[D1] 1280px: 담은 카드 ♥ 의 낭독기 이름 = "내 서재에 담김" (눌림), 나머지 2개는 "내 서재에 담기"',
+    JSON.stringify(axSaved) === JSON.stringify([{ name: '내 서재에 담김', pressed: 'true' }, { name: '내 서재에 담기', pressed: 'false' }, { name: '내 서재에 담기', pressed: 'false' }]),
+    JSON.stringify(axSaved),
+  )
   await ev(`document.querySelectorAll('.card-save')[1].click(), true`)
   await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♥ 내 서재에 담김'`)
   await ev(`document.querySelectorAll('.card-save')[1].click(), true`)
@@ -2207,6 +2246,8 @@ try {
   await waitFor(`!!document.querySelector('.detail-title')`)
   await ev(`document.querySelector('.detail-save').click(), true`)
   ok('[♡] 상세 ♡ → 담김, 헤더 2권', await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 서재에 담김' && ${headerIs(loggedIn(2))}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
+  const axDetail = await axButtons('내 서재에 담')
+  ok('[D1] 상세 ♡(이유 상자 아래로 옮김)의 낭독기 이름 = "내 서재에 담김" (눌림)', JSON.stringify(axDetail) === JSON.stringify([{ name: '내 서재에 담김', pressed: 'true' }]), JSON.stringify(axDetail))
 
   // ----- 내 서재 (D1: 예전 "내 책장") -----
   await clickText('.site-header button', '내 서재')
@@ -2239,6 +2280,12 @@ try {
   await noHScroll('[로그인] 로그인 후 헤더 + 결과 카드 ♡', 375)
   ok('[♡] 375px: 카드 ♡는 하트만 보이고(글자는 낭독기용), 제목과 겹치지 않음', await ev(`(() => { const b = document.querySelector('.card-save').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(document.querySelector('.card-title')); return b.width < 50 && document.querySelector('.card-save').textContent === '♡ 내 서재에 담기' && [...r.getClientRects()].every(x => x.right <= b.left + 1 || x.top >= b.bottom - 1) })()`))
   await shot('24_results_logged_in_375')
+  const ax375 = await axButtons('내 서재에 담')
+  ok(
+    '[D1] 375px: 하트만 보이는 ♡ 3개에도 낭독기 이름이 남음 ("내 서재에 담기" = 눌림 아님 / "내 서재에 담김" = 눌림)',
+    ax375.length === 3 && ax375.every((b) => (b.name === '내 서재에 담기' && b.pressed === 'false') || (b.name === '내 서재에 담김' && b.pressed === 'true')),
+    JSON.stringify(ax375),
+  )
   await clickText('.site-header button', '로그아웃')
   await waitFor(headerIs(LOGGED_OUT))
   await clickText('.site-header button', '회원가입')

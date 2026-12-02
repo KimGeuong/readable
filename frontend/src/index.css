@@ -1690,15 +1690,21 @@ button.danger:disabled {
   overflow-wrap: anywhere;
 }
 
-/* "이 책을 추천한 이유" 강조 상자 (왼쪽 녹색 막대) */
+/* "이 책을 추천한 이유" 강조 상자 (왼쪽 막대)
+   D1: 시안 .detaillead — 아주 연한 파랑 바탕 + 파란 왼쪽 줄 + 파란 굵은 제목 */
 .detail-reason {
-  padding: 14px 18px;
-  background: var(--tint-bg);
-  border-left: 3px solid var(--accent);
+  padding: 16px 20px 16px 18px;
+  background: #f7faff;
+  border-left: 3px solid #0068c3;
   border-radius: 0 8px 8px 0;
-  color: var(--text-sub);
-  font-size: 0.88rem;
-  line-height: 1.8;
+  color: #3b4656;
+  font-size: 0.9rem;
+  line-height: 1.75;
+}
+
+.detail-reason strong {
+  color: #0068c3; /* 흰 바탕 대비 5:1 이상 */
+  font-weight: 800;
 }
 
 .detail-reason p {
@@ -1721,9 +1727,21 @@ button.danger:disabled {
   border-radius: 12px;
 }
 
+/* D1: 시안 .detailbox h3 — 제목 앞 짧은 파란 막대 (꾸밈) */
 .detail-box h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0 0 11px;
   font-size: 0.95rem;
+}
+
+.detail-box h2::before {
+  content: '';
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 
 .detail-box p {
@@ -2024,15 +2042,24 @@ button.danger:disabled {
 }
 
 /* ---------- 로그인 · 회원가입 ---------- */
+/* D1: 시안 .login-card — 가운데 흰 카드 + 위에 "읽어볼래?" 로고 · 부드러운 그림자 */
 .auth-card {
   max-width: 440px;
   margin: 8px auto 0;
   padding: 32px 28px;
   background: var(--card-bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: 0 13px 37px rgba(26, 43, 45, 0.06);
+  border: 1px solid var(--tint-line);
+  border-radius: 18px;
+  box-shadow: 0 6px 25px rgba(0, 31, 85, 0.05);
   box-sizing: border-box;
+}
+
+/* D1: 카드 위 로고 (꾸밈 그림, alt="") */
+.auth-logo {
+  display: block;
+  width: auto;
+  height: 40px;
+  margin: 0 auto 18px;
 }
 
 .auth-card h1 {
@@ -2233,15 +2260,31 @@ button.primary.auth-submit {
   margin-bottom: 20px;
 }
 
+/* D1: 시안 .shelf-count — 연한 파랑 상자 안 큰 숫자 */
 .shelf-count {
-  margin: 0 0 12px;
-  color: var(--muted);
-  font-size: 0.9rem;
+  display: inline-block;
+  margin: 0 0 14px;
+  padding: 8px 16px;
+  border: 1px solid var(--tint-line);
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 0.88rem;
 }
 
 .shelf-count strong {
   color: var(--accent);
-  font-size: 1.05rem;
+  font-size: 1.3rem;
+}
+
+/* D1: 빈 서재 = 시안 .empty-shelf 점선 상자 */
+.status.shelf-empty {
+  max-width: none;
+  margin: 16px 0 0;
+  padding: 48px 16px;
+  border: 1px dashed var(--outline-line);
+  border-radius: 15px;
+  background: var(--tint-bg);
 }
 
 .shelf-list {
@@ -2259,6 +2302,7 @@ button.primary.auth-submit {
   gap: 4px;
   padding: 18px 20px;
   border: 1px solid var(--line);
+  border-left: 3px solid var(--outline-line); /* D1: 책등처럼 왼쪽에 파란 줄 (꾸밈) */
   border-radius: 13px;
   background: var(--card-bg);
 }
@@ -2399,9 +2443,13 @@ button.primary.auth-submit {
   padding-right: 44px;
 }
 
-/* 상세: 정보 줄 아래 */
+/* 상세: D1 에서 추천 이유 상자 "아래"로 옮김 (시안 .detail-actions). 이유 상자가 없으면 정보 줄 바로 아래 */
 .detail-save {
-  margin: 0 0 18px;
+  margin: 4px 0 0;
+}
+
+.detail-reason + .detail-save {
+  margin-top: 16px;
 }
 
 /* 내 책장: 줄마다 [상세 보기] [빼기] */
