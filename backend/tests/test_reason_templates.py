@@ -1,4 +1,4 @@
-"""L9.3 2단계: 이유 문장 틀 18종 · 태그 표현 200개 상수 (app/reason_templates.py)
+"""L9.3 2단계: 이유 문장 틀 18종(L9.4 부터 R12 더해 19종) · 태그 표현 200개 상수 (app/reason_templates.py)
 
 1) 원본 CSV 대조 — 원본(C:\\dev\\v6\\, 저장소 밖)이 없으면 이 묶음만 건너뜀 (L8 test_survey_v4.py 방식)
    원본 위치: 환경변수 READABLE_V6_DIR (없으면 C:\\dev\\v6)
@@ -16,6 +16,8 @@ import pytest
 from app.preferences import BUTTONS_BY_ID
 from app.reason_templates import (
     EVIDENCE_POLICY,
+    PM_1202_ADDED,
+    PM_1202_CHANGED,
     REASON_TEMPLATES,
     TAG_EXPRESSIONS,
 )
@@ -62,12 +64,20 @@ def test_원본_파일은_작업지시서의_판(templates_csv, expressions_csv)
 
 @needs_v6
 def test_문장_틀_상수가_원본과_같음(templates_csv):
-    """notes(설명) 칸을 뺀 모든 칸이 같다. 순서도 원본 줄 순서"""
-    assert [(r["template_id"], r["match_type"], r["variant"], tuple(s for s in r["required_slots"].split("|") if s),
-             r["reason_short"], r["reason_detail"], r["apply_condition"], r["ui_action"])
-            for r in templates_csv[1]] == [
-        (t.template_id, t.match_type, t.variant, t.required_slots, t.reason_short, t.reason_detail,
-         t.apply_condition, t.ui_action) for t in REASON_TEMPLATES]
+    """notes(설명) 칸을 뺀 모든 칸이 같다. 순서도 원본 줄 순서
+
+    L9.4: PM 12/02 채팅으로 바뀐 틀(PM_1202_CHANGED 8줄)과 새 R12(PM_1202_ADDED)만 빼고 나머지는 계속 한 글자 대조.
+    바뀐 줄도 원본에 같은 순서로 있는지(틀 번호 · 종류 · A/B · ui_action)는 확인한다
+    """
+    def row(t):
+        return (t["template_id"], t["match_type"], t["variant"], tuple(s for s in t["required_slots"].split("|") if s),
+                t["reason_short"], t["reason_detail"], t["apply_condition"], t["ui_action"])
+    original = [row(r) for r in templates_csv[1]]
+    ours = [(t.template_id, t.match_type, t.variant, t.required_slots, t.reason_short, t.reason_detail,
+             t.apply_condition, t.ui_action) for t in REASON_TEMPLATES if t.template_id not in PM_1202_ADDED]
+    assert [r for r in original if r[0] not in PM_1202_CHANGED] == [t for t in ours if t[0] not in PM_1202_CHANGED]
+    assert [(r[0], r[1], r[2], r[7]) for r in original] == [(t[0], t[1], t[2], t[7]) for t in ours]
+    assert PM_1202_CHANGED <= {r[0] for r in original} and not PM_1202_ADDED & {r[0] for r in original}
 
 
 @needs_v6
@@ -116,7 +126,7 @@ def test_표현에_빈칸_기호나_HTML_모양_글자가_없음():
 
 
 def test_문장_틀의_빈칸은_required_slots_와_같음():
-    assert len(REASON_TEMPLATES) == 18
+    assert len(REASON_TEMPLATES) == 19  # L9.4: 원본 18 + R12
     for t in REASON_TEMPLATES:
         used = set(SLOT.findall(t.reason_short)) | set(SLOT.findall(t.reason_detail))
         assert used == set(t.required_slots), t.template_id

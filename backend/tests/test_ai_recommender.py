@@ -494,7 +494,8 @@ def test_응답_권수_상한은_요청한_top_k(db, fake_ai, answers, ok):
 
 
 R09 = "입력하신 내용과 책 소개가 관련 있는 작품으로 찾았어요."
-GENRE_R01 = {"찾으시는 장르에 맞춰 판타지·SF 분류의 작품을 골랐어요.", "관심 있는 장르에서 판타지·SF 분류의 작품을 추천해요."}
+GENRE_R01 = {"선택하신 판타지·SF 장르를 반영하여 추천했어요."}  # L9.4: A/B 같은 문장
+R12 = "선택하신 취향을 고려하여 추천한 작품이에요."  # L9.4
 
 
 def test_이유는_추천기가_주지_않고_R09_를_쓸_수_있다고만_표시(db, fake_ai):
@@ -562,7 +563,7 @@ def test_API_ai_추천_응답_형식_그대로(factory, fake_ai, ai_client):
     assert len(books) == 5
     assert all(list(book) == ["isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url", "reason_detail"]
                for book in books)  # L9.3: reason_detail 맨 끝에 추가만
-    # L9.3: 장르를 골랐으므로 장르 문장 (G 태그가 없는 책이라 "버튼 글자 분류의 작품을"), R09 가 아님
+    # L9.3: 장르를 골랐으므로 장르 문장, R09 가 아님 (L9.4: "선택하신 <버튼 글자> 장르")
     assert all(book["reason"] in GENRE_R01 and book["reason_detail"] == book["reason"] for book in books)
     assert [book["isbn13"] for book in books] == list(taste)[:5]
 
@@ -580,13 +581,28 @@ def test_API_ai_문장만이면_R09_문장_장르를_고르면_장르_문장(fac
 
 
 def test_API_ai_문장_없이_고른_버튼에_근거가_없으면_R09_도_아닌_숨김(factory, fake_ai, ai_client):
-    """입력 문장이 없으면 의미 검색 근거가 없음 → R09 를 쓰지 않고 이유를 숨김 (빈 글자)"""
+    """입력 문장이 없으면 의미 검색 근거가 없음 → R09 를 쓰지 않음
+
+    L9.4(PM 12/02, 새 요구사항으로 기대값 변경): 숨김 대신 R12 "선택하신 취향을 고려하여 추천한 작품이에요."
+    (ai + 고른 버튼 1개 이상 + 태그 근거 없음). 이름은 L9.3 기록과 맞추려고 그대로 둠
+    """
     with factory() as session:
         b = Books(session)
         taste = many(b, FANTASY_SF, 3)
     by_genre(fake_ai, {"": taste})
     books = ai_client.post("/api/recommend", json={"preferences": {"moods": ["SB05"]}}).json()["books"]
-    assert books and all(book["reason"] == "" and book["reason_detail"] == "" for book in books)
+    assert books and all(book["reason"] == book["reason_detail"] == R12 for book in books)
+    assert all(R09 not in book["reason"] for book in books)
+
+
+def test_API_ai_문장과_버튼이_함께면_근거_없는_책은_R09(factory, fake_ai, ai_client):
+    """L9.4 결정기록 ④: R09 가 R12 보다 먼저 (지금 R09 가 나오던 결과는 그대로)"""
+    with factory() as session:
+        b = Books(session)
+        taste = many(b, FANTASY_SF, 3)
+    by_genre(fake_ai, {"": taste})
+    books = ai_client.post("/api/recommend", json={"query": "우주 모험", "preferences": {"moods": ["SB05"]}}).json()["books"]
+    assert books and all(book["reason"] == book["reason_detail"] == R09 for book in books)
 
 
 def test_API_ai_moods_topics는_앞_3개만_보냄(fake_ai, ai_client):

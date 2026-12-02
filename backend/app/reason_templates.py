@@ -1,4 +1,4 @@
-"""추천 이유 문장 틀 18종 + 태그 표현 200개 (L9.3 2단계, PM 템플릿 v1.1)
+"""추천 이유 문장 틀 19종 + 태그 표현 200개 (L9.3 2단계 PM 템플릿 v1.1 18종 + L9.4 R12)
 
 PM 자료(C:\\dev\\v6\\, 저장소 밖)를 코드 상수로 옮겼다. 원본 CSV 는 저장소에 넣지 않는다.
   - recommendation_reason_templates_200_v1_1.csv → REASON_TEMPLATES (notes 칸은 설명이라 옮기지 않음, 규칙은 reasons.py)
@@ -6,6 +6,11 @@ PM 자료(C:\\dev\\v6\\, 저장소 밖)를 코드 상수로 옮겼다. 원본 CS
   - tests/test_reason_templates.py 가 이 상수와 원본이 같은지 확인한다 (원본이 없으면 그 묶음만 건너뜀, L8 방식)
 
 ⚠️ 이유 문장에는 **이 파일의 글자만** 들어간다 (DB 글자는 넣지 않음 — 화면 글자 그대로 표시와 함께 XSS 방지)
+
+L9.4(12/02): PM 12/02 채팅으로 바뀐 틀 (CSV v1.2 는 오지 않음 → 이 상수와 결정기록 L9.4 가 출처)
+  - R01 · R04 · R05 · R07 (A/B 모두, 두 줄 글자 같음): 장르 자리 = 고른 장르 버튼 글자 {genre_label} ("선택하신 ___ 장르")
+  - R12 추가: ai 추천 + 고른 버튼 1개 이상 + 다른 근거 없음 → "선택하신 취향을 고려하여 추천한 작품이에요."
+  - 나머지 틀(R02 · R03 · R06 · R08 · R09 · R10 · R11)은 원본 v1.1 그대로
 """
 from dataclasses import dataclass
 
@@ -282,13 +287,14 @@ TAG_EXPRESSIONS: tuple[TagExpression, ...] = (
 )
 
 REASON_TEMPLATES: tuple[ReasonTemplate, ...] = (
-    ReasonTemplate('R01A', 'G', 'A', ('genre_object',),
-                   '찾으시는 장르에 맞춰 {genre_object} 골랐어요.',
-                   '찾으시는 장르에 맞춰 {genre_object} 골랐어요.',
+    # R01 · R04 · R05 · R07: PM 12/02 새 문장 (A/B 같음)
+    ReasonTemplate('R01A', 'G', 'A', ('genre_label',),
+                   '선택하신 {genre_label} 장르를 반영하여 추천했어요.',
+                   '선택하신 {genre_label} 장르를 반영하여 추천했어요.',
                    'verified_positive_match', 'show'),
-    ReasonTemplate('R01B', 'G', 'B', ('genre_object',),
-                   '관심 있는 장르에서 {genre_object} 추천해요.',
-                   '관심 있는 장르에서 {genre_object} 추천해요.',
+    ReasonTemplate('R01B', 'G', 'B', ('genre_label',),
+                   '선택하신 {genre_label} 장르를 반영하여 추천했어요.',
+                   '선택하신 {genre_label} 장르를 반영하여 추천했어요.',
                    'verified_positive_match', 'show'),
     ReasonTemplate('R02A', 'S', 'A', ('story_modifier',),
                    '{story_modifier} 작품이라 추천했어요.',
@@ -306,21 +312,21 @@ REASON_TEMPLATES: tuple[ReasonTemplate, ...] = (
                    '관심 있는 소재에 맞춰 {material_modifier} 작품을 골랐어요.',
                    '관심 있는 소재에 맞춰 {material_modifier} 작품을 골랐어요.',
                    'verified_positive_match', 'show'),
-    ReasonTemplate('R04A', 'GS', 'A', ('genre_object', 'story_modifier'),
-                   '{story_modifier} {genre_object} 골랐어요.',
-                   '{story_modifier} {genre_object} 골랐어요. 요청하신 장르와 스토리 요소를 반영했어요.',
+    ReasonTemplate('R04A', 'GS', 'A', ('genre_label', 'story_modifier'),
+                   '선택하신 {genre_label} 장르에서 {story_modifier} 책을 골랐어요.',
+                   '선택하신 {genre_label} 장르에서 {story_modifier} 책을 골랐어요.',
                    'verified_positive_match', 'show'),
-    ReasonTemplate('R04B', 'GS', 'B', ('genre_object', 'story_modifier'),
-                   '찾으시는 취향에 맞춰 {story_modifier} {genre_object} 추천해요.',
-                   '찾으시는 취향에 맞춰 {story_modifier} {genre_object} 추천해요.',
+    ReasonTemplate('R04B', 'GS', 'B', ('genre_label', 'story_modifier'),
+                   '선택하신 {genre_label} 장르에서 {story_modifier} 책을 골랐어요.',
+                   '선택하신 {genre_label} 장르에서 {story_modifier} 책을 골랐어요.',
                    'verified_positive_match', 'show'),
-    ReasonTemplate('R05A', 'GM', 'A', ('genre_object', 'material_modifier'),
-                   '{material_modifier} {genre_object} 골랐어요.',
-                   '{material_modifier} {genre_object} 골랐어요. 요청하신 장르와 소재를 반영했어요.',
+    ReasonTemplate('R05A', 'GM', 'A', ('genre_label', 'material_modifier'),
+                   '선택하신 {genre_label} 장르에서 {material_modifier} 책을 골랐어요.',
+                   '선택하신 {genre_label} 장르에서 {material_modifier} 책을 골랐어요.',
                    'verified_positive_match', 'show'),
-    ReasonTemplate('R05B', 'GM', 'B', ('genre_object', 'material_modifier'),
-                   '관심 있는 소재를 반영해 {material_modifier} {genre_object} 추천해요.',
-                   '관심 있는 소재를 반영해 {material_modifier} {genre_object} 추천해요.',
+    ReasonTemplate('R05B', 'GM', 'B', ('genre_label', 'material_modifier'),
+                   '선택하신 {genre_label} 장르에서 {material_modifier} 책을 골랐어요.',
+                   '선택하신 {genre_label} 장르에서 {material_modifier} 책을 골랐어요.',
                    'verified_positive_match', 'show'),
     ReasonTemplate('R06A', 'SM', 'A', ('material_modifier', 'story_modifier'),
                    '{story_modifier} 작품이라 추천했어요.',
@@ -330,13 +336,14 @@ REASON_TEMPLATES: tuple[ReasonTemplate, ...] = (
                    '{material_modifier} 작품이라 추천했어요.',
                    '{material_modifier} 작품이에요. {story_modifier} 책이기도 해요.',
                    'verified_positive_match', 'show'),
-    ReasonTemplate('R07A', 'GSM', 'A', ('genre_object', 'material_modifier', 'story_modifier'),
-                   '{story_modifier} {genre_object} 골랐어요.',
-                   '{story_modifier} {genre_object} 골랐어요. {material_modifier} 책이기도 해요.',
+    # R07: 카드 = R04 새 문장 / 상세 = R04 새 문장 + 소재 한 문장
+    ReasonTemplate('R07A', 'GSM', 'A', ('genre_label', 'material_modifier', 'story_modifier'),
+                   '선택하신 {genre_label} 장르에서 {story_modifier} 책을 골랐어요.',
+                   '선택하신 {genre_label} 장르에서 {story_modifier} 책을 골랐어요. {material_modifier} 책이기도 해요.',
                    'verified_positive_match', 'show'),
-    ReasonTemplate('R07B', 'GSM', 'B', ('genre_object', 'material_modifier', 'story_modifier'),
-                   '{material_modifier} {genre_object} 추천해요.',
-                   '{material_modifier} {genre_object} 추천해요. {story_modifier} 책이기도 해요.',
+    ReasonTemplate('R07B', 'GSM', 'B', ('genre_label', 'material_modifier', 'story_modifier'),
+                   '선택하신 {genre_label} 장르에서 {story_modifier} 책을 골랐어요.',
+                   '선택하신 {genre_label} 장르에서 {story_modifier} 책을 골랐어요. {material_modifier} 책이기도 해요.',
                    'verified_positive_match', 'show'),
     ReasonTemplate('R08', 'PARTIAL', 'A', ('verified_modifier',),
                    '요청하신 취향 중 일부에 맞는 작품이에요.',
@@ -354,7 +361,16 @@ REASON_TEMPLATES: tuple[ReasonTemplate, ...] = (
                    '선택하신 ‘{selected_button_label}’ 취향과 관련이 있을 것으로 보이는 작품이에요.',
                    '선택하신 ‘{selected_button_label}’ 취향과 관련이 있을 것으로 보이는 작품이에요.',
                    'explicit_selected_button_tag_overlap_with_book_similar_and_no_verified_story_or_material_match', 'show'),
+    # PM 12/02 새 틀: 진짜 AI 가 고른 취향으로 찾은 책인데 태그 근거가 없을 때 (책 내용은 단정하지 않음)
+    ReasonTemplate('R12', 'TASTE', 'A', (),
+                   '선택하신 취향을 고려하여 추천한 작품이에요.',
+                   '선택하신 취향을 고려하여 추천한 작품이에요.',
+                   'ai_recommendation_with_selected_buttons_and_no_tag_evidence', 'show'),
 )
+
+# PM 12/02 채팅으로 원본 CSV v1.1 과 달라진 틀 (원본 대조 테스트가 이 목록만 빼고 한 글자 대조, R12 는 원본에 없음)
+PM_1202_CHANGED = frozenset({"R01A", "R01B", "R04A", "R04B", "R05A", "R05B", "R07A", "R07B"})
+PM_1202_ADDED = frozenset({"R12"})
 
 # 찾기용
 EXPRESSIONS_BY_TAG: dict[str, TagExpression] = {e.tag_id: e for e in TAG_EXPRESSIONS}

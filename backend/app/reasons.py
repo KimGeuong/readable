@@ -5,16 +5,18 @@
 
 순서
   1) 근거 찾기 find_evidence: 책의 태그(confirmed/similar) · 장르 버튼 × 사용자가 **직접 고른** 버튼
-     - 장르(G): 고른 장르 버튼(순위 순) 중 책이 속한 첫 버튼. 그 버튼의 confirmed G 태그가 있으면 그 표현,
-                없으면 PM 허용안 "<버튼 글자> 분류의 작품을"
+     - 장르(G): 고른 장르 버튼(순위 순) 중 책이 속한 첫 버튼의 **버튼 글자** (L9.4: PM 틀 "선택하신 ___ 장르",
+                confirmed G 태그가 있어도 문장에는 버튼 글자)
      - 스토리(S) · 소재(M): 고른 버튼 순서대로, 그 버튼의 **confirmed** 태그(태그 사전 순) 중 첫 번째. 각 1개
        같은 뜻 묶음(display_dedup_group)이면 스토리를 남기고 소재는 다음 후보로
      - R11 용: 스토리 · 소재 근거가 하나도 없을 때만, 고른 S/M 버튼(스토리 → 소재) 중 책의 similar 태그가 속한 첫 버튼 1개
-  2) 문장 만들기 make_reason_text: 우선순위 R01~R08 → R11 → R09 → R10(숨김)
+  2) 문장 만들기 make_reason_text: 우선순위 R01~R08 → R11 → R09 → R12 → R10(숨김)
      - 근거 조합 G/S/M/GS/GM/SM/GSM → R01~R07, A/B 는 ISBN 마지막 숫자 (짝수 A · 홀수 B)
      - 일부만 맞음(장르 근거 없이 스토리 · 소재 중 하나만, 고른 다른 묶음은 안 맞음) → R08
      - 장르만 맞고 R11 근거가 있으면: 카드 = 장르 문장, 상세 = 장르 문장 + R11 문장
      - R09: 부르는 쪽이 "의미 검색으로 찾음"(semantic=True)이라고 할 때만 (ai 추천기 + 입력 문장, 결정기록 L9.3 ④)
+     - R12: 부르는 쪽이 "진짜 AI 가 고른 취향으로 찾음"(taste=True)이라고 할 때만 (ai 추천기 + 고른 버튼 1개 이상,
+            결정기록 L9.4 ④). R09 가 되면 R09 가 먼저
      - 빈칸이 하나라도 비면 그 틀은 쓰지 않는다
 
 ⚠️ similar 태그는 R11 에만 쓴다. 단정형 틀(R01~R08)에는 confirmed 만 들어간다
@@ -29,7 +31,6 @@ from app.taste_model import TasteRequest
 
 CONFIRMED = "confirmed"
 SIMILAR = "similar"
-GENRE_FALLBACK = "{label} 분류의 작품을"  # 장르 버튼에 속하지만 그 버튼의 confirmed G 태그가 없을 때 (PM 허용안)
 
 # 태그 사전 순서 (= 원본 CSV 줄 순서). 한 버튼에 confirmed 태그가 여럿이면 앞의 것
 TAG_ORDER = {e.tag_id: i for i, e in enumerate(TAG_EXPRESSIONS)}
@@ -52,11 +53,15 @@ class Selection:
         """취향 모델 요청(build_taste_request 결과)에서 — 추천에 쓴 것과 같은 순서 · 같은 중복 제거"""
         return cls(tuple(request.genres), tuple(request.moods), tuple(request.topics))
 
+    def has_any(self) -> bool:
+        """장르 · 스토리 · 소재 중 하나라도 골랐는지 (R12 조건, 결정기록 L9.4 ④)"""
+        return bool(self.genres or self.stories or self.materials)
+
 
 @dataclass(frozen=True)
 class Evidence:
     """이 책에서 찾은 근거. 없으면 None"""
-    genre_object: str | None = None  # 장르 표현 (예: "SF 작품을")
+    genre_label: str | None = None  # 고른 장르 버튼 글자 (예: "판타지·SF")
     story: TagExpression | None = None  # confirmed 스토리 태그 표현
     material: TagExpression | None = None  # confirmed 소재 태그 표현
     similar_button: str | None = None  # R11: similar 태그가 겹친 고른 버튼 ID (예: SB05)
@@ -98,13 +103,8 @@ def find_evidence(book_genres: list[str], book_tags: list[tuple[str, str]], sele
     confirmed = sorted({t for t, s in known if s == CONFIRMED}, key=TAG_ORDER.__getitem__)
     similar = sorted({t for t, s in known if s == SIMILAR}, key=TAG_ORDER.__getitem__)
 
-    # 장르: 고른 장르(순위 순) 중 책이 속한 첫 버튼
-    genre_object = None
-    for button in selection.genres:
-        if button in book_genres:
-            genre = _first_expression(confirmed, (button,), "genre", set())
-            genre_object = genre.genre_object if genre else GENRE_FALLBACK.format(label=label_of(button))
-            break
+    # 장르: 고른 장르(순위 순) 중 책이 속한 첫 버튼의 글자 (L9.4: G 태그 표현은 쓰지 않음)
+    genre_label = next((label_of(b) for b in selection.genres if b in book_genres), None)
 
     # 스토리 → 소재 (같은 뜻 묶음이면 소재는 다음 후보). confirmed 만
     story = _first_expression(confirmed, selection.stories, "story", set())
@@ -116,7 +116,7 @@ def find_evidence(book_genres: list[str], book_tags: list[tuple[str, str]], sele
     if story is None and material is None:
         similar_buttons = {_button_of(t) for t in similar}
         similar_button = next((b for b in (*selection.stories, *selection.materials) if b in similar_buttons), None)
-    return Evidence(genre_object, story, material, similar_button)
+    return Evidence(genre_label, story, material, similar_button)
 
 
 def fill_template(template_id: str, slots: dict[str, str | None]) -> tuple[str, str] | None:
@@ -128,14 +128,15 @@ def fill_template(template_id: str, slots: dict[str, str | None]) -> tuple[str, 
     return template.reason_short.format_map(values), template.reason_detail.format_map(values)
 
 
-def make_reason_text(isbn13: str, evidence: Evidence, selection: Selection, semantic: bool = False) -> ReasonText:
-    """근거 → 이유 문장 (우선순위 R01~R08 → R11 → R09 → R10)"""
+def make_reason_text(isbn13: str, evidence: Evidence, selection: Selection, semantic: bool = False,
+                     taste: bool = False) -> ReasonText:
+    """근거 → 이유 문장 (우선순위 R01~R08 → R11 → R09 → R12 → R10)"""
     variant = variant_of(isbn13)
     story = evidence.story.reason_modifier if evidence.story else None
     material = evidence.material.reason_modifier if evidence.material else None
-    slots = {"genre_object": evidence.genre_object, "story_modifier": story, "material_modifier": material,
+    slots = {"genre_label": evidence.genre_label, "story_modifier": story, "material_modifier": material,
              "verified_modifier": story or material}
-    matched = "".join(kind for kind, value in (("G", evidence.genre_object), ("S", story), ("M", material)) if value)
+    matched = "".join(kind for kind, value in (("G", evidence.genre_label), ("S", story), ("M", material)) if value)
     r11_label = label_of(evidence.similar_button) if evidence.similar_button else None
 
     # 1) 단정형 (confirmed 근거)
@@ -158,14 +159,17 @@ def make_reason_text(isbn13: str, evidence: Evidence, selection: Selection, sema
         short, detail = fill_template("R11", {"selected_button_label": r11_label})
         return ReasonText("R11", short, detail)
 
-    # 3) R09 의미 검색 · 4) R10 숨김
+    # 3) R09 의미 검색 · 4) R12 고른 취향(ai) · 5) R10 숨김
     if semantic:
         short, detail = fill_template("R09", {})
         return ReasonText("R09", short, detail)
+    if taste:
+        short, detail = fill_template("R12", {})
+        return ReasonText("R12", short, detail)
     return ReasonText("R10", "", "")
 
 
 def build_reason(isbn13: str, book_genres: list[str], book_tags: list[tuple[str, str]],
-                 selection: Selection, semantic: bool = False) -> ReasonText:
+                 selection: Selection, semantic: bool = False, taste: bool = False) -> ReasonText:
     """책 하나의 이유 (근거 찾기 + 문장 만들기)"""
-    return make_reason_text(isbn13, find_evidence(book_genres, book_tags, selection), selection, semantic)
+    return make_reason_text(isbn13, find_evidence(book_genres, book_tags, selection), selection, semantic, taste)

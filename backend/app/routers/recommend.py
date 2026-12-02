@@ -15,6 +15,8 @@ L9.3(12/02): 실데이터 책의 이유는 router 가 PM 문장 틀로 만든다
   - 재료: 책의 태그(book_tags, 해시태그와 같은 조회) · 장르 버튼 · 사용자가 직접 고른 버튼(설문 → 추가 질문 답)
   - reason = 카드 1문장, reason_detail = 상세 문장. 근거가 없으면 둘 다 "" (화면이 숨김). 추천기가 준 이유는 쓰지 않음
   - R09(의미 검색 문장)는 추천기가 semantic_reason=True(ai) 이고 입력 문장(원문 · 추가 질문 직접 입력)이 있을 때만
+  - L9.4: R12(고른 취향 문장)는 semantic_reason=True(ai) 이고 고른 버튼(장르 · 스토리 · 소재)이 1개 이상일 때만
+          (ml_mock · mock 은 진짜 AI 가 아니라서 R12 안 씀 → 근거 없으면 숨김 그대로)
   - [샘플] 책은 지금 그대로 (추천기 이유 또는 make_reason, reason_detail = null)
   ⚠️ 검색 문장·답·설문은 저장하지 않고 로그에도 남기지 않는다
 """
@@ -103,9 +105,12 @@ def recommend(
     hashtags = hashtags_from(tags)  # L9: 책마다 해시태그 (mock · ml_mock 모두 여기서 같은 함수로)
 
     # L9.3: 이유 재료 — 직접 고른 버튼(추천에 쓴 것과 같은 순서) · R09 를 쓸 수 있는지
+    # L9.4: R12 를 쓸 수 있는지 (진짜 AI + 고른 버튼 1개 이상)
     taste_request = build_taste_request(context.query, context.answers, context.preferences)
     selection = Selection.from_request(taste_request)
-    semantic = getattr(recommender, "semantic_reason", False) and bool(taste_request.query)
+    is_ai = getattr(recommender, "semantic_reason", False)
+    semantic = is_ai and bool(taste_request.query)
+    taste = is_ai and selection.has_any()
 
     results = []
     for r in recs:  # 추천기가 정한 순서(점수 순)를 그대로 유지
@@ -119,7 +124,7 @@ def recommend(
         else:
             # 실데이터 책: PM 문장 틀 (근거가 없으면 둘 다 "" → 화면이 숨김)
             text = build_reason(book.isbn13, json_list(book.major_genre_ids_json), tags.get(r.isbn13, []),
-                                selection, semantic)
+                                selection, semantic, taste)
             reason, reason_detail = text.short, text.detail
         results.append(
             RecommendedBook(

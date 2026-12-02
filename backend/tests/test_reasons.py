@@ -2,6 +2,7 @@
 
 작업지시서 2단계 목록: 유형 7가지 · R08 · R09 · R10 · R11, similar 가 단정형에 안 들어감, 고르지 않은 버튼 안 씀,
 R11 최대 1개, 같은 뜻 중복 제거, 같은 입력 = 같은 문장, 빈칸 남지 않음, 길이(카드 · 상세)
+L9.4: R01 · R04 · R05 · R07 PM 12/02 새 문장(장르 자리 = 고른 버튼 글자) · R12 (taste=True 일 때만)
 """
 import itertools
 
@@ -10,7 +11,6 @@ import pytest
 from app.preferences import GENRE_BUTTONS, MATERIAL_BUTTONS, STORY_BUTTONS
 from app.reason_templates import REASON_TEMPLATES, TAG_EXPRESSIONS
 from app.reasons import (
-    GENRE_FALLBACK,
     Selection,
     build_reason,
     fill_template,
@@ -34,8 +34,8 @@ CAT = "M050"  # MB04 '고양이가 등장하는'
 LOVE_M = "M001"  # MB01 '사랑에 관한 이야기를 담은' (romance_general)
 JEALOUSY = "M006"  # MB01 '질투를 다루는'
 
-CARD_MAX = 60  # 카드 1문장 최대 글자 수 (가장 긴 조합 59자, 1단계 이후 잰 값)
-DETAIL_MAX = 120  # 상세 최대 글자 수 (가장 긴 조합: 장르 + R11 82자)
+CARD_MAX = 60  # 카드 1문장 최대 글자 수 (L9.3 59자 → L9.4 가장 긴 조합 R05 50자)
+DETAIL_MAX = 120  # 상세 최대 글자 수 (L9.3 82자 → L9.4 가장 긴 조합 R07 79자)
 
 
 def sel(genres=(), stories=(), materials=()) -> Selection:
@@ -49,7 +49,7 @@ def sel(genres=(), stories=(), materials=()) -> Selection:
 def test_R01_장르만(isbn, variant):
     r = build_reason(isbn, ["GB03"], [(SF, C)], sel(["GB03"]))
     assert r.template_id == f"R01{variant}"
-    assert r.short == {"A": "찾으시는 장르에 맞춰 SF 작품을 골랐어요.", "B": "관심 있는 장르에서 SF 작품을 추천해요."}[variant]
+    assert r.short == "선택하신 판타지·SF 장르를 반영하여 추천했어요."  # L9.4: A/B 같은 문장
     assert r.detail == r.short
 
 
@@ -67,13 +67,14 @@ def test_R03_소재만():
 def test_R04_장르_스토리():
     r = build_reason(EVEN, ["GB03"], [(SF, C), (ADVENTURE, C)], sel(["GB03"], ["SB05"]))
     assert r.template_id == "R04A"
-    assert r.short == "모험 이야기를 담은 SF 작품을 골랐어요."
-    assert r.detail == "모험 이야기를 담은 SF 작품을 골랐어요. 요청하신 장르와 스토리 요소를 반영했어요."
+    assert r.short == "선택하신 판타지·SF 장르에서 모험 이야기를 담은 책을 골랐어요."
+    assert r.detail == r.short
 
 
 def test_R05_장르_소재():
     r = build_reason(ODD, ["GB03"], [(SF, C), (CAT, C)], sel(["GB03"], materials=["MB04"]))
-    assert (r.template_id, r.short) == ("R05B", "관심 있는 소재를 반영해 고양이가 등장하는 SF 작품을 추천해요.")
+    assert (r.template_id, r.short) == ("R05B", "선택하신 판타지·SF 장르에서 고양이가 등장하는 책을 골랐어요.")
+    assert r.detail == r.short
 
 
 def test_R06_스토리_소재_상세에_다른_쪽():
@@ -87,32 +88,36 @@ def test_R06_스토리_소재_상세에_다른_쪽():
 def test_R07_장르_스토리_소재():
     r = build_reason(EVEN, ["GB03"], [(SF, C), (ADVENTURE, C), (CAT, C)], sel(["GB03"], ["SB05"], ["MB04"]))
     assert r.template_id == "R07A"
-    assert r.short == "모험 이야기를 담은 SF 작품을 골랐어요."
-    assert r.detail == "모험 이야기를 담은 SF 작품을 골랐어요. 고양이가 등장하는 책이기도 해요."
+    assert r.short == "선택하신 판타지·SF 장르에서 모험 이야기를 담은 책을 골랐어요."
+    assert r.detail == "선택하신 판타지·SF 장르에서 모험 이야기를 담은 책을 골랐어요. 고양이가 등장하는 책이기도 해요."
+    # L9.4: B 도 같은 문장 (예전 R07B 는 카드가 소재 쪽이었음)
+    b = build_reason(ODD, ["GB03"], [(SF, C), (ADVENTURE, C), (CAT, C)], sel(["GB03"], ["SB05"], ["MB04"]))
+    assert (b.template_id, b.short, b.detail) == ("R07B", r.short, r.detail)
 
 
 # ---------- 장르 근거 ----------
 
 
 def test_장르_G_태그가_없으면_버튼_글자_분류():
+    """L9.4: G 태그가 없어도 있어도 장르 자리는 버튼 글자"""
     r = build_reason(EVEN, ["GB02"], [], sel(["GB02"]))
-    assert r.short == "찾으시는 장르에 맞춰 추리·스릴러 분류의 작품을 골랐어요."
+    assert r.short == "선택하신 추리·스릴러 장르를 반영하여 추천했어요."
 
 
 def test_장르_similar_G_태그나_다른_버튼의_G_태그는_장르_표현에_안_씀():
     # GB02 를 골랐고 책은 GB02 · GB03 에 속함. SF(GB03) 는 confirmed 지만 고른 버튼이 아님, 미스터리는 similar
     ev = find_evidence(["GB02", "GB03"], [(SF, C), (MYSTERY, S)], sel(["GB02"]))
-    assert ev.genre_object == GENRE_FALLBACK.format(label="추리·스릴러")
+    assert ev.genre_label == "추리·스릴러"
 
 
 def test_장르는_고른_순위가_높은_버튼_먼저():
     ev = find_evidence(["GB02", "GB03"], [(SF, C), (MYSTERY, C)], sel(["GB03", "GB02"]))
-    assert ev.genre_object == "SF 작품을"
+    assert ev.genre_label == "판타지·SF"
 
 
 def test_책이_고른_장르에_속하지_않으면_장르_근거_없음():
     """G 태그가 confirmed 여도 책의 장르 버튼(major_genre_ids)에 없으면 쓰지 않음"""
-    assert find_evidence(["GB05"], [(SF, C)], sel(["GB03"])).genre_object is None
+    assert find_evidence(["GB05"], [(SF, C)], sel(["GB03"])).genre_label is None
 
 
 # ---------- 스토리 · 소재 근거 ----------
@@ -170,8 +175,8 @@ def test_similar_는_단정형_틀에_안_들어감_R11_만():
 def test_장르만_확인이면_카드는_장르_상세에_R11_덧붙임():
     r = build_reason(ODD, ["GB03"], [(SF, C), (ADVENTURE, S)], sel(["GB03"], ["SB05"]))
     assert r.template_id == "R01B+R11"
-    assert r.short == "관심 있는 장르에서 SF 작품을 추천해요."
-    assert r.detail == "관심 있는 장르에서 SF 작품을 추천해요. 선택하신 ‘판타지·모험’ 취향과 관련이 있을 것으로 보이는 작품이에요."
+    assert r.short == "선택하신 판타지·SF 장르를 반영하여 추천했어요."
+    assert r.detail == "선택하신 판타지·SF 장르를 반영하여 추천했어요. 선택하신 ‘판타지·모험’ 취향과 관련이 있을 것으로 보이는 작품이에요."
 
 
 def test_R11_은_최대_1개_고른_순서로_첫_번째_스토리_먼저():
@@ -245,9 +250,8 @@ def test_추가_질문_답도_고른_버튼_설문_다음_순서_중복_제거()
 
 
 def _all_slots():
-    """모든 표현 조합에 쓸 빈칸 값 목록 (장르는 PM 표현 + 버튼 글자 분류 문장)"""
-    genres = [e.genre_object for e in TAG_EXPRESSIONS if e.genre_object] + \
-        [GENRE_FALLBACK.format(label=b.label) for b in GENRE_BUTTONS]
+    """모든 표현 조합에 쓸 빈칸 값 목록 (L9.4: 장르는 장르 버튼 글자 7개)"""
+    genres = [b.label for b in GENRE_BUTTONS]
     stories = [e.reason_modifier for e in TAG_EXPRESSIONS if e.reason_type == "story"]
     materials = [e.reason_modifier for e in TAG_EXPRESSIONS if e.reason_type == "material"]
     labels = [b.label for b in (*STORY_BUTTONS, *MATERIAL_BUTTONS)]
@@ -258,21 +262,21 @@ def test_모든_표현으로_채워도_빈칸이_남지_않음():
     genres, stories, materials, labels = _all_slots()
     for template in REASON_TEMPLATES:
         for g, s, m, label in zip(itertools.cycle(genres), stories, itertools.cycle(materials), itertools.cycle(labels)):
-            slots = {"genre_object": g, "story_modifier": s, "material_modifier": m,
+            slots = {"genre_label": g, "story_modifier": s, "material_modifier": m,
                      "verified_modifier": s, "selected_button_label": label}
             short, detail = fill_template(template.template_id, slots)
             assert not any(ch in short + detail for ch in "{}"), template.template_id
 
 
 def test_빈칸이_비면_그_틀은_쓰지_않음():
-    assert fill_template("R04A", {"genre_object": "SF 작품을", "story_modifier": None}) is None
-    assert fill_template("R04A", {"genre_object": "SF 작품을", "story_modifier": ""}) is None
+    assert fill_template("R04A", {"genre_label": "판타지·SF", "story_modifier": None}) is None
+    assert fill_template("R04A", {"genre_label": "판타지·SF", "story_modifier": ""}) is None
 
 
 def test_가장_긴_조합도_카드_상세_길이_안():
     """글자 수는 표현 길이의 합이라, 종류마다 가장 긴 표현을 넣은 경우가 가장 길다"""
     genres, stories, materials, labels = _all_slots()
-    longest = {"genre_object": max(genres, key=len), "story_modifier": max(stories, key=len),
+    longest = {"genre_label": max(genres, key=len), "story_modifier": max(stories, key=len),
                "material_modifier": max(materials, key=len), "verified_modifier": max(stories + materials, key=len),
                "selected_button_label": max(labels, key=len)}
     r11 = fill_template("R11", longest)[1]
@@ -281,3 +285,62 @@ def test_가장_긴_조합도_카드_상세_길이_안():
         if template.match_type == "G":
             detail = f"{detail} {r11}"  # 장르 + R11 상세
         assert len(short) <= CARD_MAX and len(detail) <= DETAIL_MAX, (template.template_id, len(short), len(detail))
+
+
+# ---------- L9.4: PM 12/02 새 문장 · R12 ----------
+
+
+def test_L9_4_장르_든_틀은_PM_새_문장_A_B_같음():
+    """작업지시서 0장 표 그대로 (장르 = 판타지·SF, 스토리 = 모험, 소재 = 고양이)"""
+    slots = {"genre_label": "판타지·SF", "story_modifier": "모험 이야기를 담은", "material_modifier": "고양이가 등장하는"}
+    r04 = "선택하신 판타지·SF 장르에서 모험 이야기를 담은 책을 골랐어요."
+    expected = {
+        "R01": ("선택하신 판타지·SF 장르를 반영하여 추천했어요.",) * 2,
+        "R04": (r04, r04),
+        "R05": ("선택하신 판타지·SF 장르에서 고양이가 등장하는 책을 골랐어요.",) * 2,
+        "R07": (r04, r04 + " 고양이가 등장하는 책이기도 해요."),
+    }
+    for number, texts in expected.items():
+        assert fill_template(number + "A", slots) == fill_template(number + "B", slots) == texts, number
+
+
+def test_L9_4_confirmed_G_태그가_있어도_문장에는_버튼_글자():
+    """SF(G010) confirmed 가 있어도 "SF 작품" 이 아니라 고른 버튼 글자 "판타지·SF" """
+    for isbn in (EVEN, ODD):
+        for stories, materials, tags in (((), (), [(SF, C)]), (["SB05"], (), [(SF, C), (ADVENTURE, C)]),
+                                         ((), ["MB04"], [(SF, C), (CAT, C)]),
+                                         (["SB05"], ["MB04"], [(SF, C), (ADVENTURE, C), (CAT, C)])):
+            r = build_reason(isbn, ["GB03"], tags, sel(["GB03"], stories, materials))
+            assert "선택하신 판타지·SF 장르" in r.short and "SF 작품" not in r.short + r.detail, r.template_id
+
+
+def test_L9_4_similar_는_여전히_단정_틀에_안_들어감():
+    r = build_reason(EVEN, ["GB03"], [(SF, S), (ADVENTURE, S), (CAT, S)], sel(["GB03"], ["SB05"], ["MB04"]), taste=True)
+    assert r.template_id == "R01A+R11"
+    assert "모험 이야기를 담은" not in r.detail and "고양이가 등장하는" not in r.detail
+
+
+R12_TEXT = "선택하신 취향을 고려하여 추천한 작품이에요."
+
+
+def test_L9_4_R12_는_taste_일_때만_근거가_없으면():
+    r = build_reason(EVEN, [], [], sel(stories=["SB05"]), taste=True)
+    assert (r.template_id, r.short, r.detail) == ("R12", R12_TEXT, R12_TEXT)
+    assert build_reason(EVEN, [], [], sel(stories=["SB05"])).template_id == "R10"  # taste 아님(ml_mock 등) → 숨김
+
+
+def test_L9_4_장르만_골랐는데_책이_장르_밖이면_R12():
+    assert build_reason(EVEN, ["GB05"], [(SF, C)], sel(["GB03"]), taste=True).template_id == "R12"
+
+
+def test_L9_4_우선순위_근거_R11_R09_가_R12_보다_먼저():
+    assert build_reason(EVEN, ["GB03"], [], sel(["GB03"]), taste=True).template_id == "R01A"
+    assert build_reason(EVEN, [], [(ADVENTURE, C)], sel(stories=["SB05"]), taste=True).template_id == "R02A"
+    assert build_reason(EVEN, [], [(ADVENTURE, C)], sel(stories=["SB05"], materials=["MB04"]), taste=True).template_id == "R08"
+    assert build_reason(EVEN, [], [(ADVENTURE, S)], sel(stories=["SB05"]), taste=True).template_id == "R11"
+    assert build_reason(EVEN, [], [], sel(stories=["SB05"]), semantic=True, taste=True).template_id == "R09"
+
+
+def test_L9_4_has_any_는_장르_스토리_소재_중_하나라도():
+    assert not sel().has_any()
+    assert all(s.has_any() for s in (sel(["GB03"]), sel(stories=["SB05"]), sel(materials=["MB04"])))
