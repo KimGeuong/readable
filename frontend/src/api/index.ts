@@ -39,5 +39,9 @@ export const withdraw = api.withdraw
 export const getFeedback = api.getFeedback
 export const putFeedback = api.putFeedback
 export const deleteFeedback = api.deleteFeedback
+// 저장한 취향 L11.4
+export const getSavedPreferences = api.getSavedPreferences
+export const putSavedPreferences = api.putSavedPreferences
+export const deleteSavedPreferences = api.deleteSavedPreferences
 
 export { ApiError, type ApiErrorKind } from './errors.ts'

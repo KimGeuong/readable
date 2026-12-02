@@ -13,6 +13,9 @@
 //   - 열리면 첫 탭에 포커스, 닫히면 연 버튼으로 포커스를 돌려준다
 //   - 탭은 ←/→/Home/End 로 옮긴다 (선택된 탭만 Tab 키로 들어감)
 //   - 열린 동안 뒤 화면 스크롤을 막는다 (body.modal-open, 김경 허락 L6-2 ③)
+//
+// L11.4: 요약과 맨 아래 버튼 사이에 "내 취향" 줄 (저장 · 불러오기 · 지우기, components/SavedPreferences.tsx)
+//   불러오기는 draft 만 바꾼다 → 적용은 여전히 "취향 적용하기"만, × · Esc 면 원래대로. 검색 문장은 이 모달 밖이라 건드릴 수 없음
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import {
   countSelected,
@@ -25,6 +28,7 @@ import {
 } from '../constants/preferences.ts'
 import type { PreferenceKey, Preferences } from '../types/api.ts'
 import { togglePreference } from '../utils/preferenceRules.ts'
+import { SavedPreferences } from './SavedPreferences.tsx'
 
 interface Props {
   /** 지금 적용된 취향 (모달을 열 때 이 값에서 시작) */
@@ -37,6 +41,10 @@ interface Props {
    *  ⚠️ "지금 포커스가 있는 곳"만 믿으면 안 된다: Safari 는 버튼을 마우스로 눌러도 그 버튼에 포커스를 주지 않음
    *  L6-2 3단계: 함수로 받는 이유 — 결과 화면 "취향 다시 고르기"로 열면 그 버튼은 홈으로 오며 사라지므로, 닫힐 때 다시 골라야 함 */
   getReturnFocus?: () => HTMLElement | null
+  /** L11.4: 로그인했는지 (비회원은 "내 취향" 줄에 안내 한 줄만) */
+  loggedIn: boolean
+  /** L11.4: 저장한 취향 요청에서 401 → 앱 전체를 로그인 전 상태로 */
+  onSessionExpired: () => void
 }
 
 /** 화면에 보일 요약 글자: 검색 상자 태그와 같은 글자 (장르 "1순위 · ○○", 스토리 · 소재는 질문 이름 붙임, L8 ②) */
@@ -44,7 +52,7 @@ function summaryOf(preferences: Preferences): string[] {
   return preferenceTags(preferences).map((tag) => tag.label)
 }
 
-export function PreferenceModal({ value, onApply, onClose, getReturnFocus }: Props) {
+export function PreferenceModal({ value, onApply, onClose, getReturnFocus, loggedIn, onSessionExpired }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
   // 열 때 포커스가 있던 곳 (getReturnFocus 가 없을 때만 씀). 처음 그릴 때 한 번만 기억한다
@@ -207,6 +215,18 @@ export function PreferenceModal({ value, onApply, onClose, getReturnFocus }: Pro
           )}
         </div>
       </div>
+
+      {/* L11.4: 내 취향 저장 · 불러오기 · 지우기. 로그인 상태가 바뀌면 새로 만들어 남의 값이 남지 않게 */}
+      <SavedPreferences
+        key={loggedIn ? 'member' : 'guest'}
+        loggedIn={loggedIn}
+        draft={draft}
+        onLoad={(next) => {
+          setLimitHit(null)
+          setDraft(next)
+        }}
+        onSessionExpired={onSessionExpired}
+      />
 
       <div className="pref-modal-footer">
         <button

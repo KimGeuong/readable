@@ -69,6 +69,10 @@ VITE_API_BASE_URL=/   # .env 기본값. 화면(5173)과 같은 주소의 /api/..
 | `http://localhost:5173/?mock_feedback=fail` | 상세 반응 버튼의 저장 · 취소만 실패 → 눌린 모양 그대로 + "반응을 저장하지 못했어요" (L11.2, 로그인 `sample01` / `sample1234`) |
 | `http://localhost:5173/?mock_feedback=load_fail` | 상세가 뜰 때 내 반응 불러오기만 실패 → 조용히 "고른 것 없음" (L11.2) |
 | `http://localhost:5173/?mock_feedback=slow` | 반응 저장 · 취소만 2초 더 늦게 → 보내는 동안 버튼 3개 잠김 (L11.2) |
+| `http://localhost:5173/?mock_taste=fail` | 취향 모달 "내 취향" 줄의 저장 · 지우기만 실패 → 상태 줄 그대로 + "취향을 저장하지 못했어요" (L11.4, 로그인 `sample01` / `sample1234`) |
+| `http://localhost:5173/?mock_taste=load_fail` | 모달을 열 때 저장한 취향 확인만 실패 → 불러오기 · 지우기 꺼짐, 저장은 됨 (L11.4) |
+| `http://localhost:5173/?mock_taste=slow` | 확인 · 저장 · 지우기 모두 2초 더 늦게 → 보내는 동안 버튼 3개 잠김 (L11.4) |
+| `http://localhost:5173/?mock_taste=stale` | 저장값에 지금은 없는 버튼 2개가 섞인 것처럼 → 빼고 불러오기 + "지금은 없는 버튼 2개는 빼고 불러왔어요" (L11.4) |
 
 
 같이 쓰기: `?mock_delay=3000&mock_fail=network`
@@ -192,7 +196,7 @@ frontend/
       index.ts            VITE_API_MODE 에 따라 http.ts 또는 mock.ts 연결
       http.ts             실제 API (axios, 시간 제한 10초, 에러 → ApiError)
       mock.ts             [샘플] 가짜 데이터 + 가짜 API (가짜 로그인·책장 포함, 샘플 계정 sample01)
-      mockOptions.ts      가짜 지연·실패 설정 (?mock_delay, ?mock_fail, ?mock_loan, L11.1 ?mock_more, L11.2 ?mock_feedback)
+      mockOptions.ts      가짜 지연·실패 설정 (?mock_delay, ?mock_fail, ?mock_loan, L11.1 ?mock_more, L11.2 ?mock_feedback, L11.4 ?mock_taste)
       errors.ts           ApiError (network / server / validation / not_found + unauthorized / conflict / too_many + timeout)
     utils/errorMessage.ts  에러 종류 → 사용자용 안내 문장
     constants/preferences.ts  취향 항목 3묶음(장르 14 · 분위기 9 · 주제 16, ID ↔ 글자 labelOf) + 추가 질문 2개 (백엔드 preferences.py 와 같음, L3 → L6)

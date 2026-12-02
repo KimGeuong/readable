@@ -26,9 +26,11 @@ import type {
   LoginRequest,
   NicknameChangeRequest,
   PasswordChangeRequest,
+  Preferences,
   RecommendRequest,
   RecommendResponse,
   RecommendedBook,
+  SavedPreferencesResponse,
   SignupRequest,
   User,
   WithdrawRequest,
@@ -48,7 +50,8 @@ import {
   isValidPreferences,
   nextQuestion,
 } from '../utils/preferenceRules.ts'
-import { MAX_QUESTIONS } from '../constants/preferences.ts'
+import { countSelected, MAX_QUESTIONS } from '../constants/preferences.ts'
+import { cleanSavedPreferences } from '../utils/savedPreferences.ts'
 import { ApiError } from './errors.ts'
 import { currentMockOptions, failureFor, type MockMoreKind, type MockOperation } from './mockOptions.ts'
 
@@ -504,6 +507,7 @@ export async function withdraw(req: WithdrawRequest): Promise<void> {
   accounts.delete(loginId)
   bookshelves.delete(loginId)
   feedbacks.delete(loginId) // L11.2: 탈퇴하면 반응도 함께 지움 (진짜 서버의 CASCADE 흉내)
+  savedTastes.delete(loginId) // L11.4: 저장한 취향도 함께 지움 (같은 CASCADE 흉내)
   currentLoginId = null
 }
 
@@ -564,6 +568,65 @@ export async function deleteFeedback(isbn13: string): Promise<void> {
   await simulateFeedbackChange('deleteFeedback')
   const loginId = requireLogin()
   feedbacks.get(loginId)?.delete(isbn13)
+}
+
+// ---------------------------------------------------------------------------
+// 저장한 취향 L11.4: 진짜 서버(routers/saved_preferences.py)와 같은 규칙 · 같은 종류의 오류
+//   - 회원 전용(401) · 회원별로 1세트 · 저장하면 통째로 덮어씀 · 페이지를 다시 열면 모두 사라짐 (메모리)
+//   - ?mock_taste=fail · load_fail · slow · stale 로 이 요청들만 바꿔 볼 수 있음 (mockOptions.ts)
+// ---------------------------------------------------------------------------
+
+/** 회원(아이디) → 저장한 취향 · 저장 시각 */
+const savedTastes = new Map<string, { preferences: Preferences; updatedAt: string }>()
+
+/** 저장 · 지우기만 일부러 늦게 / 실패 (?mock_taste=slow · fail) */
+async function simulateTasteChange(operation: 'putSavedPreferences' | 'deleteSavedPreferences'): Promise<void> {
+  const { taste } = currentMockOptions()
+  if (taste === 'slow') await new Promise((resolve) => setTimeout(resolve, 2000))
+  await simulate(operation)
+  if (taste === 'fail') throw new ApiError('server', 500, `[mock] ${operation} 일부러 실패: mock_taste=fail`)
+}
+
+/** 진짜 서버의 GET 처럼: 저장값을 지금 버튼 목록에 맞게 걸러 돌려준다
+ *  ?mock_taste=stale → "예전에 저장한 값에 지금은 없는 버튼이 섞인" 경우를 흉내 (저장한 게 없으면 없는 버튼만 2개) */
+function toSavedResponse(saved: { preferences: Preferences; updatedAt: string } | undefined): SavedPreferencesResponse {
+  const stale = currentMockOptions().taste === 'stale'
+  if (!saved && !stale) return { preferences: null, updated_at: null, removed_count: 0 }
+  const base = saved?.preferences ?? { genres: [], moods: [], topics: [] }
+  const raw = stale ? { genres: ['GB99', ...base.genres], moods: [...base.moods, 'SB99'], topics: base.topics } : base
+  const { preferences, removed } = cleanSavedPreferences(raw)
+  return { preferences, updated_at: saved?.updatedAt ?? '2026-11-30T03:00:00Z', removed_count: removed }
+}
+
+/** GET /api/saved-preferences 흉내 */
+export async function getSavedPreferences(): Promise<SavedPreferencesResponse> {
+  const { taste } = currentMockOptions()
+  if (taste === 'slow') await new Promise((resolve) => setTimeout(resolve, 2000))
+  await simulate('getSavedPreferences')
+  if (taste === 'load_fail') {
+    throw new ApiError('server', 500, '[mock] getSavedPreferences 일부러 실패: mock_taste=load_fail')
+  }
+  const loginId = requireLogin()
+  return toSavedResponse(savedTastes.get(loginId))
+}
+
+/** PUT /api/saved-preferences 흉내 (값 검사도 진짜와 같게: 추천 요청의 취향 규칙 + 합계 1개 이상) */
+export async function putSavedPreferences(preferences: Preferences): Promise<SavedPreferencesResponse> {
+  await simulateTasteChange('putSavedPreferences')
+  const loginId = requireLogin()
+  if (!isValidPreferences(preferences)) throw new ApiError('validation', 422, '[mock] 취향 값 규칙 위반')
+  const value: Preferences = { genres: [...(preferences.genres ?? [])], moods: [...(preferences.moods ?? [])], topics: [...(preferences.topics ?? [])] }
+  if (countSelected(value) === 0) throw new ApiError('validation', 422, '[mock] 0개는 저장할 수 없음')
+  const saved = { preferences: value, updatedAt: new Date().toISOString() }
+  savedTastes.set(loginId, saved)
+  return { preferences: value, updated_at: saved.updatedAt, removed_count: 0 }
+}
+
+/** DELETE /api/saved-preferences 흉내 (없어도 성공) */
+export async function deleteSavedPreferences(): Promise<void> {
+  await simulateTasteChange('deleteSavedPreferences')
+  const loginId = requireLogin()
+  savedTastes.delete(loginId)
 }
 
 // ---------------------------------------------------------------------------

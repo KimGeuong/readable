@@ -22,6 +22,11 @@
 //   http://localhost:5173/?mock_feedback=fail      → 반응 저장 · 취소만 실패 (서버 오류 흉내 → 눌린 모양 그대로 + 알림)
 //   http://localhost:5173/?mock_feedback=load_fail → 상세가 뜰 때 내 반응 불러오기만 실패 (버튼은 "고른 것 없음")
 //   http://localhost:5173/?mock_feedback=slow      → 반응 저장 · 취소만 2초 더 늦게 (보내는 동안 버튼 잠금 확인)
+//   L11.4 저장한 취향만 바꾸기 (취향 모달의 "내 취향" 줄, 나머지는 그대로):
+//   http://localhost:5173/?mock_taste=fail      → 저장 · 지우기만 실패 (상태 줄 그대로 + 실패 안내)
+//   http://localhost:5173/?mock_taste=load_fail → 모달을 열 때 저장한 취향 확인만 실패 (불러오기 · 지우기 꺼짐, 저장은 됨)
+//   http://localhost:5173/?mock_taste=slow      → 확인 · 저장 · 지우기 모두 2초 더 늦게 (보내는 동안 잠금 확인)
+//   http://localhost:5173/?mock_taste=stale     → 저장값에 지금은 없는 버튼 2개가 섞인 것처럼 (빼고 불러오기 · 개수 안내 확인)
 //   L3: 추가 질문 판단(clarify)은 network·server 에서만 실패하고, validation·timeout 은 추천에만 (결정기록 11/25 L3 Q1)
 //       mock_delay 는 clarify 를 포함한 모든 요청에 (Q2)
 //
@@ -58,6 +63,10 @@ export type MockOperation =
   | 'getFeedback'
   | 'putFeedback'
   | 'deleteFeedback'
+  // L11.4에서 추가: 저장한 취향 (?mock_fail=network·server 만 적용, 규칙은 그대로. 이것만 바꾸려면 ?mock_taste)
+  | 'getSavedPreferences'
+  | 'putSavedPreferences'
+  | 'deleteSavedPreferences'
 
 /** ?mock_fail 로 고를 수 있는 실패 종류 (기존 4종 + L3 timeout. 로그인 L1의 3종은 넣지 않음) */
 export type MockFailKind = Extract<ApiErrorKind, 'network' | 'server' | 'validation' | 'not_found' | 'timeout'>
@@ -71,6 +80,9 @@ export type MockMoreKind = 'few' | 'many' | 'expired'
 /** L11.2: ?mock_feedback 으로 고를 수 있는 반응 요청 모양 */
 export type MockFeedbackKind = 'fail' | 'load_fail' | 'slow'
 
+/** L11.4: ?mock_taste 로 고를 수 있는 저장한 취향 요청 모양 */
+export type MockTasteKind = 'fail' | 'load_fail' | 'slow' | 'stale'
+
 export interface MockOptions {
   delayMs: number
   fail: MockFailKind | null
@@ -80,12 +92,15 @@ export interface MockOptions {
   more: MockMoreKind | null
   /** L11.2: 반응 요청만 바꾸기 (없으면 null = 정상) */
   feedback: MockFeedbackKind | null
+  /** L11.4: 저장한 취향 요청만 바꾸기 (없으면 null = 정상) */
+  taste: MockTasteKind | null
 }
 
 const FAIL_KINDS: MockFailKind[] = ['network', 'server', 'validation', 'not_found', 'timeout']
 const LOAN_KINDS: MockLoanKind[] = ['unknown', 'stale', 'fail', 'slow']
 const MORE_KINDS: MockMoreKind[] = ['few', 'many', 'expired']
 const FEEDBACK_KINDS: MockFeedbackKind[] = ['fail', 'load_fail', 'slow']
+const TASTE_KINDS: MockTasteKind[] = ['fail', 'load_fail', 'slow', 'stale']
 
 /** 주소의 ?뒤 부분(예: '?mock_fail=network')을 읽어 설정으로 바꾼다 */
 export function parseMockOptions(search: string): MockOptions {
@@ -107,7 +122,10 @@ export function parseMockOptions(search: string): MockOptions {
   const rawFeedback = params.get('mock_feedback')
   const feedback = FEEDBACK_KINDS.find((k) => k === rawFeedback) ?? null
 
-  return { delayMs, fail, loan, more, feedback }
+  const rawTaste = params.get('mock_taste')
+  const taste = TASTE_KINDS.find((k) => k === rawTaste) ?? null
+
+  return { delayMs, fail, loan, more, feedback, taste }
 }
 
 /** 이 요청(operation)을 일부러 실패시킬지. 실패시킬 종류를 돌려주고, 아니면 null */
@@ -130,7 +148,7 @@ export function failureFor(operation: MockOperation, fail: MockFailKind | null):
 export function currentMockOptions(): MockOptions {
   const isDev = import.meta.env?.DEV ?? false
   if (!isDev || typeof window === 'undefined') {
-    return { delayMs: DEFAULT_DELAY_MS, fail: null, loan: null, more: null, feedback: null }
+    return { delayMs: DEFAULT_DELAY_MS, fail: null, loan: null, more: null, feedback: null, taste: null }
   }
   return parseMockOptions(window.location.search)
 }

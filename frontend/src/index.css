@@ -1535,6 +1535,94 @@ body.modal-open {
   cursor: not-allowed;
 }
 
+/* L11.4: 내 취향 저장 · 불러오기 · 지우기 줄 (요약과 맨 아래 버튼 사이, 넘치면 다음 줄로) */
+.pref-saved {
+  padding: 10px 24px;
+  border-top: 1px solid var(--line);
+  background: var(--tint-bg);
+}
+
+.pref-saved-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.pref-saved-title {
+  margin: 0;
+  color: var(--accent-ink);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.pref-saved-state {
+  flex: 1 1 auto;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.pref-saved-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pref-saved-buttons button.secondary,
+.pref-saved-buttons button.primary {
+  margin-top: 0;
+  padding: 7px 12px;
+  font-size: 0.84rem;
+}
+
+.pref-saved-buttons button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 한 번 더 묻기: 질문 + [취소][지우기 · 바꾸기] (넘치면 버튼이 다음 줄로) */
+.pref-saved-confirm {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.pref-saved-question {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+/* 안내 (role="status"). 빈 동안은 자리를 차지하지 않음 */
+.pref-saved-message {
+  margin: 6px 0 0;
+  color: var(--accent-ink);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.pref-saved-message:empty {
+  margin: 0;
+}
+
+.pref-saved-message.error {
+  color: #a8323a;
+}
+
+.pref-saved-message:focus {
+  outline: none;
+}
+
+.pref-saved-guest {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
 /* 좁은 화면: 화면 아래에서 올라오는 모양 (가로 꽉, 위 모서리만 둥글게) */
 @media (max-width: 550px) {
   .pref-modal {
@@ -1569,6 +1657,10 @@ body.modal-open {
 
   .pref-modal-footer {
     padding: 12px 16px max(16px, env(safe-area-inset-bottom));
+  }
+
+  .pref-saved {
+    padding: 10px 16px;
   }
 
   .pref-modal-footer button.primary {

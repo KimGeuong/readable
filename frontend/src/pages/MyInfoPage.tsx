@@ -328,8 +328,9 @@ function WithdrawForm({
   return (
     <form className="myinfo-section myinfo-withdraw-form" onSubmit={handleSubmit} noValidate aria-labelledby="myinfo-withdraw-title">
       <h2 id="myinfo-withdraw-title">회원 탈퇴</h2>
+      {/* L11.4: 탈퇴하면 함께 지워지는 것을 사실대로 (L11.2 추천 반응 · L11.4 저장한 취향도 CASCADE 로 지워짐, 결정기록 L11.4 ⑥) */}
       <p className="myinfo-warning" id="myinfo-withdraw-warning">
-        탈퇴하면 계정과 내 서재가 모두 지워지고 되돌릴 수 없어요.
+        탈퇴하면 계정과 내 서재, 추천 반응, 저장한 취향이 모두 지워지고 되돌릴 수 없어요.
         {isGoogleMember ? ' 구글 계정 연결도 함께 지워져요.' : ''}
       </p>
       <div className="field">

@@ -203,6 +203,21 @@ export interface FeedbackResponse {
 }
 
 // ---------------------------------------------------------------------------
+// 저장한 취향 L11.4 (backend/app/schemas.py 의 L11.4 구역과 1:1). 회원 번호 칸은 없음 (쿠키의 회원만)
+//   PUT 본문은 아래 Preferences 모양 그대로 (묶음마다 0~3개 · 합계 1개 이상)
+// ---------------------------------------------------------------------------
+
+/** schemas.SavedPreferencesResponse: GET · PUT /api/saved-preferences 응답 */
+export interface SavedPreferencesResponse {
+  /** 저장한 취향 (지금 없는 버튼은 서버가 이미 뺌). 저장한 것이 없으면 null */
+  preferences: Preferences | null
+  /** 마지막으로 저장한 시각 (UTC, …Z). 없으면 null */
+  updated_at: string | null
+  /** 지금은 없는 버튼이라 빼고 돌려준 개수 (보통 0) */
+  removed_count: number
+}
+
+// ---------------------------------------------------------------------------
 // 구글 로그인 L2 (backend/app/schemas.py 맨 아래와 1:1)
 // ---------------------------------------------------------------------------
 

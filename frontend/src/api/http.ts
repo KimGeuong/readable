@@ -20,14 +20,23 @@ import type {
   MeResponse,
   NicknameChangeRequest,
   PasswordChangeRequest,
+  Preferences,
   RecommendMoreRequest,
   RecommendRequest,
   RecommendResponse,
+  SavedPreferencesResponse,
   SignupRequest,
   User,
   WithdrawRequest,
 } from '../types/api.ts'
 import { ApiError } from './errors.ts'
+
+/** L11.4: 저장한 취향 응답 모양 검사 (preferences 는 객체나 null, removed_count 는 숫자) */
+function isSavedPreferencesResponse(data: unknown): data is SavedPreferencesResponse {
+  if (typeof data !== 'object' || data === null) return false
+  const { preferences, removed_count } = data as Record<string, unknown>
+  return (preferences === null || (typeof preferences === 'object' && !Array.isArray(preferences))) && typeof removed_count === 'number'
+}
 
 /** 요청 시간 제한: 10초 안에 응답이 없으면 포기하고 '시간 초과'(timeout)로 처리 (L2까지는 '연결 실패') */
 export const REQUEST_TIMEOUT_MS = 10_000
@@ -247,6 +256,27 @@ export function createHttpApi(baseURL: string, timeout: number = REQUEST_TIMEOUT
     /** DELETE /api/feedback/{isbn13} → 취소 (반응이 없어도 성공) */
     async deleteFeedback(isbn13: string): Promise<void> {
       await call(() => client.delete(`/api/feedback/${encodeURIComponent(isbn13)}`))
+    },
+
+    // ---------- 저장한 취향 L11.4 (회원 전용: 로그인 안 했으면 401 → unauthorized) ----------
+
+    /** GET /api/saved-preferences → 내가 저장한 취향 (없으면 preferences 가 null) */
+    async getSavedPreferences(): Promise<SavedPreferencesResponse> {
+      const data = await call(() => client.get<SavedPreferencesResponse>('/api/saved-preferences'))
+      expect(isSavedPreferencesResponse(data), 'savedPreferences.get')
+      return data
+    },
+
+    /** PUT /api/saved-preferences → 저장 · 덮어쓰기 (0개 · 없는 버튼 · 4개 · 중복은 422 → validation) */
+    async putSavedPreferences(preferences: Preferences): Promise<SavedPreferencesResponse> {
+      const data = await call(() => client.put<SavedPreferencesResponse>('/api/saved-preferences', preferences))
+      expect(isSavedPreferencesResponse(data) && data.preferences !== null, 'savedPreferences.put')
+      return data
+    },
+
+    /** DELETE /api/saved-preferences → 지우기 (저장한 것이 없어도 성공) */
+    async deleteSavedPreferences(): Promise<void> {
+      await call(() => client.delete('/api/saved-preferences'))
     },
   }
 }

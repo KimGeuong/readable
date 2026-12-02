@@ -784,6 +784,8 @@ function App() {
           onApply={setAppliedPrefs}
           onClose={() => setPrefsOpen(false)}
           getReturnFocus={prefsReturnFocus}
+          loggedIn={user !== null}
+          onSessionExpired={handleSessionExpired}
         />
       )}
     </div>

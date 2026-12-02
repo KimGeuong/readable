@@ -2230,9 +2230,10 @@ try {
       return JSON.stringify(titles) === JSON.stringify(['닉네임 변경', '비밀번호 변경', '회원 탈퇴'])
         && document.querySelector('#myinfo-nickname-input').value === '[샘플] 독자'
         && types.every(t => t === 'password')
-        && document.querySelector('.myinfo-warning')?.textContent === '탈퇴하면 계정과 내 서재가 모두 지워지고 되돌릴 수 없어요.'
+        && document.querySelector('.myinfo-warning')?.textContent === '탈퇴하면 계정과 내 서재, 추천 반응, 저장한 취향이 모두 지워지고 되돌릴 수 없어요.'
     })()`),
   ) // D1 허락분(12/02, 표 #5): 탈퇴 경고 문장의 "내 책장" → "내 서재"
+  //   L11.4 허락분(12/03): 탈퇴하면 함께 지워지는 "추천 반응, 저장한 취향"을 문장에 더함 (비교 방식은 그대로, 결정기록 L11.4 ⑥)
   ok('[L7] 탈퇴 확인(비밀번호)을 입력하기 전에는 "회원 탈퇴" 버튼이 막힘', await ev(`document.querySelector('button.myinfo-withdraw')?.disabled === true`))
 
   // ----- 닉네임 -----
@@ -2340,9 +2341,10 @@ try {
   ok('[회원가입] 빈 채로 가입하기 → 칸마다 오류 5개 + 첫 칸에 커서 + aria-invalid', await waitFor(`document.querySelectorAll('.field-error').length === 5 && document.activeElement?.id === 'signup-login-id' && document.activeElement.getAttribute('aria-invalid') === 'true'`))
   ok('[회원가입] 개인정보 안내 문구 (이메일·전화번호는 받지 않음)', (await texts('.auth-notice'))[0]?.includes('이메일과 전화번호는 받지 않아요.'))
   // L11.2 4단계 새 점검: 추천 반응도 저장하므로 안내에 "추천 반응"이 들어가야 사실과 같음 (결정기록 L11.2 ⑦)
+  // L11.4 허락분(12/03): 저장한 취향도 저장하므로 문장에 "저장한 취향"을 더함 (비교 방식은 그대로, 결정기록 L11.4 ⑥)
   ok(
-    '[L11.2] 회원가입 개인정보 안내 = "읽어볼래는 아이디, 닉네임, 암호화된 비밀번호, 내 서재 목록, 추천 반응만 저장해요. 이메일과 전화번호는 받지 않아요."',
-    (await texts('.auth-notice'))[0] === '읽어볼래는 아이디, 닉네임, 암호화된 비밀번호, 내 서재 목록, 추천 반응만 저장해요. 이메일과 전화번호는 받지 않아요.',
+    '[L11.2] 회원가입 개인정보 안내 = "읽어볼래는 아이디, 닉네임, 암호화된 비밀번호, 내 서재 목록, 추천 반응, 저장한 취향만 저장해요. 이메일과 전화번호는 받지 않아요."',
+    (await texts('.auth-notice'))[0] === '읽어볼래는 아이디, 닉네임, 암호화된 비밀번호, 내 서재 목록, 추천 반응, 저장한 취향만 저장해요. 이메일과 전화번호는 받지 않아요.',
     (await texts('.auth-notice'))[0],
   )
   await shot('21_signup_errors_1280')
@@ -3041,6 +3043,329 @@ try {
   // ----- 실제(real) 화면에도 버튼이 있음 -----
   await go(REAL)
   ok('[L11.3][real] 실제 모드에도 둥근 버튼이 보임', await waitFor(`!!document.querySelector('.recent-fab')`))
+
+  // =====================================================================
+  // L11.4 내 취향 저장 — 3단계: 취향 모달의 "내 취향" 줄 (새로 추가. 위의 기존 점검은 그대로)
+  //   - 가짜(mock)에서 확인: 페이지를 다시 열면 가짜 회원 · 저장한 취향이 사라지므로 실제 DB 에 아무것도 쌓이지 않음
+  //   - 실제(real)는 응답만 바꿔치기해서 401 만 확인 (DB 에 쓰지 않음)
+  // =====================================================================
+  const SAVED = `${MODAL} .pref-saved`
+  /** "내 취향" 줄의 상태 줄 · 안내 · 버튼 꺼짐 · 비회원 안내 · 묻는 문장 */
+  const savedView = () =>
+    ev(`(() => { const q = (s) => document.querySelector(${JSON.stringify(SAVED)} + ' ' + s)
+      return { state: q('.pref-saved-state')?.textContent ?? null, msg: q('.pref-saved-message')?.textContent ?? null,
+        msgError: q('.pref-saved-message')?.classList.contains('error') ?? null,
+        save: q('.pref-saved-save')?.disabled ?? null, load: q('.pref-saved-load')?.disabled ?? null, del: q('.pref-saved-delete')?.disabled ?? null,
+        guest: q('.pref-saved-guest')?.textContent ?? null, question: q('.pref-saved-question')?.textContent ?? null } })()`)
+  /** 줄 안의 버튼 누르기 (없거나 꺼져 있으면 false) */
+  const savedClick = (cls) => ev(`(() => { const b = document.querySelector(${JSON.stringify(`${SAVED} ${cls}`)}); if (!b || b.disabled) return false; b.click(); return true })()`)
+  /** 확인 · 보내기가 끝날 때까지 (aria-busy=false) */
+  const savedIdle = () => waitFor(`document.querySelector(${JSON.stringify(SAVED)})?.getAttribute('aria-busy') === 'false'`, 9000)
+  const confirmClick = (text) => clickText(`${SAVED} .pref-saved-confirm button`, text)
+  const focusedLabel = () => ev(`document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? null`)
+  const closePrefs = async () => {
+    await ev(`document.querySelector('${MODAL} .pref-modal-close').click(), true`)
+    return waitFor(modalClosed)
+  }
+  const queryValue = () => ev(`document.querySelector('#query')?.value ?? null`)
+  const SAVED_DATE = /^\d{1,2}월 \d{1,2}일에 저장했어요$/
+  const LOADED = "저장한 취향을 불러왔어요. '취향 적용하기'를 눌러야 적용돼요."
+  const FULL_TASTE = ['1순위 · 판타지·SF', '2순위 · 로맨스', '스토리 · 사랑·연애', '소재 · 사랑·연애']
+
+  // ----- 비회원 -----
+  await viewport(1280)
+  await go(MOCK)
+  await openPrefs()
+  const guestView = await savedView()
+  ok(
+    '[L11.4] 비회원: 모달 요약 아래 줄에 버튼 없이 "로그인하면 취향을 저장할 수 있어요" 한 줄, 맨 아래 "선택 초기화 · 취향 적용하기 (0)" 그대로',
+    guestView.guest === '로그인하면 취향을 저장할 수 있어요' && guestView.save === null && guestView.load === null &&
+      (await ev(`(() => { const s = document.querySelector(${JSON.stringify(SAVED)}); return s.previousElementSibling.classList.contains('pref-modal-body') && s.nextElementSibling.classList.contains('pref-modal-footer') })()`)) &&
+      JSON.stringify(await modalFooter()) === JSON.stringify({ apply: '취향 적용하기 (0)', reset: true, count: '0개 골랐어요', summary: [] }),
+    JSON.stringify(guestView),
+  )
+  await pickInTab('장르', ['로맨스'])
+  await applyPrefs()
+  ok(
+    '[L11.4] 비회원: 취향 적용 · 추천은 지금처럼 (태그 "1순위 · 로맨스" → 결과 3권)',
+    JSON.stringify(await homeTags()) === JSON.stringify(['1순위 · 로맨스']) && (await submitSearch()) && (await waitFor(`document.querySelectorAll('.card').length === 3`, 9000)),
+  )
+
+  // ----- 회원: 저장 · 불러오기 · 지우기 -----
+  await go(MOCK)
+  await mockLogin()
+  await waitFor(headerIs(loggedIn(0)))
+  await waitFor(`!!document.querySelector('#query')`)
+  await setValue('#query', '바다 모험')
+  await openPrefs()
+  await savedIdle()
+  const emptyView = await savedView()
+  const axNames = (await axButtons('저장한 취향')).map((b) => b.name).sort()
+  ok(
+    '[L11.4] 회원 · 저장한 것 없음: "저장한 취향이 없어요", 0개라 "내 취향 저장" 꺼짐, 불러오기 · 지우기 꺼짐, 낭독기 이름 "저장한 취향 불러오기 · 지우기"',
+    emptyView.state === '저장한 취향이 없어요' && emptyView.save === true && emptyView.load === true && emptyView.del === true &&
+      JSON.stringify(axNames) === JSON.stringify(['저장한 취향 불러오기', '저장한 취향 지우기']),
+    JSON.stringify({ emptyView, axNames }),
+  )
+  await pickInTab('장르', ['판타지·SF', '로맨스'])
+  await pickInTab('스토리', ['사랑·연애'])
+  await pickInTab('소재', ['사랑·연애'])
+  await savedClick('.pref-saved-save')
+  await savedIdle()
+  const savedNow = await savedView()
+  ok(
+    '[L11.4] 4개 고르고 "내 취향 저장" → "취향을 저장했어요." + "○월 ○일에 저장했어요", 불러오기 · 지우기 켜짐, 포커스는 "내 취향 저장"으로',
+    savedNow.msg === '취향을 저장했어요.' && SAVED_DATE.test(savedNow.state) && savedNow.load === false && savedNow.del === false && (await focusedLabel()) === '내 취향 저장',
+    JSON.stringify(savedNow),
+  )
+  await shot('67_taste_saved_1280')
+  await closePrefs()
+  const tagsAfterSave = await homeTags()
+  await openPrefs()
+  await savedIdle()
+  ok(
+    '[L11.4] 저장은 적용이 아님: × 로 닫으면 검색 상자 태그 없음 · 다시 열면 고른 것 0개 + 서버에서 다시 확인한 "○월 ○일에 저장했어요"',
+    JSON.stringify(tagsAfterSave) === '[]' && (await modalFooter()).count === '0개 골랐어요' && SAVED_DATE.test((await savedView()).state),
+  )
+  await savedClick('.pref-saved-load')
+  const loaded = await savedView()
+  ok(
+    '[L11.4] 0개에서 "불러오기" → 묻지 않고 모달 선택만 바뀜 (장르 순위 그대로 · "사랑·연애"는 스토리 · 소재 따로) + 안내, 아직 태그 없음 · 검색 문장 그대로',
+    loaded.question === null && loaded.msg === LOADED && JSON.stringify(await modalSummary()) === JSON.stringify(FULL_TASTE) &&
+      (await modalFooter()).apply === '취향 적용하기 (4)' && JSON.stringify(await homeTags()) === '[]' && (await queryValue()) === '바다 모험',
+    JSON.stringify({ loaded, summary: await modalSummary(), query: await queryValue() }),
+  )
+  await applyPrefs()
+  ok(
+    '[L11.4] 불러온 뒤 "취향 적용하기" → 검색 상자 태그 4개, 검색 문장 "바다 모험"은 그대로 (불러오기는 검색 문장을 건드리지 않음)',
+    JSON.stringify(await homeTags()) === JSON.stringify(FULL_TASTE) && (await queryValue()) === '바다 모험',
+    JSON.stringify({ tags: await homeTags(), query: await queryValue() }),
+  )
+
+  // ----- 지금 고른 것과 부딪힐 때 (결정기록 L11.4 ④) -----
+  await openPrefs()
+  await savedIdle()
+  await savedClick('.pref-saved-load')
+  const sameView = await savedView()
+  ok('[L11.4] 지금 고른 것이 저장한 것과 같으면 묻지 않고 불러옴', sameView.question === null && sameView.msg === LOADED, JSON.stringify(sameView))
+  await pickInTab('장르', ['로맨스', '에세이']) // 로맨스 빼고 에세이 넣기 → [판타지·SF, 에세이]
+  await savedClick('.pref-saved-load')
+  await sleep(100)
+  ok(
+    '[L11.4] 지금 고른 것이 다르면 "지금 고른 것을 저장한 취향으로 바꿀까요?" + 포커스는 "취소"',
+    (await savedView()).question === '지금 고른 것을 저장한 취향으로 바꿀까요?' && (await focusedLabel()) === '취소',
+  )
+  await confirmClick('취소')
+  await sleep(100)
+  ok(
+    '[L11.4] "취소" → 고른 것 그대로 ([판타지·SF, 에세이] + 스토리 · 소재), 포커스는 "불러오기"로',
+    JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 판타지·SF', '2순위 · 에세이', '스토리 · 사랑·연애', '소재 · 사랑·연애']) &&
+      (await savedView()).question === null && (await focusedLabel()) === '저장한 취향 불러오기',
+    JSON.stringify(await modalSummary()),
+  )
+  await savedClick('.pref-saved-load')
+  await confirmClick('바꾸기')
+  ok('[L11.4] "바꾸기" → 저장한 취향으로 (순위 포함) + 불러왔다는 안내', JSON.stringify(await modalSummary()) === JSON.stringify(FULL_TASTE) && (await savedView()).msg === LOADED)
+
+  // ----- 덮어쓰기 -----
+  await ev(`[...document.querySelectorAll('${MODAL} .pref-modal-footer button')].find(b => b.textContent === '선택 초기화').click(), true`)
+  await pickInTab('장르', ['에세이'])
+  await savedClick('.pref-saved-save')
+  await savedIdle()
+  await closePrefs()
+  await openPrefs()
+  await savedIdle()
+  await savedClick('.pref-saved-load')
+  await confirmClick('바꾸기') // 지금 고른 것(적용된 4개)이 저장한 것과 달라서 묻는다
+  ok('[L11.4] 다시 저장하면 통째로 덮어씀 → 불러오면 "1순위 · 에세이" 1개만', JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 에세이']))
+
+  // ----- 지우기 (한 번 더 묻기) -----
+  await savedClick('.pref-saved-delete')
+  await sleep(100)
+  const deleteAsk = await savedView()
+  const deleteFocus = await focusedLabel()
+  await confirmClick('취소')
+  await sleep(100)
+  ok(
+    '[L11.4] "지우기" → "저장한 취향을 지울까요?" + 포커스 "취소", 취소하면 그대로 (지우기 켜짐 · 포커스 "지우기")',
+    deleteAsk.question === '저장한 취향을 지울까요?' && deleteFocus === '취소' && (await savedView()).del === false && (await focusedLabel()) === '저장한 취향 지우기',
+    JSON.stringify({ deleteAsk, deleteFocus }),
+  )
+  await savedClick('.pref-saved-delete')
+  await confirmClick('지우기')
+  await savedIdle()
+  await sleep(100)
+  const deleted = await savedView()
+  ok(
+    '[L11.4] 확인 "지우기" → "저장한 취향을 지웠어요." · "저장한 취향이 없어요" · 불러오기 · 지우기 꺼짐, 모달 선택은 그대로, 포커스는 안내 문장',
+    deleted.msg === '저장한 취향을 지웠어요.' && deleted.state === '저장한 취향이 없어요' && deleted.load === true && deleted.del === true &&
+      JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 에세이']) && (await ev(`document.activeElement?.classList.contains('pref-saved-message')`)),
+    JSON.stringify(deleted),
+  )
+  await closePrefs()
+  await openPrefs()
+  await savedIdle()
+  ok('[L11.4] 지운 뒤 다시 열어도 "저장한 취향이 없어요" (서버에서도 지워짐)', (await savedView()).state === '저장한 취향이 없어요')
+  ok(
+    '[L11.4] 저장한 취향은 브라우저 저장소(localStorage · sessionStorage)에 남지 않음',
+    !(await ev(`/GB0|SB0|MB0/.test(JSON.stringify({ ...localStorage, ...sessionStorage }))`)),
+  )
+  await closePrefs()
+  await clickText('.site-header button', '로그아웃')
+  await waitFor(headerIs(LOGGED_OUT))
+  await openPrefs()
+  ok('[L11.4] 로그아웃 → 모달은 비회원 안내 한 줄 (앞 회원의 저장 상태가 남지 않음)', (await savedView()).guest === '로그인하면 취향을 저장할 수 있어요')
+  await closePrefs()
+
+  // ----- 실패 · 느림 · 없는 버튼 (?mock_taste) -----
+  /** 주소로 가서 로그인 → 모달 열기 (확인이 끝날 때까지는 기다리지 않음) */
+  async function tasteStart(query) {
+    await go(MOCK + query)
+    await mockLogin()
+    await waitFor(headerIs(loggedIn(0)))
+    await waitFor(`!!document.querySelector('#query')`)
+    await openPrefs()
+  }
+  await tasteStart('?mock_taste=fail')
+  await savedIdle()
+  await pickInTab('장르', ['로맨스'])
+  await savedClick('.pref-saved-save')
+  await savedIdle()
+  const failView = await savedView()
+  ok(
+    '[L11.4] 저장 실패 → "취향을 저장하지 못했어요. 잠시 후 다시 시도해 주세요." (오류 모양) + 상태 줄 그대로 "저장한 취향이 없어요" (성공처럼 보이지 않음), 다시 누를 수 있음',
+    failView.msg === '취향을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.' && failView.msgError === true && failView.state === '저장한 취향이 없어요' &&
+      failView.save === false && failView.load === true,
+    JSON.stringify(failView),
+  )
+  await tasteStart('?mock_taste=load_fail')
+  await savedIdle()
+  await pickInTab('장르', ['로맨스'])
+  const loadFailView = await savedView()
+  ok(
+    '[L11.4] 열 때 확인 실패 → "저장한 취향을 확인하지 못했어요." · 불러오기 · 지우기 꺼짐, 저장은 켜짐 (모달의 나머지는 그대로)',
+    loadFailView.msg === '저장한 취향을 확인하지 못했어요.' && loadFailView.load === true && loadFailView.del === true && loadFailView.save === false &&
+      (await modalFooter()).apply === '취향 적용하기 (1)',
+    JSON.stringify(loadFailView),
+  )
+  await tasteStart('?mock_taste=slow')
+  const slowOpening = await savedView()
+  await savedIdle()
+  await pickInTab('장르', ['로맨스'])
+  await savedClick('.pref-saved-save')
+  await sleep(300)
+  const slowSending = await ev(`(() => { const s = document.querySelector(${JSON.stringify(SAVED)}); return s.getAttribute('aria-busy') === 'true' && [...s.querySelectorAll('button')].every(b => b.disabled) })()`)
+  await savedIdle()
+  ok(
+    '[L11.4] 느린 응답: 여는 동안 "저장한 취향을 확인하는 중…" · 보내는 동안 버튼 3개 모두 잠김(aria-busy) → 끝나면 저장됨',
+    slowOpening.state === '저장한 취향을 확인하는 중…' && slowOpening.load === true && slowSending === true && (await savedView()).msg === '취향을 저장했어요.',
+    JSON.stringify({ slowOpening, slowSending }),
+  )
+  await tasteStart('?mock_taste=stale')
+  await savedIdle()
+  await savedClick('.pref-saved-load')
+  const onlyStale = await savedView()
+  ok(
+    '[L11.4] 저장값이 지금은 없는 버튼뿐 → "불러올 수 있는 취향이 없어요…" (오류 모양), 고른 것은 그대로 0개',
+    onlyStale.msg === '불러올 수 있는 취향이 없어요. 지금은 없는 버튼만 저장돼 있었어요.' && onlyStale.msgError === true && (await modalFooter()).count === '0개 골랐어요',
+    JSON.stringify(onlyStale),
+  )
+  await pickInTab('장르', ['로맨스'])
+  await pickInTab('스토리', ['성장·인생'])
+  await savedClick('.pref-saved-save')
+  await savedIdle()
+  await closePrefs()
+  await openPrefs()
+  await savedIdle()
+  await savedClick('.pref-saved-load')
+  ok(
+    '[L11.4] 없는 버튼 2개가 섞인 옛 저장값 → 그 2개만 빼고 불러옴 + "지금은 없는 버튼 2개는 빼고 불러왔어요…"',
+    JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 로맨스', '스토리 · 성장·인생']) &&
+      (await savedView()).msg === "지금은 없는 버튼 2개는 빼고 불러왔어요. '취향 적용하기'를 눌러야 적용돼요.",
+    JSON.stringify({ summary: await modalSummary(), msg: (await savedView()).msg }),
+  )
+  await closePrefs()
+
+  // ----- 구글 로그인 복귀용 임시 선택(L2 sessionStorage)과 함께 써도 꼬이지 않음 -----
+  const TASTE_GOOGLE_KEY = 'readable_google_return' // 아래 구글 구역의 GOOGLE_KEY 와 같은 값 (그 상수는 아직 선언 전이라 따로 둠)
+  await go(MOCK)
+  await ev(`sessionStorage.setItem(${JSON.stringify(TASTE_GOOGLE_KEY)}, JSON.stringify({ screen: 'results', isbn13: null, query: null, answers: [], preferences: { genres: ['GB01'], moods: [], topics: [] }, savedAt: Date.now() })), true`)
+  await go(MOCK + '?mock_delay=0&google=failed')
+  await waitFor(`document.querySelector('h1')?.textContent === '로그인' && !!document.querySelector('#login-id')`)
+  // 이미 로그인 화면이라 머리말 "로그인"을 다시 누르지 않고 그 자리에서 로그인 (돌아갈 화면 정보를 그대로 둠)
+  await setInput('#login-id', 'sample01')
+  await setInput('#login-password', 'sample1234')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  await waitFor(headerIs(loggedIn(0)))
+  await openPrefsFromHeader()
+  await savedIdle()
+  const restored = await modalSummary()
+  await savedClick('.pref-saved-save')
+  await savedIdle()
+  await pickInTab('장르', ['에세이'])
+  await savedClick('.pref-saved-load')
+  await confirmClick('바꾸기')
+  const afterLoad = await modalSummary()
+  await applyPrefs()
+  ok(
+    '[L11.4] 구글 복귀로 되살린 취향(로맨스)과 함께: 모달에 그대로 → 저장 → 에세이를 더한 뒤 불러오기 · 바꾸기 → 로맨스만 → 적용, 복귀용 sessionStorage 는 비어 있음',
+    JSON.stringify(restored) === JSON.stringify(['1순위 · 로맨스']) && JSON.stringify(afterLoad) === JSON.stringify(['1순위 · 로맨스']) &&
+      JSON.stringify(await homeTags()) === JSON.stringify(['1순위 · 로맨스']) && (await ev(`sessionStorage.getItem(${JSON.stringify(TASTE_GOOGLE_KEY)}) === null`)),
+    JSON.stringify({ restored, afterLoad }),
+  )
+
+  // ----- 375px -----
+  await viewport(375, 812)
+  await go(MOCK)
+  await mockLogin()
+  await waitFor(headerIs(loggedIn(0)))
+  await waitFor(`!!document.querySelector('#query')`)
+  await openPrefs()
+  await savedIdle()
+  await pickInTab('장르', ['판타지·SF', '로맨스'])
+  await savedClick('.pref-saved-save')
+  await savedIdle()
+  await noHScroll('[L11.4] 취향 모달 + 내 취향 줄', 375)
+  const insideModal = `(() => { const d = document.querySelector('${MODAL}').getBoundingClientRect()
+    return [...document.querySelectorAll(${JSON.stringify(`${SAVED} button, ${SAVED} p`)})].every(e => { const r = e.getBoundingClientRect(); return r.left >= d.left - 0.5 && r.right <= d.right + 0.5 }) })()`
+  ok('[L11.4] 375px: "내 취향" 줄의 버튼 · 글자가 모두 모달 안 (넘치면 다음 줄로)', await ev(insideModal))
+  await shot('67_taste_saved_375')
+  await savedClick('.pref-saved-delete')
+  await sleep(100)
+  ok('[L11.4] 375px: "저장한 취향을 지울까요? [취소][지우기]"도 모달 안', (await savedView()).question === '저장한 취향을 지울까요?' && (await ev(insideModal)))
+  await shot('68_taste_confirm_375')
+  await closePrefs()
+  await viewport(1280)
+
+  // ----- 실제(real): 저장한 취향 확인이 401 → 앱이 로그인 전 상태로, 줄은 비회원 안내 (응답만 바꿔치기, DB 에 쓰지 않음) -----
+  const tasteFulfill = (requestId, status, data) =>
+    send('Fetch.fulfillRequest', {
+      requestId,
+      responseCode: status,
+      responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+      body: Buffer.from(JSON.stringify(data), 'utf8').toString('base64'),
+    })
+  const fakeTasteExpired = async (m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const { requestId, request } = m.params
+    const path = new URL(request.url).pathname
+    if (path === '/api/auth/me') return tasteFulfill(requestId, 200, { user: { login_id: 'taste01', nickname: '취향회원' } })
+    if (path === '/api/saved-preferences') return tasteFulfill(requestId, 401, { detail: '로그인이 필요해요' })
+    return send('Fetch.continueRequest', { requestId })
+  }
+  eventHandlers.push(fakeTasteExpired)
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/auth/me' }, { urlPattern: '*/api/saved-preferences' }] })
+  await go(REAL)
+  await waitFor(`[...document.querySelectorAll('.site-header button')].some(b => b.textContent === '취향회원님')`)
+  await openPrefs()
+  ok(
+    '[L11.4][real] 회원으로 모달을 열었는데 저장한 취향 확인이 401 → 헤더는 로그인 전, "내 취향" 줄은 비회원 안내 (모달은 그대로 열림)',
+    (await waitFor(`document.querySelector(${JSON.stringify(`${SAVED} .pref-saved-guest`)})?.textContent === '로그인하면 취향을 저장할 수 있어요'`)) &&
+      (await ev(`[...document.querySelectorAll('.site-header button')].some(b => b.textContent === '로그인')`)) && (await ev(modalOpen)),
+  )
+  await closePrefs()
+  await send('Fetch.disable')
+  eventHandlers.splice(eventHandlers.indexOf(fakeTasteExpired), 1)
 
   // =====================================================================
   // 구글 로그인 L2 (5단계에서 새로 추가. 위의 기존 점검은 그대로)
