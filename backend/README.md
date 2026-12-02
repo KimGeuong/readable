@@ -305,6 +305,7 @@ backend/
     ai_recommender.py 추천기 ai: ml_mock 흐름 그대로 + 장르별 동시 호출(전체 8초) · 응답마다 취향 0~1 · 수요 0~1 뒤 80:20 · R09 이유 (L9.2)
     library_api.py 정보나루 bookExist 한 번 부르기 + 응답 검사(Y/N 아니면 실패) · urllib · 3초 · 16KB · Accept */* · 리다이렉트/프록시 안 씀 (L10)
     availability.py 대출 상태: 캐시 12시간 · 하루 상한(KST) · 재시도 1번 · 실패 10분 쉼 · 같은 ISBN 중복 합치기 · 전체 8초 (L10)
+    search_store.py 같은 취향으로 다른 책 보기: 첫 추천 후보를 서버 메모리에 30분 · 최대 500개 · 잠금 · 최대 3번 (L11.1, 서버를 다시 켜면 비어서 시작)
     mock_data.py   [샘플] 가짜 데이터 (seed 스크립트와 테스트만 사용)
     routers/       주소별 기능 (health, recommend, books, libraries, auth, bookshelf, google_auth, preferences, availability)
   scripts/
@@ -345,6 +346,7 @@ backend/
     test_ai_recommender.py 추천기 ai: 장르 0~3개 · 동시 호출 시간 · 하나 실패면 503 · 다른 장르 책 · 점수 섞기(요청마다) · R09 · 서버 시작 (L9.2)
     test_library_api.py 정보나루 설정 · 새 표 2개 · 호출부 · 응답 검사 · Accept 406 · 키가 로그/오류에 없음 (가짜 정보나루 http.server) (L10)
     test_availability.py 대출 상태 API: 캐시 · 실패 때 이전 값 유지 · 10분 쉼 · 재시도 · 하루 상한 · 전체 8초 · 동시 요청 1번 · 추천 API 그대로 (L10)
+    test_recommend_more.py 같은 취향으로 다른 책 보기: 5·5·2 · 4번째 거절 · 30분 · 500개 · 동시 20번 · 422/404 · 재시작 · 로그 · 가짜 AI 호출 0 · 장르 배분 · 이유 그대로 (L11.1)
     fixtures/      가짜 실데이터 CSV (ISBN 990…, 몇 줄). 실제 데이터 파일은 저장소에 넣지 않음
   Dockerfile          FastAPI 이미지 만드는 방법
   .dockerignore       이미지에서 뺄 파일 (.env, .venv, tests 등)
