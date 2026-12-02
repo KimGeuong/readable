@@ -8,6 +8,10 @@
 //       취향이 있으면 "고른 취향: …". 문장 + 취향이면 두 줄 다. 오른쪽 버튼은 취향이 있으면 "취향 다시 고르기"(지금과 같음)
 //     L10: 카드가 뜬 "뒤에" 대출 상태를 따로 조회 (추천은 기다리지 않음). 조회가 실패해도 결과 화면은 그대로이고
 //       모든 카드가 "상태 확인 불가". 안내 문구 + 도서관 홈페이지 링크는 카드 목록 아래 한 번만 (카드 전체가 버튼이라 안에 못 넣음)
+//   D1 (시안 v12, 김경 결정 12/02): 제목 아래 요약 줄 · 오른쪽 버튼을 "현재 검색 조건" 칸(aside.results-conditions)으로 옮김
+//     - 클래스 이름(.results-query · .results-answers · .results-preferences)과 글자는 그대로 → 같은 내용을 두 번 보이지 않음
+//     - 우리에게 있는 값만 (시안의 "대상 도서관 · 발굴 대상"은 안 넣음)
+//     - 넓은 화면(1100px 이상): 왼쪽 [제목 · 카드] | 오른쪽 [조건 칸]. 좁은 화면: 제목 → 조건 칸 → 카드 (읽는 순서 = 화면 순서)
 import { useCallback, useEffect, useState } from 'react'
 import { getAvailability, recommend } from '../api/index.ts'
 import { BookCard } from '../components/BookCard.tsx'
@@ -130,11 +134,20 @@ export function ResultsPage({
         </nav>
       </div>
 
-      {/* 제목 + 검색 문장 다시 보여 주기 + 오른쪽 "다른 문장으로 검색" (← 다시 검색과 같은 동작) */}
-      <div className="results-intro">
-        <div>
+      {/* D1: [제목] [현재 검색 조건] [카드·상태] 세 칸. 넓은 화면에서는 조건 칸이 오른쪽 세로로 (CSS grid) */}
+      <div className="results-layout">
+        {/* 제목 (D1: 요약 줄 · 버튼은 아래 "현재 검색 조건" 칸으로) */}
+        <div className="results-intro">
           <p className="section-eyebrow">FOR YOU · 책 추천</p>
           <h1>이런 책은 어떠세요?</h1>
+          <p className="results-lead">대출 횟수가 적다고 책의 이야기까지 가벼운 건 아니에요.</p>
+        </div>
+
+        {/* D1: 현재 검색 조건 칸 (aside = 본문 옆 보조 정보. 화면 낭독기는 "현재 검색 조건" 영역으로 읽음) */}
+        <aside className="results-conditions" aria-labelledby="results-conditions-title">
+          <h2 id="results-conditions-title" className="results-conditions-title">
+            현재 검색 조건
+          </h2>
           {/* L3 (작업지시서 3-6): 문장 검색이면 "처음 요청: “…”" + 추가로 고른 취향, 설문이면 "고른 취향: …"
               6단계에서 장르 드롭다운을 없애며 "· 장르" 표시도 뺌
               L6-2 4단계: 둘 중 하나가 아니라 있는 것을 모두 보여 준다 (문장 + 취향이면 두 줄) */}
@@ -149,68 +162,72 @@ export function ResultsPage({
               고른 취향: <strong>{selectedLabels(request.preferences).join(', ')}</strong>
             </p>
           )}
+          {/* 취향이 있으면 "취향 다시 고르기", 없으면 "다른 문장으로 검색"(← 다시 검색과 같은 동작) */}
+          {hasPreferences ? (
+            <button type="button" className="secondary" onClick={onReselectPreferences}>
+              취향 다시 고르기
+            </button>
+          ) : (
+            <button type="button" className="secondary" onClick={onBack}>
+              <span aria-hidden="true">⌕ </span>다른 문장으로 검색
+            </button>
+          )}
+        </aside>
+
+        {/* 카드 목록 또는 상태 화면 (로딩 · 실패 · 결과 없음) */}
+        <div className="results-body">
+          {state.status === 'loading' && (
+            <LoadingState
+              message="추천 책을 찾고 있어요…"
+              skeletonCount={request.top_k ?? 5}
+              description={LOADING_GUIDE}
+              progressBar
+              slowNotice={LOADING_SLOW}
+            />
+          )}
+
+          {state.status === 'error' && (
+            <ErrorState
+              message={toUserMessage(state.error, 'recommend')}
+              onRetry={retry}
+              backLabel="검색 화면으로"
+              onBack={onBack}
+            />
+          )}
+
+          {state.status === 'success' && state.data.books.length === 0 && (
+            <EmptyState
+              hasGenre={Boolean(request.genre)}
+              onSearchAgain={onBack}
+              onSearchAllGenres={onSearchAllGenres}
+              onReselectPreferences={hasPreferences ? onReselectPreferences : undefined}
+            />
+          )}
+
+          {state.status === 'success' && state.data.books.length > 0 && (
+            <>
+              <ol className="card-list">
+                {state.data.books.map((book, i) => (
+                  <BookCard
+                    key={book.isbn13}
+                    book={book}
+                    rank={i + 1}
+                    onSelect={onSelect}
+                    saved={savedIsbns.has(book.isbn13)}
+                    saving={savingIsbns.has(book.isbn13)}
+                    onToggleSave={onToggleSave}
+                    availability={availabilityOf(book.isbn13)}
+                  />
+                ))}
+              </ol>
+              {/* L10: 카드 밖에 한 번만 (카드 전체가 버튼이라 링크를 안에 넣을 수 없음) */}
+              <p className="loan-note">
+                {LOAN_NOTE} <HomepageLink url={LOAN_LIBRARY.homepage} label={LOAN_LIBRARY.name} />
+              </p>
+            </>
+          )}
         </div>
-        {hasPreferences ? (
-          <button type="button" className="secondary" onClick={onReselectPreferences}>
-            취향 다시 고르기
-          </button>
-        ) : (
-          <button type="button" className="secondary" onClick={onBack}>
-            <span aria-hidden="true">⌕ </span>다른 문장으로 검색
-          </button>
-        )}
       </div>
-
-      {state.status === 'loading' && (
-        <LoadingState
-          message="추천 책을 찾고 있어요…"
-          skeletonCount={request.top_k ?? 5}
-          description={LOADING_GUIDE}
-          progressBar
-          slowNotice={LOADING_SLOW}
-        />
-      )}
-
-      {state.status === 'error' && (
-        <ErrorState
-          message={toUserMessage(state.error, 'recommend')}
-          onRetry={retry}
-          backLabel="검색 화면으로"
-          onBack={onBack}
-        />
-      )}
-
-      {state.status === 'success' && state.data.books.length === 0 && (
-        <EmptyState
-          hasGenre={Boolean(request.genre)}
-          onSearchAgain={onBack}
-          onSearchAllGenres={onSearchAllGenres}
-          onReselectPreferences={hasPreferences ? onReselectPreferences : undefined}
-        />
-      )}
-
-      {state.status === 'success' && state.data.books.length > 0 && (
-        <>
-          <ol className="card-list">
-            {state.data.books.map((book, i) => (
-              <BookCard
-                key={book.isbn13}
-                book={book}
-                rank={i + 1}
-                onSelect={onSelect}
-                saved={savedIsbns.has(book.isbn13)}
-                saving={savingIsbns.has(book.isbn13)}
-                onToggleSave={onToggleSave}
-                availability={availabilityOf(book.isbn13)}
-              />
-            ))}
-          </ol>
-          {/* L10: 카드 밖에 한 번만 (카드 전체가 버튼이라 링크를 안에 넣을 수 없음) */}
-          <p className="loan-note">
-            {LOAN_NOTE} <HomepageLink url={LOAN_LIBRARY.homepage} label={LOAN_LIBRARY.name} />
-          </p>
-        </>
-      )}
     </section>
   )
 }

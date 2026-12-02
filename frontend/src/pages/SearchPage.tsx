@@ -1,5 +1,7 @@
 // 화면 1: 검색 (읽고 싶은 책 설명)
 // 디자인 v2: 가운데 큰 제목 → 둥근 검색 상자 → 예시 문장 칩 → "이렇게 이용해요" 3단계
+// D1 (시안 v12 홈): 작은 책 그림 → "어떤 책을 읽어볼래?" → 한 줄 소개 → 예시 칩(검색 상자 "위"로) → 파란 테두리 검색 상자
+//   입력칸(500자) · 취향 태그 · "취향 선택" · "책 추천받기" · 3단계 안내는 그대로 (시안의 한 줄 입력칸 · 보내기 아이콘은 안 씀)
 //
 // 바뀌면 안 되는 동작 (작업지시서 2장)
 //   - 문장은 최대 500자, 앞뒤 공백 제거, (L6-2: 문장도 취향도 없으면) 버튼 비활성
@@ -84,19 +86,34 @@ export function SearchPage({ initial, onSearch, preferences, onRemovePreference,
   return (
     <section className="home">
       <div className="home-hero">
-        <p className="kicker">
-          <span aria-hidden="true">✧</span> 읽고 싶은 마음을 한 문장으로
-        </p>
-        <h1 className="home-title">
-          오늘의 기분에 맞는 책,
-          <br />
-          <span>한 권 발견해 볼래?</span>
-        </h1>
+        {/* D1: 시안의 작은 책 그림 (꾸밈이라 화면 낭독기에서 숨김. 그림 파일이 아니라 코드로 그린 SVG) */}
+        <svg className="home-emblem" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="home-emblem-fill" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stopColor="#00aeff" />
+              <stop offset="1" stopColor="#0068c3" />
+            </linearGradient>
+          </defs>
+          <path d="M6 30c0-8 6-13 14-13 5 0 8 2 12 2s7-2 12-2c8 0 14 5 14 13 0 12-12 22-26 22S6 42 6 30z" fill="url(#home-emblem-fill)" />
+          <path d="M45 3c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10z" fill="#0a325c" />
+        </svg>
+        <h1 className="home-title">어떤 책을 읽어볼래?</h1>
+        <p className="home-slogan">잠들어 있던 책에 새로운 독자를 연결하다.</p>
         <p className="home-desc">
-          책 제목을 몰라도 괜찮아요. 읽고 싶은 이야기의 분위기나 마음을 적어 주세요.
-          <br />
-          도서관에 있지만 잘 알려지지 않은 <strong>숨은 책</strong>을 최대 5권 찾아 드려요.
+          책 제목을 몰라도 괜찮아요. 분위기나 마음을 적으면 도서관의 <strong>숨은 책</strong>을 최대 5권 찾아 드려요.
         </p>
+
+        {/* 예시 문장 칩: type="button" 이라 눌러도 검색(제출)되지 않는다. D1: 시안처럼 검색 상자 위로 옮김 */}
+        <div className="example-chips" role="group" aria-labelledby="example-chips-label">
+          <span id="example-chips-label" className="example-chips-label">
+            이렇게 검색해 보세요
+          </span>
+          {EXAMPLE_QUERIES.map((example) => (
+            <button key={example} type="button" className="chip" onClick={() => fillExample(example)}>
+              {example}
+            </button>
+          ))}
+        </div>
 
         <form className="search-form" onSubmit={handleSubmit}>
           {/* 둥근 검색 상자: [아이콘 + 입력칸] / [취향 선택 · 책 추천받기] (L6-2: 버튼 줄을 입력칸 아래로) */}
@@ -139,18 +156,6 @@ export function SearchPage({ initial, onSearch, preferences, onRemovePreference,
           </div>
 
         </form>
-
-        {/* 예시 문장 칩: type="button" 이라 눌러도 검색(제출)되지 않는다 */}
-        <div className="example-chips" role="group" aria-labelledby="example-chips-label">
-          <span id="example-chips-label" className="example-chips-label">
-            이렇게 검색해 보세요
-          </span>
-          {EXAMPLE_QUERIES.map((example) => (
-            <button key={example} type="button" className="chip" onClick={() => fillExample(example)}>
-              {example}
-            </button>
-          ))}
-        </div>
       </div>
 
       <section className="home-steps" aria-labelledby="home-steps-title">

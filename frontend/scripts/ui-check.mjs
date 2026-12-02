@@ -334,7 +334,22 @@ try {
   )
   await clickText('.site-tab', '추천도서')
   await sleep(300)
-  ok('[D1] 탭 "추천도서": 아직 추천 결과가 없으면 홈 그대로 (요청 안 보냄)', await ev(`!!document.querySelector('.home-hero') && !document.querySelector('.results-intro') && document.querySelector('.site-tab[aria-current=page]')?.textContent === '홈'`))
+  // D1 3단계 (김경 요청 12/02): 홈 그대로 + 안내 문장 "아직 추천받은 책이 없어요. 먼저 검색해 보세요." (지금 있는 화면 위 알림, role=status)
+  ok(
+    '[D1] 탭 "추천도서": 아직 추천 결과가 없으면 홈 그대로 (요청 안 보냄) + 안내 "아직 추천받은 책이 없어요. 먼저 검색해 보세요."(role=status)',
+    await ev(`!!document.querySelector('.home-hero') && !document.querySelector('.results-intro') && document.querySelector('.site-tab[aria-current=page]')?.textContent === '홈'
+      && document.querySelector('.app-notice')?.textContent === '아직 추천받은 책이 없어요. 먼저 검색해 보세요.' && document.querySelector('.app-notice').getAttribute('role') === 'status'`),
+    String(await ev(`document.querySelector('.app-notice')?.textContent ?? null`)),
+  )
+  await clickText('.site-tab', '홈')
+  ok('[D1] 그 안내는 다른 알림처럼 화면을 옮기면 사라짐 (탭 "홈")', await waitFor(`!document.querySelector('.app-notice') && !!document.querySelector('.home-hero')`))
+  // D1 3단계 새 점검: 시안 홈 — 제목 · 예시 칩 묶음은 1개이고 검색 상자 "위" (김경 확인 12/02: 지우지 않고 자리만 옮김)
+  ok(
+    '[D1] 홈: 제목 "어떤 책을 읽어볼래?" · 예시 칩 묶음 1개(3개)가 검색 상자 위',
+    await ev(`(() => { const g = document.querySelectorAll('.example-chips'); const form = document.querySelector('.search-form')
+      return document.querySelector('.home-title')?.textContent === '어떤 책을 읽어볼래?' && g.length === 1 && g[0].querySelectorAll('button.chip').length === 3
+        && g[0].getBoundingClientRect().bottom <= form.getBoundingClientRect().top && !!(g[0].compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING) })()`),
+  )
   // L3 1단계 허락(11/25): "장르 선택지 11개" → 장르 드롭다운이 없어지고 그 자리에 설문 버튼 (11/25 회의: 장르는 설문으로)
   // L6-2 허락분(11/30, 표 #1): 옛 설문 버튼 → 검색 상자 안 "취향 선택" (취향을 고르는 입구가 있는지 확인하는 뜻은 그대로)
   ok(
@@ -392,6 +407,14 @@ try {
     '[D1] 탭: 결과 화면은 "추천도서" 표시 → "나만의 도서관" = 내 서재 → "추천도서" = 마지막 추천 결과(같은 문장 · 카드 3장)',
     resultsTab === '추천도서' && libraryOk && (await waitFor(`document.querySelectorAll('.card').length === 3 && document.querySelector('.results-query strong')?.textContent === '모험' && ${tabNow} === '추천도서'`)),
     String(resultsTab),
+  )
+  // D1 3단계 새 점검: "현재 검색 조건" 칸 (김경 결정 12/02) — 1280px 에서는 카드 오른쪽, 처음 요청 · 버튼이 칸 안에, 같은 줄이 두 번 나오지 않음
+  ok(
+    '[D1] 1280px: "현재 검색 조건" 칸(aside)이 카드 오른쪽 · 안에 "처음 요청: “모험”" + "다른 문장으로 검색", 요약 줄은 칸 안에만',
+    await ev(`(() => { const a = document.querySelector('aside.results-conditions'); const card = document.querySelector('.card').getBoundingClientRect(); const r = a?.getBoundingClientRect()
+      return !!a && document.getElementById(a.getAttribute('aria-labelledby'))?.textContent.trim() === '현재 검색 조건' && r.left >= card.right
+        && a.querySelector('.results-query')?.textContent === '처음 요청: “모험”' && [...a.querySelectorAll('button')].some(b => b.textContent.includes('다른 문장으로 검색'))
+        && document.querySelectorAll('.results-query').length === a.querySelectorAll('.results-query').length && !document.querySelector('.results-intro button') })()`),
   )
 
   const firstReason = (await texts('.card-reason'))[0]
@@ -475,6 +498,11 @@ try {
   await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await noHScroll('결과', 375)
+  ok(
+    '[D1] 375px: 제목 → "현재 검색 조건" 칸 → 카드 순서로 위에서 아래 (화면 순서 = 읽는 순서)',
+    await ev(`(() => { const t = document.querySelector('.results-intro').getBoundingClientRect(), a = document.querySelector('.results-conditions').getBoundingClientRect(), c = document.querySelector('.card').getBoundingClientRect()
+      return t.bottom <= a.top + 1 && a.bottom <= c.top + 1 && a.right <= 375 })()`),
+  )
   await shot('07_results_375')
   await ev(`document.querySelector('.card').click(), true`)
   await waitFor(`!!document.querySelector('.detail-title')`)
@@ -1030,12 +1058,12 @@ try {
     '[L3] 취향만 → 결과 (추가 질문 없음): "고른 취향: 일반 문학, 로맨스, 스토리 · 따뜻하고 편안한 분위기"(장르는 순위 순) + "취향 다시 고르기", [샘플] 3권 — L6-2: 모달 적용 → 책 추천받기',
     (await waitFor(`document.querySelectorAll('.card').length === 3`)) &&
       (await preferencesLine()) === '고른 취향: 일반 문학, 로맨스, 스토리 · 따뜻하고 편안한 분위기' &&
-      (await ev(`[...document.querySelectorAll('.results-intro button')].some(b => b.textContent === '취향 다시 고르기') && !document.querySelector('.results-answers') && !document.querySelector('.clarify')`)),
+      (await ev(`[...document.querySelectorAll('.results-conditions button')].some(b => b.textContent === '취향 다시 고르기') && !document.querySelector('.results-answers') && !document.querySelector('.clarify')`)),
     String(await preferencesLine()),
-  )
+  ) // D1 허락분(12/02, 표 #6): 버튼이 제목 옆(.results-intro) → "현재 검색 조건" 칸(.results-conditions)으로 옮겨 찾는 곳만 바꿈
   await shot('18_results_prefs_1280')
   // #23 (L3: 결과의 "취향 다시 고르기" → 고른 것 그대로, 장르 순위도)
-  await clickText('.results-intro button', '취향 다시 고르기')
+  await clickText('.results-conditions button', '취향 다시 고르기') // D1 허락분(12/02, 표 #6)
   ok(
     '[L3] 결과의 "취향 다시 고르기" → 고른 것 그대로 (장르 순위도) — L6-2: 홈 + 취향 모달',
     (await waitFor(modalOpen)) && (await ev(`!!document.querySelector('.home-hero')`)) &&
@@ -1121,9 +1149,9 @@ try {
     '[L6-2] 문장(모호해도) + 취향 → 추가 질문 없이 결과: "처음 요청: “재미있는 책 추천해 줘”" + "고른 취향: 판타지·SF, 스토리 · 즐겁고 설레는 분위기" 두 줄 + "취향 다시 고르기"',
     JSON.stringify(homeAfterPrefsOnly) === JSON.stringify(['', ['1순위 · 판타지·SF', '스토리 · 즐겁고 설레는 분위기']]) && // 취향만 보낸 뒤 돌아오면 문장 빈 칸 · 태그 그대로 (결정기록 L6-2 ⑧)
       bothShown && !(await sawClarify()) && (await queryLine()) === `처음 요청: “${FUNNY}”` && (await preferencesLine()) === '고른 취향: 판타지·SF, 스토리 · 즐겁고 설레는 분위기' &&
-      (await ev(`[...document.querySelectorAll('.results-intro button')].some(b => b.textContent === '취향 다시 고르기')`)),
+      (await ev(`[...document.querySelectorAll('.results-conditions button')].some(b => b.textContent === '취향 다시 고르기')`)),
     JSON.stringify([homeAfterPrefsOnly, await sawClarify(), await queryLine(), await preferencesLine()]),
-  )
+  ) // D1 허락분(12/02, 표 #6): 버튼 찾는 곳 .results-intro → .results-conditions
   await shot('46_results_query_prefs_1280')
 
   // ----- L6-2 3단계 새 점검: 검색 상자 태그 · × · 버튼 켜짐 · 머리말에서 연 모달의 포커스 -----

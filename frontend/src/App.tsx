@@ -120,6 +120,9 @@ const isUnauthorized = (error: unknown) => error instanceof ApiError && error.ki
 // ---------- 구글 로그인 L2 ----------
 const GOOGLE_FAILED_NOTICE: Notice = { text: '구글 로그인에 실패했어요. 다시 시도해 주세요.', tone: 'error' }
 
+/** D1 3단계: 추천받은 적 없이 탭 "추천도서"를 눌렀을 때 안내 (김경 요청 12/02, 문장 그대로) */
+const NO_RESULTS_YET_NOTICE = '아직 추천받은 책이 없어요. 먼저 검색해 보세요.'
+
 /**
  * 구글에서 돌아왔을 때 갈 화면
  *   L3 (7단계): 결과·상세에서 갔으면(검색 내용이 있음) 결과 화면 → 다시 추천 요청 (상세였어도 결과로: 상세의 추천 이유를 다시 만들 수 없어서)
@@ -434,9 +437,16 @@ function App() {
    * D1: 탭 "추천도서" → 마지막 추천 결과 (없으면 홈)
    *   searchId 를 올리지 않는다: 이미 결과 화면이면 같은 요청이라 다시 부르지 않고,
    *   다른 화면에서 오면 결과 화면이 새로 그려지며 다시 불러온다 (상세의 "결과로 돌아가기"와 같음)
+   *   D1 3단계 (김경 요청 12/02): 아직 추천받은 적이 없으면 홈 + 안내 (지금 있는 화면 위 알림, role=status)
+   *     go() 가 알림을 지운 "뒤에" 새 알림을 넣는다. 다른 화면으로 가면 다른 알림처럼 사라진다
    */
   function goLastResults() {
-    go(lastResultsRequest ? { name: 'results', request: lastResultsRequest } : { name: 'search' })
+    if (lastResultsRequest) {
+      go({ name: 'results', request: lastResultsRequest })
+      return
+    }
+    go({ name: 'search' })
+    setNotice({ text: NO_RESULTS_YET_NOTICE, tone: 'info' })
   }
 
   /** L3: 머리말 "○○님" → 내 정보 */
@@ -534,7 +544,8 @@ function App() {
         </p>
       )}
 
-      <main className="container">
+      {/* D1: 결과 화면은 오른쪽 "현재 검색 조건" 칸 때문에 본문 폭을 넓힘 (container-wide) */}
+      <main className={screen.name === 'results' ? 'container container-wide' : 'container'}>
         {/* 로그인 전에 ♡를 눌렀을 때: 화면 맨 위에 안내 (닫기 가능, 다른 화면으로 가면 사라짐) */}
         {savePrompt && (
           <LoginRequired
