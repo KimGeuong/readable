@@ -26,6 +26,7 @@ import type {
   PasswordChangeRequest,
   RecommendRequest,
   RecommendResponse,
+  RecommendedBook,
   SignupRequest,
   User,
   WithdrawRequest,
@@ -47,7 +48,7 @@ import {
 } from '../utils/preferenceRules.ts'
 import { MAX_QUESTIONS } from '../constants/preferences.ts'
 import { ApiError } from './errors.ts'
-import { currentMockOptions, failureFor, type MockOperation } from './mockOptions.ts'
+import { currentMockOptions, failureFor, type MockMoreKind, type MockOperation } from './mockOptions.ts'
 
 /** 실제 네트워크처럼 기다렸다가, 설정에 따라 일부러 실패시킨다 */
 async function simulate(operation: MockOperation): Promise<void> {
@@ -107,12 +108,35 @@ const HOLDINGS: { lib_code: string; isbn13: string }[] = [
 /** 인기 목록에 있는 책 → 추천에서 빠짐 */
 const POPULAR_ISBNS = new Set(['9790000000004', '9790000000099'])
 
+/** L11.1: ?mock_more 를 붙였을 때만 더하는 [샘플] 책 수 ([샘플] 후보 3권 + 이만큼 = 12권 · 25권) */
+const EXTRA_BOOK_COUNT: Record<MockMoreKind, number> = { few: 9, expired: 9, many: 22 }
+
+/** L11.1: "같은 취향으로 다른 책 보기" 확인용 [샘플] 책 (SAMPLE001 소장 · 인기 목록 밖 → 모두 추천 후보). 옵션이 없으면 없음 */
+function extraBooks(): MockBook[] {
+  const { more } = currentMockOptions()
+  if (!more) return []
+  return Array.from({ length: EXTRA_BOOK_COUNT[more] }, (_, i) => ({
+    isbn13: `97900000002${String(i + 1).padStart(2, '0')}`,
+    title: `[샘플] 더 보기용 책 ${i + 1}`,
+    authors: '샘플 작가',
+    publisher: '샘플출판사',
+    kdc: '813',
+    description: '같은 취향으로 다른 책 보기를 확인하려고 만든 책 (샘플)',
+  }))
+}
+
+/** 기본 [샘플] 책 + (옵션이 있으면) 더 보기용 책 */
+const allBooks = (): MockBook[] => [...BOOKS, ...extraBooks()]
+
+/** 기본 소장 + (옵션이 있으면) 더 보기용 책은 모두 SAMPLE001 소장 */
+const allHoldings = () => [...HOLDINGS, ...extraBooks().map((b) => ({ lib_code: 'SAMPLE001', isbn13: b.isbn13 }))]
+
 // ---------------------------------------------------------------------------
 // 내부 계산
 // ---------------------------------------------------------------------------
 
 function holdingsOf(isbn13: string, libCodes?: string[] | null): Holding[] {
-  return HOLDINGS.filter((h) => h.isbn13 === isbn13)
+  return allHoldings().filter((h) => h.isbn13 === isbn13)
     .filter((h) => !libCodes || libCodes.length === 0 || libCodes.includes(h.lib_code))
     .map((h) => ({
       lib_code: h.lib_code,
@@ -156,7 +180,7 @@ export async function recommend(req: RecommendRequest): Promise<RecommendRespons
     ? `[샘플] '${query}' 요청에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)`
     : '[샘플] 고른 취향에 대한 임시 추천입니다 (인기 목록 밖의 소장 도서)'
 
-  const books = BOOKS.filter((b) => holdingsOf(b.isbn13, req.lib_codes).length > 0) // 소장 중
+  const candidates = allBooks().filter((b) => holdingsOf(b.isbn13, req.lib_codes).length > 0) // 소장 중
     .filter((b) => !POPULAR_ISBNS.has(b.isbn13)) // 인기 목록 제외
     .filter((b) => !req.genre || b.kdc.startsWith(req.genre)) // 장르
     .map((b) => ({
@@ -170,9 +194,49 @@ export async function recommend(req: RecommendRequest): Promise<RecommendRespons
       reason_detail: null, // L9.3: [샘플] 책은 상세 이유가 따로 없음 (백엔드와 같음) → 상세는 reason 그대로
     }))
     .sort((a, b) => b.score - a.score || a.isbn13.localeCompare(b.isbn13))
-    .slice(0, topK)
 
-  return { books }
+  // L11.1: 백엔드처럼 앞 top_k 권만 보여 주고, 더 보여 줄 책이 있으면 후보를 기억해 search_id 를 붙인다
+  const books = candidates.slice(0, topK)
+  if (candidates.length <= topK) return { books, search_id: null, rounds_left: 0 }
+  const searchId = `mock-search-${++mockSearchCount}`
+  mockSearches.set(searchId, { pool: candidates, shown: new Set(books.map((b) => b.isbn13)), roundsLeft: MOCK_MAX_ROUNDS, topK })
+  return { books, search_id: searchId, rounds_left: MOCK_MAX_ROUNDS }
+}
+
+// ---------------------------------------------------------------------------
+// L11.1: 같은 취향으로 다른 책 보기 (백엔드 app/search_store.py 와 같은 규칙, 페이지를 다시 열면 비어서 시작)
+// ---------------------------------------------------------------------------
+
+const MOCK_MAX_ROUNDS = 3
+
+interface MockSearch {
+  /** 점수 순 후보 전체 (첫 추천 때 만든 카드 그대로) */
+  pool: RecommendedBook[]
+  /** 지금까지 보여 준 책 (가짜 서버가 직접 쌓음) */
+  shown: Set<string>
+  roundsLeft: number
+  topK: number
+}
+
+const mockSearches = new Map<string, MockSearch>()
+let mockSearchCount = 0
+
+/** POST /api/recommend/more 흉내. 기억이 없으면(모르는 id · 다 씀 · ?mock_more=expired) ApiError('not_found') */
+export async function recommendMore(searchId: string): Promise<RecommendResponse> {
+  await simulate('recommendMore')
+  const entry = mockSearches.get(searchId)
+  if (!entry || currentMockOptions().more === 'expired') {
+    throw new ApiError('not_found', 404, '[mock] 기억 없음 (처음부터 다시 검색)')
+  }
+  const books = entry.pool.filter((b) => !entry.shown.has(b.isbn13)).slice(0, entry.topK)
+  books.forEach((b) => entry.shown.add(b.isbn13))
+  entry.roundsLeft -= 1
+  const hasMore = entry.pool.some((b) => !entry.shown.has(b.isbn13))
+  if (entry.roundsLeft <= 0 || !hasMore) {
+    mockSearches.delete(searchId) // 끝 → 바로 지움 (다시 부르면 기억 없음)
+    return { books, search_id: null, rounds_left: 0 }
+  }
+  return { books, search_id: searchId, rounds_left: entry.roundsLeft }
 }
 
 /** POST /api/preferences/clarify 흉내 (backend clarifier.py 와 같은 규칙, utils/preferenceRules.ts) */
@@ -196,7 +260,7 @@ export async function clarify(req: ClarifyRequest): Promise<ClarifyResponse> {
 /** GET /api/books/{isbn13} 흉내. 없으면 ApiError('not_found') (백엔드 404) */
 export async function getBook(isbn13: string): Promise<BookDetail> {
   await simulate('getBook')
-  const book = BOOKS.find((b) => b.isbn13 === isbn13)
+  const book = allBooks().find((b) => b.isbn13 === isbn13) // L11.1: ?mock_more 책도 상세가 열리게
   if (!book) throw new ApiError('not_found', 404, '책을 찾을 수 없습니다')
   return {
     isbn13: book.isbn13,

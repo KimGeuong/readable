@@ -49,9 +49,19 @@ export interface RecommendedBook {
   reason_detail?: string | null
 }
 
-/** schemas.RecommendResponse: POST /api/recommend 응답 */
+/** schemas.RecommendResponse: POST /api/recommend · POST /api/recommend/more 응답 */
 export interface RecommendResponse {
   books: RecommendedBook[]
+  /** L11.1: "같은 취향으로 다른 책 보기"에 보낼 값. 더 보여 줄 책이 없으면 null. 옛 서버 응답엔 칸이 없을 수 있어 ?
+   *  ⚠️ 화면 메모리(state)에만 둔다 (localStorage · sessionStorage · 주소에 넣지 않음, 결정기록 L11.1 ③) */
+  search_id?: string | null
+  /** L11.1: 남은 횟수 (처음 3, 더 보여 줄 책이 없으면 0). 옛 서버 응답엔 칸이 없을 수 있어 ? (없으면 0) */
+  rounds_left?: number
+}
+
+/** schemas.RecommendMoreRequest: POST /api/recommend/more 요청 본문 (L11.1) */
+export interface RecommendMoreRequest {
+  search_id: string
 }
 
 /** L10: 대출 상태 4가지 (정보나루 조회 기준 = 전날 상태)

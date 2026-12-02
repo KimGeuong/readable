@@ -65,7 +65,7 @@ import { BookshelfPage } from './pages/BookshelfPage.tsx'
 import { ClarifyPage } from './pages/ClarifyPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { MyInfoPage } from './pages/MyInfoPage.tsx'
-import { ResultsPage } from './pages/ResultsPage.tsx'
+import { ResultsPage, type ResultsRound } from './pages/ResultsPage.tsx'
 import { SearchPage } from './pages/SearchPage.tsx'
 import { SignupPage } from './pages/SignupPage.tsx'
 import type { BookshelfBook, PreferenceKey, Preferences, RecommendRequest, User } from './types/api.ts'
@@ -88,10 +88,12 @@ type MainScreen =
   // L3: 추가 질문. base = 검색 화면에서 만든 요청 (답은 화면 안에서 모아 결과로 넘김)
   | { name: 'clarify'; base: RecommendRequest }
   // (L3 의 취향 설문 화면 'survey' 는 L6-2 3단계에서 없앰 → 홈 위 취향 모달)
-  | { name: 'results'; request: RecommendRequest }
+  // L11.1: round = "같은 취향으로 다른 책 보기"로 2번째 이상을 보던 중이면 그 회차 (상세에서 돌아와도 그대로, 다시 요청 안 함)
+  | { name: 'results'; request: RecommendRequest; round?: ResultsRound | null }
   // reason: 결과 카드에서 넘겨받은 추천 이유 (상세 API에는 없어서 결과 화면에서 같이 가져온다)
   // request: 결과 화면에서 왔으면 그 검색, 내 책장에서 왔으면 null (돌아갈 곳이 내 책장)
-  | { name: 'detail'; request: RecommendRequest | null; isbn13: string; reason: string }
+  // round (L11.1): 결과 화면의 2번째 이상 회차에서 왔으면 그 회차 (돌아갈 때 넘겨줌)
+  | { name: 'detail'; request: RecommendRequest | null; isbn13: string; reason: string; round?: ResultsRound | null }
   | { name: 'bookshelf' }
   // L3: 내 정보
   | { name: 'myinfo' }
@@ -582,7 +584,8 @@ function App() {
           <ResultsPage
             key={searchId}
             request={screen.request}
-            onSelect={(isbn13, reason) => go({ name: 'detail', request: screen.request, isbn13, reason })}
+            initialRound={screen.round}
+            onSelect={(isbn13, reason, round) => go({ name: 'detail', request: screen.request, isbn13, reason, round })}
             onBack={goSearch}
             onSearchAllGenres={() => goResults({ ...screen.request, genre: null })}
             onReselectPreferences={() => openPreferences(null)}
@@ -600,7 +603,8 @@ function App() {
             from={screen.request ? 'results' : 'bookshelf'}
             onBack={() => {
               const request = screen.request
-              go(request ? { name: 'results', request } : { name: 'bookshelf' })
+              // L11.1: 2번째 이상 회차에서 왔으면 그 회차 그대로 (1번째는 지금처럼 다시 요청)
+              go(request ? { name: 'results', request, round: screen.round } : { name: 'bookshelf' })
             }}
             onGoSearch={goSearch}
             saved={savedIsbns.has(screen.isbn13)}

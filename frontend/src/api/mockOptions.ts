@@ -14,6 +14,10 @@
 //   http://localhost:5173/?mock_loan=fail    → 대출 조회만 실패 (결과 카드는 그대로 보여야 함)
 //   http://localhost:5173/?mock_loan=slow    → 대출 조회만 3초 더 늦게 ("대출 상태 확인 중…" 확인)
 //   (?mock_fail=network·server 는 지금처럼 모든 요청을 실패시키므로 대출 조회도 실패)
+//   L11.1 같은 취향으로 다른 책 보기 ([샘플] 3권만으로는 다시 볼 책이 없어서):
+//   http://localhost:5173/?mock_more=few     → 후보 12권 ([샘플] 더 보기용 책 9권 추가) → 5 · 5 · 2 · 끝 (후보 부족)
+//   http://localhost:5173/?mock_more=many    → 후보 25권 (22권 추가) → 5 · 5 · 5 · 5 · 끝 (3번 다 씀, 후보는 남음)
+//   http://localhost:5173/?mock_more=expired → 후보 12권 + "다른 책 보기"는 늘 기억 없음(404) 흉내
 //   L3: 추가 질문 판단(clarify)은 network·server 에서만 실패하고, validation·timeout 은 추천에만 (결정기록 11/25 L3 Q1)
 //       mock_delay 는 clarify 를 포함한 모든 요청에 (Q2)
 //
@@ -44,6 +48,8 @@ export type MockOperation =
   | 'withdraw'
   // L10에서 추가: 대출 상태 조회 (?mock_fail=network·server 만 적용, 규칙은 그대로)
   | 'getAvailability'
+  // L11.1에서 추가: 같은 취향으로 다른 책 보기 (?mock_fail=network·server 만 적용, 규칙은 그대로)
+  | 'recommendMore'
 
 /** ?mock_fail 로 고를 수 있는 실패 종류 (기존 4종 + L3 timeout. 로그인 L1의 3종은 넣지 않음) */
 export type MockFailKind = Extract<ApiErrorKind, 'network' | 'server' | 'validation' | 'not_found' | 'timeout'>
@@ -51,15 +57,21 @@ export type MockFailKind = Extract<ApiErrorKind, 'network' | 'server' | 'validat
 /** L10: ?mock_loan 으로 고를 수 있는 대출 조회 모양 */
 export type MockLoanKind = 'unknown' | 'stale' | 'fail' | 'slow'
 
+/** L11.1: ?mock_more 로 고를 수 있는 후보 수 · 기억 없음 */
+export type MockMoreKind = 'few' | 'many' | 'expired'
+
 export interface MockOptions {
   delayMs: number
   fail: MockFailKind | null
   /** L10: 대출 조회만 바꾸기 (없으면 null = 기본 가짜 상태) */
   loan: MockLoanKind | null
+  /** L11.1: 더 보기용 [샘플] 책 추가 · 기억 없음 (없으면 null = [샘플] 3권 그대로) */
+  more: MockMoreKind | null
 }
 
 const FAIL_KINDS: MockFailKind[] = ['network', 'server', 'validation', 'not_found', 'timeout']
 const LOAN_KINDS: MockLoanKind[] = ['unknown', 'stale', 'fail', 'slow']
+const MORE_KINDS: MockMoreKind[] = ['few', 'many', 'expired']
 
 /** 주소의 ?뒤 부분(예: '?mock_fail=network')을 읽어 설정으로 바꾼다 */
 export function parseMockOptions(search: string): MockOptions {
@@ -75,7 +87,10 @@ export function parseMockOptions(search: string): MockOptions {
   const rawLoan = params.get('mock_loan')
   const loan = LOAN_KINDS.find((k) => k === rawLoan) ?? null
 
-  return { delayMs, fail, loan }
+  const rawMore = params.get('mock_more')
+  const more = MORE_KINDS.find((k) => k === rawMore) ?? null
+
+  return { delayMs, fail, loan, more }
 }
 
 /** 이 요청(operation)을 일부러 실패시킬지. 실패시킬 종류를 돌려주고, 아니면 null */
@@ -98,7 +113,7 @@ export function failureFor(operation: MockOperation, fail: MockFailKind | null):
 export function currentMockOptions(): MockOptions {
   const isDev = import.meta.env?.DEV ?? false
   if (!isDev || typeof window === 'undefined') {
-    return { delayMs: DEFAULT_DELAY_MS, fail: null, loan: null }
+    return { delayMs: DEFAULT_DELAY_MS, fail: null, loan: null, more: null }
   }
   return parseMockOptions(window.location.search)
 }

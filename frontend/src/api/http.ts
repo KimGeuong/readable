@@ -18,6 +18,7 @@ import type {
   MeResponse,
   NicknameChangeRequest,
   PasswordChangeRequest,
+  RecommendMoreRequest,
   RecommendRequest,
   RecommendResponse,
   SignupRequest,
@@ -84,6 +85,15 @@ export function createHttpApi(baseURL: string, timeout: number = REQUEST_TIMEOUT
     async recommend(req: RecommendRequest): Promise<RecommendResponse> {
       const data = await call(() => client.post<RecommendResponse>('/api/recommend', req))
       expect(Array.isArray(data?.books), 'recommend.books')
+      return data
+    },
+
+    /** L11.1: POST /api/recommend/more → 같은 취향으로 다음 책들
+     *  기억이 없으면(시간 지남 · 서버 재시작 · 다 씀) 404 → ApiError('not_found') → 화면은 "처음부터 다시 검색" 안내 */
+    async recommendMore(searchId: string): Promise<RecommendResponse> {
+      const body: RecommendMoreRequest = { search_id: searchId }
+      const data = await call(() => client.post<RecommendResponse>('/api/recommend/more', body))
+      expect(Array.isArray(data?.books), 'recommendMore.books')
       return data
     },
 

@@ -12,6 +12,8 @@ import * as mockApi from './mock.ts'
 const api = API_MODE === 'mock' ? mockApi : createHttpApi(API_BASE_URL)
 
 export const recommend = api.recommend
+// 같은 취향으로 다른 책 보기 L11.1
+export const recommendMore = api.recommendMore
 export const getBook = api.getBook
 export const getLibraries = api.getLibraries
 // 대출 가능 여부 L10

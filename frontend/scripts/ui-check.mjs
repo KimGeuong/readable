@@ -1974,6 +1974,152 @@ try {
   await send('Fetch.disable')
   eventHandlers.splice(eventHandlers.indexOf(fakeAvailability), 1)
 
+  // ===== L11.1: 같은 취향으로 다른 책 보기 (새로 추가. 위의 기존 점검은 그대로) =====
+  //   mock 후보가 [샘플] 3권뿐이라 개발 서버 전용 ?mock_more=few(후보 12권) · many(25권) · expired(기억 없음)로 확인 (api/mockOptions.ts)
+  //   real: [샘플] 3권이면 버튼 없음 + 응답만 바꿔치기해서 "기억 없음(404)" 안내 (백엔드 · DB 는 그대로)
+  const MORE_BTN = '.results-more-button'
+  const MORE_DONE = '이번 취향으로 찾을 수 있는 책을 모두 보여 드렸어요.'
+  const MORE_EXPIRED = '처음부터 다시 검색해 주세요.'
+  const cardTitlesNow = `[...document.querySelectorAll('.card .card-title')].map(e => e.textContent).join('|')`
+  /** 지금 결과 화면: 카드 제목 · 순위 번호 · "n번째 추천" · 버튼 글자 · 아래 안내 */
+  const roundView = () =>
+    ev(`({
+      titles: [...document.querySelectorAll('.card .card-title')].map(e => e.textContent),
+      ranks: [...document.querySelectorAll('.card .card-rank')].map(e => e.textContent.replace(/\\D/g, '')).join(','),
+      round: document.querySelector('.results-round')?.textContent ?? null,
+      button: document.querySelector('${MORE_BTN}')?.textContent ?? null,
+      more: document.querySelector('.results-more')?.textContent ?? null,
+      moreButtons: [...document.querySelectorAll('.results-more button')].map(b => b.textContent),
+    })`)
+  /** "같은 취향으로 다른 책 보기"를 누르고 카드가 바뀔 때까지 */
+  async function pressMore() {
+    const before = await ev(cardTitlesNow)
+    await ev(`document.querySelector('${MORE_BTN}').click(), true`)
+    return waitFor(`${cardTitlesNow} !== ${JSON.stringify(before)} && !document.querySelector('${MORE_BTN}')?.disabled`, 9000)
+  }
+  /** 주소로 가서 '모험' 검색 → 카드 n장 */
+  async function moreSearch(url, cards) {
+    await go(url)
+    await search('모험', 'question')
+    return waitFor(`document.querySelectorAll('.card').length === ${cards}`)
+  }
+  const distinct = (list) => new Set(list).size === list.length
+
+  // --- mock 기본([샘플] 3권): 1번째는 지금 그대로 (버튼 · 안내 · "n번째" 없음) ---
+  await moreSearch(MOCK, 3)
+  ok('[L11.1] mock 기본([샘플] 3권 = 다 보여 줌): 다른 책 보기 버튼 · 안내 · "n번째 추천" 없음', await ev(`!document.querySelector('.results-more') && !document.querySelector('.results-round')`))
+
+  // --- 후보 12권: 5 · 5 · 2 · 끝 ---
+  ok('[L11.1] mock_more=few: 첫 추천 5권', await moreSearch(MOCK + '?mock_more=few', 5))
+  const r1 = await roundView()
+  ok('[L11.1] 카드 아래 "같은 취향으로 다른 책 보기 (남은 3번)" · 1번째는 "n번째 추천" 없음', r1.button === '같은 취향으로 다른 책 보기 (남은 3번)' && r1.round === null, JSON.stringify(r1))
+  ok('[L11.1] 버튼은 카드 목록 · 대출 안내 아래 (카드 안이 아님)', await ev(`(() => { const b = document.querySelector('${MORE_BTN}'); const note = document.querySelector('.loan-note'); return !b.closest('.card') && (note.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 })()`))
+  await ev(`window.scrollTo(0, document.body.scrollHeight), true`)
+  ok('[L11.1] 누르면 새 5권으로 바뀜', await pressMore())
+  const r2 = await roundView()
+  ok(
+    '[L11.1] 2번째: 앞 5권과 겹치지 않는 5권 · 순위 번호는 다시 1~5 · "2번째 추천" · 버튼 "(남은 2번)"',
+    r2.titles.length === 5 && r2.titles.every((t) => !r1.titles.includes(t)) && r2.ranks === '1,2,3,4,5' && r2.round === '2번째 추천' && r2.button === '같은 취향으로 다른 책 보기 (남은 2번)',
+    JSON.stringify(r2),
+  )
+  ok('[L11.1] 바뀌면 맨 위로 + "2번째 추천"에 포커스 (키보드 · 낭독기가 새 목록 처음부터)', await waitFor(`window.scrollY === 0 && document.activeElement?.classList.contains('results-round')`))
+  ok('[L11.1] 대출 줄은 새 5권으로 다시 조회됨', await waitFor(loanDone, 9000))
+  await shot('L11_1_more_round2_1280')
+
+  // --- 상세에 갔다 와도 지금 회차 그대로 ---
+  await ev(`document.querySelectorAll('.card')[0].click(), true`)
+  await waitFor(`[...document.querySelectorAll('.link-button')].some(b => b.textContent.includes('결과로 돌아가기'))`)
+  ok('[L11.1] 2번째 회차 책도 상세가 열림', await waitFor(`document.querySelector('.detail-title')?.textContent === ${JSON.stringify(r2.titles[0])}`))
+  await clickText('.link-button', '결과로 돌아가기')
+  await waitFor(`document.querySelectorAll('.card').length === 5`)
+  const r2back = await roundView()
+  ok(
+    '[L11.1] 상세 → "결과로 돌아가기" → 같은 2번째 회차 5권 · "2번째 추천" · "(남은 2번)" 그대로 (처음으로 돌아가지 않음)',
+    JSON.stringify(r2back.titles) === JSON.stringify(r2.titles) && r2back.round === '2번째 추천' && r2back.button === r2.button,
+    JSON.stringify(r2back),
+  )
+
+  ok('[L11.1] 한 번 더 누르면 남은 2권', await pressMore())
+  const r3 = await roundView()
+  const r123 = [...r1.titles, ...r2.titles, ...r3.titles]
+  ok(
+    '[L11.1] 3번째: 2권 · "3번째 추천" · 버튼 숨김 · "모두 보여 드렸어요" + "다른 취향으로 검색"',
+    r3.titles.length === 2 && r3.round === '3번째 추천' && r3.button === null && r3.more?.includes(MORE_DONE) && JSON.stringify(r3.moreButtons) === JSON.stringify(['다른 취향으로 검색']),
+    JSON.stringify(r3),
+  )
+  ok('[L11.1] 세 번 합쳐 12권 모두 다르고 빠진 책 없음', r123.length === 12 && distinct(r123), JSON.stringify(r123))
+  ok('[L11.1] 끝 안내는 오류 화면이 아님 (role=status, 오류 상자 없음)', await ev(`document.querySelector('.results-more')?.getAttribute('role') === 'status' && !document.querySelector('.status-error, [role=alert]')`))
+  await shot('L11_1_more_done_1280')
+  await viewport(375, 812)
+  await noHScroll('[L11.1] "모두 보여 드렸어요" 안내가 있는 결과', 375)
+  ok('[L11.1] 375px: 안내 · 버튼이 화면 안', await ev(`[...document.querySelectorAll('.results-more, .results-more button')].every(e => { const r = e.getBoundingClientRect(); return r.left >= -0.5 && r.right <= 375.5 })`))
+  await shot('L11_1_more_done_375')
+  await viewport(1280, 900)
+  await clickText('.results-more button', '다른 취향으로 검색')
+  ok('[L11.1] 문장으로 찾았으면 "다른 취향으로 검색" → 검색 화면 (문장 유지)', await waitFor(`document.querySelector('#query')?.value === '모험'`))
+
+  // --- 후보 25권: 3번 다 쓰면 버튼 숨김 (후보가 남아 있어도) ---
+  await moreSearch(MOCK + '?mock_more=many', 5)
+  const many = [...(await roundView()).titles]
+  const manyButtons = []
+  for (let i = 0; i < 3; i++) {
+    await pressMore()
+    const v = await roundView()
+    many.push(...v.titles)
+    manyButtons.push(v.button)
+  }
+  const r4 = await roundView()
+  ok(
+    '[L11.1] mock_more=many: 남은 3번 → 2번 → 1번 → 버튼 숨김, 4번째 추천에서 "모두 보여 드렸어요"',
+    JSON.stringify(manyButtons) === JSON.stringify(['같은 취향으로 다른 책 보기 (남은 2번)', '같은 취향으로 다른 책 보기 (남은 1번)', null]) && r4.round === '4번째 추천' && r4.titles.length === 5 && r4.more?.includes(MORE_DONE),
+    JSON.stringify({ manyButtons, r4 }),
+  )
+  ok('[L11.1] 네 번 합쳐 20권 모두 다름', many.length === 20 && distinct(many), JSON.stringify(many))
+
+  // --- 기억 없음: 오류 화면이 아니라 "처음부터 다시 검색해 주세요" (카드는 그대로) ---
+  await moreSearch(MOCK + '?mock_more=expired', 5)
+  const expiredBefore = await ev(cardTitlesNow)
+  await ev(`document.querySelector('${MORE_BTN}').click(), true`)
+  ok('[L11.1] 기억 없음(404) → "처음부터 다시 검색해 주세요" 안내', await waitFor(`document.querySelector('.results-more')?.textContent.includes(${JSON.stringify(MORE_EXPIRED)})`))
+  ok(
+    '[L11.1] 기억 없음: 카드 5권 그대로 · 오류 화면(.status-error) 없음 · 버튼 숨김 · role=status',
+    (await ev(cardTitlesNow)) === expiredBefore && (await ev(`!document.querySelector('.status-error') && !document.querySelector('${MORE_BTN}') && document.querySelector('.results-more').getAttribute('role') === 'status'`)),
+  )
+  await shot('L11_1_more_expired_1280')
+  await clickText('.results-more button', '다시 검색')
+  ok('[L11.1] 기억 없음 안내의 "다시 검색" → 검색 화면 (문장 유지)', await waitFor(`document.querySelector('#query')?.value === '모험'`))
+
+  // --- real: [샘플] 3권 → 버튼 없음 (서버가 search_id 를 주지 않음 / 옛 서버면 칸이 없음 — 둘 다 버튼 없음) ---
+  await moreSearch(REAL, 3)
+  ok('[L11.1] real: [샘플] 3권이면 다른 책 보기 버튼 · 안내 없음', await ev(`!document.querySelector('.results-more') && !document.querySelector('.results-round')`))
+
+  // --- real(응답 바꿔치기): search_id 를 붙여 주고, 다시 보기는 서버 404 → 안내 (http 쪽이 404 를 기억 없음으로 받는지) ---
+  const fakeMore = async (m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const { requestId, request, responseHeaders } = m.params
+    if (request.url.endsWith('/api/recommend/more')) {
+      const sent = JSON.parse(request.postData ?? '{}')
+      fakeMore.sent = sent
+      return send('Fetch.fulfillRequest', { requestId, responseCode: 404, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ detail: MORE_EXPIRED }), 'utf8').toString('base64') })
+    }
+    if (request.method !== 'POST' || !m.params.responseStatusCode) return send('Fetch.continueRequest', { requestId })
+    const body = (await send('Fetch.getResponseBody', { requestId })).result
+    const data = JSON.parse(body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body)
+    data.search_id = 'A'.repeat(43)
+    data.rounds_left = 3
+    await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders, body: Buffer.from(JSON.stringify(data), 'utf8').toString('base64') })
+  }
+  eventHandlers.push(fakeMore)
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/recommend', requestStage: 'Response' }, { urlPattern: '*/api/recommend/more', requestStage: 'Request' }] })
+  await moreSearch(REAL, 3)
+  ok('[L11.1] real(바꿔치기): search_id 가 오면 버튼 "(남은 3번)"', (await roundView()).button === '같은 취향으로 다른 책 보기 (남은 3번)')
+  await ev(`document.querySelector('${MORE_BTN}').click(), true`)
+  ok('[L11.1] real(바꿔치기): 서버 404 → 오류 화면이 아니라 "처음부터 다시 검색해 주세요"', await waitFor(`document.querySelector('.results-more')?.textContent.includes(${JSON.stringify(MORE_EXPIRED)}) && !document.querySelector('.status-error')`))
+  ok('[L11.1] real(바꿔치기): 화면은 search_id 하나만 보냄 (본 책 목록 등 다른 칸 없음)', JSON.stringify(fakeMore.sent) === JSON.stringify({ search_id: 'A'.repeat(43) }), JSON.stringify(fakeMore.sent))
+  ok('[L11.1] search_id 는 주소 · sessionStorage · localStorage 에 없음', !(await ev(`location.href.includes('AAAAAAAAAA') || JSON.stringify({ ...sessionStorage }).includes('AAAAAAAAAA') || JSON.stringify({ ...localStorage }).includes('AAAAAAAAAA')`)))
+  await send('Fetch.disable')
+  eventHandlers.splice(eventHandlers.indexOf(fakeMore), 1)
+
   // =====================================================================
   // 로그인 L1 (11단계에서 새로 추가. 위의 기존 48개는 그대로)
   //   - 가짜(mock) 서버에서 확인한다: 페이지를 다시 열면 가짜 계정·책장이 사라지므로 실제 DB에 아무것도 쌓이지 않음

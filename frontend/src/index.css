@@ -857,6 +857,59 @@ button.primary:disabled {
   font-weight: 700;
 }
 
+/* ---------- L11.1: 같은 취향으로 다른 책 보기 (시안의 결과 아래 가운데 "더 보기" 자리 · 모양) ---------- */
+.results-round {
+  margin: 0 0 12px;
+  color: var(--accent-ink);
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+/* 포커스를 받는 글자(새 목록 시작)라 테두리는 키보드로 왔을 때만 보이는 기본 규칙 그대로 */
+.results-round:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.results-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
+  padding: 10px 0 18px;
+  text-align: center;
+}
+
+.results-more p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.results-more-title {
+  font-weight: 700;
+}
+
+.results-more-tip {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+button.secondary.results-more-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.results-more-error {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+@media (max-width: 600px) {
+  .results-more button.secondary {
+    width: 100%;
+  }
+}
+
 /* ---------- 상태 화면 (로딩 / 결과 없음 / 실패) ---------- */
 /* 디자인 v2: 가운데 정렬 + 아이콘 상자 + 제목 + 설명 + 버튼 */
 .status {

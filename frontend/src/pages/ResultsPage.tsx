@@ -12,8 +12,14 @@
 //     - 클래스 이름(.results-query · .results-answers · .results-preferences)과 글자는 그대로 → 같은 내용을 두 번 보이지 않음
 //     - 우리에게 있는 값만 (시안의 "대상 도서관 · 발굴 대상"은 안 넣음)
 //     - 넓은 화면(1100px 이상): 왼쪽 [제목 · 카드] | 오른쪽 [조건 칸]. 좁은 화면: 제목 → 조건 칸 → 카드 (읽는 순서 = 화면 순서)
-import { useCallback, useEffect, useState } from 'react'
-import { getAvailability, recommend } from '../api/index.ts'
+//   L11.1 (같은 취향으로 다른 책 보기, 결정기록 L11.1 ④⑥): 카드 아래 "같은 취향으로 다른 책 보기 (남은 n번)"
+//     - 누르면 새 책들로 바꾸고 맨 위로 + "n번째 추천" (순위 번호는 매번 1부터, 대출 줄은 새 책으로 다시 조회)
+//     - 더 볼 책이 없으면(남은 0) 2번째부터는 "이번 취향으로 찾을 수 있는 책을 모두 보여 드렸어요" + "다른 취향으로 검색"
+//     - 기억이 없으면(404) 오류 화면이 아니라 "처음부터 다시 검색해 주세요" (카드는 그대로)
+//     - 상세에 갔다 오면 2번째부터는 그 회차를 그대로 (initialRound, App 이 들고 다님). 1번째는 지금처럼 다시 요청
+//     - search_id 는 화면 메모리(state)에만 (저장소 · 주소에 넣지 않음)
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError, getAvailability, recommend, recommendMore } from '../api/index.ts'
 import { BookCard } from '../components/BookCard.tsx'
 import { HomepageLink } from '../components/HomepageLink.tsx'
 import { EmptyState } from '../components/status/EmptyState.tsx'
@@ -21,7 +27,7 @@ import { ErrorState } from '../components/status/ErrorState.tsx'
 import { LoadingState } from '../components/status/LoadingState.tsx'
 import { countSelected, selectedLabels } from '../constants/preferences.ts'
 import { useApi } from '../hooks/useApi.ts'
-import type { AvailabilityItem, RecommendRequest, RecommendedBook } from '../types/api.ts'
+import type { AvailabilityItem, RecommendRequest, RecommendResponse, RecommendedBook } from '../types/api.ts'
 import { LOAN_LIBRARY, LOAN_NOTE } from '../utils/availability.ts'
 import { toUserMessage } from '../utils/errorMessage.ts'
 import { summarizeAnswers } from '../utils/preferenceRules.ts'
@@ -32,6 +38,30 @@ const LOADING_SLOW = '조금 더 시간이 걸리고 있어요. 결과가 준비
 
 /** L10: 대출 조회 한 번에 보낼 수 있는 최대 권수 (서버 규칙과 같음) */
 const AVAILABILITY_BATCH = 5
+
+// L11.1 화면 문구 (결정기록 L11.1 ④)
+const MORE_DONE = '이번 취향으로 찾을 수 있는 책을 모두 보여 드렸어요.'
+const MORE_EXPIRED = '처음부터 다시 검색해 주세요.'
+const MORE_EXPIRED_TIP = '추천 기록이 사라졌어요. 같은 조건으로 다시 검색하면 처음부터 볼 수 있어요.'
+
+/** L11.1: 지금 보이는 회차 (상세에 갔다 와도 그대로 보이게 App 이 들고 다님) */
+export interface ResultsRound {
+  books: RecommendedBook[]
+  /** 다음 요청에 보낼 값 (더 볼 책이 없으면 null) */
+  searchId: string | null
+  /** 남은 횟수 (0 이면 버튼 숨김) */
+  roundsLeft: number
+  /** 1 = 첫 추천, 2 = 첫 번째 "다른 책 보기" … */
+  round: number
+}
+
+/** 응답 → 회차 (옛 서버 응답엔 두 칸이 없을 수 있음 → 다시 보기 없음) */
+function toRound(data: RecommendResponse, round: number): ResultsRound {
+  return { books: data.books, searchId: data.search_id ?? null, roundsLeft: data.rounds_left ?? 0, round }
+}
+
+/** "다른 책 보기" 요청 상태: 대기 · 불러오는 중 · 기억 없음 · 그 밖의 실패 */
+type MoreState = { status: 'idle' } | { status: 'loading' } | { status: 'expired' } | { status: 'error'; error: unknown }
 
 /** 어떤 책 목록에 대한 대출 조회 결과인지(key) + 책 번호 → 상태 (없는 책 = 상태 확인 불가) */
 interface LoanState {
@@ -76,8 +106,10 @@ function useAvailability(books: RecommendedBook[] | null) {
 
 interface Props {
   request: RecommendRequest
-  /** 카드 선택: 책 번호 + 그 책의 추천 이유 */
-  onSelect: (isbn13: string, reason: string) => void
+  /** 카드 선택: 책 번호 + 그 책의 추천 이유 + (L11.1) 2번째 회차부터는 지금 회차 (돌아오면 그대로 보이게) */
+  onSelect: (isbn13: string, reason: string, round: ResultsRound | null) => void
+  /** L11.1: 상세에서 돌아왔을 때 보여 줄 회차 (있으면 다시 요청하지 않음) */
+  initialRound?: ResultsRound | null
   /** 검색 화면으로 (이전 입력 유지) */
   onBack: () => void
   /** 같은 문장으로 장르만 '전체'로 바꿔 다시 검색 */
@@ -95,6 +127,7 @@ interface Props {
 export function ResultsPage({
   request,
   onSelect,
+  initialRound = null,
   onBack,
   onSearchAllGenres,
   onReselectPreferences,
@@ -107,11 +140,54 @@ export function ResultsPage({
   const query = request.query?.trim() ?? ''
   const hasQuery = query.length > 0
   const hasPreferences = request.preferences != null && countSelected(request.preferences) > 0
+  // L11.1: "다른 책 보기"로 바뀐 회차 (상세에서 돌아왔으면 그 회차로 시작). null 이면 첫 추천 응답을 그대로 보여 줌
+  const [moreRound, setMoreRound] = useState<ResultsRound | null>(initialRound)
+  const [more, setMore] = useState<MoreState>({ status: 'idle' })
+  const roundLabelRef = useRef<HTMLParagraphElement>(null)
+  // "다른 책 보기"로 새 회차를 받았을 때만 true → 새 목록이 그려진 "뒤에"(useEffect) 맨 위로 + 포커스
+  const focusNewRound = useRef(false)
+  useEffect(() => {
+    if (!focusNewRound.current) return
+    focusNewRound.current = false
+    window.scrollTo({ top: 0 })
+    roundLabelRef.current?.focus({ preventScroll: true })
+  }, [moreRound])
   // request 가 바뀔 때만 새 요청 함수를 만든다 (useCallback)
-  const load = useCallback(() => recommend(request), [request])
+  //   L11.1: 상세에서 돌아온 회차가 있으면 추천을 다시 부르지 않는다 (같은 결과를 그대로)
+  const load = useCallback(
+    () => (initialRound ? Promise.resolve<RecommendResponse>({ books: initialRound.books }) : recommend(request)),
+    [request, initialRound],
+  )
   const { state, retry } = useApi(load)
+  // 지금 보이는 회차: "다른 책 보기" 결과가 있으면 그것, 아니면 첫 추천
+  const current: ResultsRound | null = moreRound ?? (state.status === 'success' ? toRound(state.data, 1) : null)
   // L10: 추천 결과가 도착한 뒤에만 대출 상태 조회 (결과가 없거나 실패면 조회하지 않음)
-  const availabilityOf = useAvailability(state.status === 'success' ? state.data.books : null)
+  //   L11.1: 회차가 바뀌면 책 번호 목록(key)이 바뀌어 새 책들로 다시 조회
+  const availabilityOf = useAvailability(current ? current.books : null)
+
+  /** L11.1: 같은 취향으로 다른 책 보기 — 서버가 기억한 후보에서 다음 책들 (AI 를 다시 부르지 않음) */
+  async function showMore() {
+    if (!current?.searchId || more.status === 'loading') return // 두 번 눌러도 한 번만
+    setMore({ status: 'loading' })
+    try {
+      const data = await recommendMore(current.searchId)
+      // 새 책들로 바뀌면 맨 위로 + "n번째 추천"으로 포커스 (키보드 · 낭독기 사용자도 새 목록 처음부터)
+      //   위 useEffect 가 그린 뒤에 한다 (그리기 전에 하면 "n번째 추천" 글자가 아직 없을 수 있음)
+      focusNewRound.current = true
+      setMoreRound(toRound(data, current.round + 1))
+      setMore({ status: 'idle' })
+    } catch (error) {
+      // 기억 없음(404) · 모양 다름(422)은 오류 화면이 아니라 "처음부터 다시 검색" 안내
+      if (error instanceof ApiError && (error.kind === 'not_found' || error.kind === 'validation')) {
+        setMore({ status: 'expired' })
+        return
+      }
+      if (import.meta.env.DEV) console.error('[다른 책 보기 실패]', error)
+      setMore({ status: 'error', error })
+    }
+  }
+  // 다른 취향으로 검색: 취향으로 찾았으면 취향 다시 고르기, 아니면 검색 화면 (다른 버튼과 같은 동작)
+  const searchOther = hasPreferences ? onReselectPreferences : onBack
   // L3: 추가 질문에서 고른 답 요약 (건너뛴 답은 빼고, 없으면 줄을 그리지 않음)
   const answersSummary = summarizeAnswers(request.answers ?? [])
 
@@ -176,7 +252,8 @@ export function ResultsPage({
 
         {/* 카드 목록 또는 상태 화면 (로딩 · 실패 · 결과 없음) */}
         <div className="results-body">
-          {state.status === 'loading' && (
+          {/* L11.1: 상세에서 돌아온 회차(current)가 있으면 로딩 · 오류 화면 없이 바로 그 회차 */}
+          {!current && state.status === 'loading' && (
             <LoadingState
               message="추천 책을 찾고 있어요…"
               skeletonCount={request.top_k ?? 5}
@@ -186,7 +263,7 @@ export function ResultsPage({
             />
           )}
 
-          {state.status === 'error' && (
+          {!current && state.status === 'error' && (
             <ErrorState
               message={toUserMessage(state.error, 'recommend')}
               onRetry={retry}
@@ -195,7 +272,7 @@ export function ResultsPage({
             />
           )}
 
-          {state.status === 'success' && state.data.books.length === 0 && (
+          {current?.round === 1 && current.books.length === 0 && (
             <EmptyState
               hasGenre={Boolean(request.genre)}
               onSearchAgain={onBack}
@@ -204,15 +281,21 @@ export function ResultsPage({
             />
           )}
 
-          {state.status === 'success' && state.data.books.length > 0 && (
+          {current && current.books.length > 0 && (
             <>
+              {/* L11.1: 2번째부터 "n번째 추천" (새 목록으로 바뀌면 여기로 포커스 → 낭독기가 읽음) */}
+              {current.round > 1 && (
+                <p className="results-round" ref={roundLabelRef} tabIndex={-1}>
+                  {current.round}번째 추천
+                </p>
+              )}
               <ol className="card-list">
-                {state.data.books.map((book, i) => (
+                {current.books.map((book, i) => (
                   <BookCard
                     key={book.isbn13}
                     book={book}
                     rank={i + 1}
-                    onSelect={onSelect}
+                    onSelect={(isbn13, reason) => onSelect(isbn13, reason, current.round > 1 ? current : null)}
                     saved={savedIsbns.has(book.isbn13)}
                     saving={savingIsbns.has(book.isbn13)}
                     onToggleSave={onToggleSave}
@@ -225,6 +308,45 @@ export function ResultsPage({
                 {LOAN_NOTE} <HomepageLink url={LOAN_LIBRARY.homepage} label={LOAN_LIBRARY.name} />
               </p>
             </>
+          )}
+
+          {/* L11.1: 같은 취향으로 다른 책 보기 — 버튼 / 다 봄 / 기억 없음 (카드 목록 아래, 시안 "더 보기" 자리) */}
+          {current && more.status === 'expired' && (
+            <div className="results-more" role="status">
+              <p className="results-more-title">{MORE_EXPIRED}</p>
+              <p className="results-more-tip">{MORE_EXPIRED_TIP}</p>
+              <button type="button" className="secondary" onClick={onBack}>
+                다시 검색
+              </button>
+            </div>
+          )}
+          {current && more.status !== 'expired' && current.searchId && current.roundsLeft > 0 && (
+            <div className="results-more">
+              <button
+                type="button"
+                className="secondary results-more-button"
+                onClick={showMore}
+                disabled={more.status === 'loading'}
+                aria-busy={more.status === 'loading'}
+              >
+                {more.status === 'loading'
+                  ? '다른 책을 찾고 있어요…'
+                  : `같은 취향으로 다른 책 보기 (남은 ${current.roundsLeft}번)`}
+              </button>
+              {more.status === 'error' && (
+                <p className="results-more-error" role="alert">
+                  {toUserMessage(more.error, 'recommend').title} 버튼을 다시 눌러 주세요.
+                </p>
+              )}
+            </div>
+          )}
+          {current && more.status !== 'expired' && current.round > 1 && !(current.searchId && current.roundsLeft > 0) && (
+            <div className="results-more" role="status">
+              <p className="results-more-title">{MORE_DONE}</p>
+              <button type="button" className="secondary" onClick={searchOther}>
+                다른 취향으로 검색
+              </button>
+            </div>
           )}
         </div>
       </div>
