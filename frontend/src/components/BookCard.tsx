@@ -34,8 +34,9 @@ interface Props {
   /** 몇 번째 추천인지 (1부터) */
   rank: number
   /** 카드를 눌렀을 때: 책 번호 + 상세 화면용 추천 이유 (상세 화면의 "이 책을 추천한 이유" 상자에 쓰려고 같이 넘긴다)
-   *  L9.3: reason_detail 이 있으면 그것(1~2문장), 없으면(null · 옛 응답) 카드의 reason */
-  onSelect: (isbn13: string, reason: string) => void
+   *  L9.3: reason_detail 이 있으면 그것(1~2문장), 없으면(null · 옛 응답) 카드의 reason
+   *  L11.2: 몇 번째 카드였는지(rank)도 같이 넘긴다 (상세의 반응 버튼이 순위를 함께 저장) */
+  onSelect: (isbn13: string, reason: string, rank: number) => void
   /** 내 책장에 담겨 있는지 */
   saved: boolean
   /** 담기·빼기 요청 중인지 */
@@ -57,7 +58,7 @@ export function BookCard({ book, rank, onSelect, saved, saving, onToggleSave, av
 
   return (
     <li className="card-item">
-      <button type="button" className="card" onClick={() => onSelect(book.isbn13, detailReason)}>
+      <button type="button" className="card" onClick={() => onSelect(book.isbn13, detailReason, rank)}>
         {/* 화면에는 숫자만, 화면 낭독기는 "추천 1위"로 읽는다 */}
         <span className="card-rank">
           <span className="visually-hidden">추천 </span>

@@ -12,10 +12,15 @@
 //   - 제목·정보 줄 아래에 ♡ 내 책장 버튼
 //   - 내 책장에서 들어왔으면(from='bookshelf') "← 내 책장으로 돌아가기", 경로는 처음 / 내 책장 / 도서 상세.
 //     추천 이유는 결과 화면에서만 넘어오므로 내 책장에서 들어오면 상자가 없다 (기존 동작)
+//
+// L11.2 추천 반응: ♡ 바로 옆에 별로예요 · 보통이에요 · 좋아요 (components/ReactionButtons.tsx)
+//   - ♡ 와 반응 버튼을 한 줄(.detail-actions)로 묶는다. 좁은 화면에서 자리가 모자라면 다음 줄로 내려감
+//   - 결과에서 연 상세만 순위(rank 1~5)를 함께 보낸다 (내 서재에서 열면 null)
 import { useCallback, type ReactNode } from 'react'
 import { getBook, getLibraries } from '../api/index.ts'
 import { BookCover } from '../components/BookCover.tsx'
 import { HomepageLink } from '../components/HomepageLink.tsx'
+import { ReactionButtons } from '../components/ReactionButtons.tsx'
 import { ErrorState } from '../components/status/ErrorState.tsx'
 import { SaveButton } from '../components/SaveButton.tsx'
 import { LoadingState } from '../components/status/LoadingState.tsx'
@@ -37,6 +42,16 @@ interface Props {
   saved: boolean
   saving: boolean
   onToggleSave: (isbn13: string) => void
+  /** L11.2: 결과 화면에서 몇 번째로 보였는지 (1~5). 내 서재에서 열었으면 null */
+  rank?: number | null
+  /** L11.2: 로그인했는지 (반응 버튼: 로그인했으면 내 반응을 불러옴, 아니면 누를 때 로그인 안내) */
+  loggedIn: boolean
+  /** L11.2: 로그인 전에 반응 버튼을 누름 → 로그인 안내 상자 */
+  onReactionLoginRequired: () => void
+  /** L11.2: 서버가 401 → 로그인 전 상태로 */
+  onSessionExpired: () => void
+  /** L11.2: 반응 저장 · 취소 실패 알림 (null = 지우기) */
+  onReactionNotice: (text: string | null) => void
 }
 
 interface DetailData {
@@ -64,6 +79,11 @@ export function BookDetailPage({
   saved,
   saving,
   onToggleSave,
+  rank = null,
+  loggedIn,
+  onReactionLoginRequired,
+  onSessionExpired,
+  onReactionNotice,
 }: Props) {
   // isbn13 이 바뀔 때만 새 요청 함수를 만든다 (useCallback)
   const load = useCallback(() => loadDetail(isbn13), [isbn13])
@@ -112,14 +132,28 @@ export function BookDetailPage({
         <BookInfo
           {...state.data}
           reason={reason}
-          save={<SaveButton saved={saved} busy={saving} onClick={() => onToggleSave(isbn13)} className="detail-save" />}
+          actions={
+            // L11.2: ♡ 와 반응 버튼을 한 줄로 (시안 v12 .detail-actions). ♡ 는 기존 그대로
+            <div className="detail-actions">
+              <SaveButton saved={saved} busy={saving} onClick={() => onToggleSave(isbn13)} className="detail-save" />
+              <ReactionButtons
+                key={loggedIn ? 'member' : 'guest'} // 로그인 · 로그아웃하면 새로 만들어 내 반응을 다시 불러옴
+                isbn13={isbn13}
+                rank={from === 'results' ? rank : null}
+                loggedIn={loggedIn}
+                onLoginRequired={onReactionLoginRequired}
+                onSessionExpired={onSessionExpired}
+                onNotice={onReactionNotice}
+              />
+            </div>
+          }
         />
       )}
     </section>
   )
 }
 
-function BookInfo({ book, libNames, reason, save }: DetailData & { reason?: string; save: ReactNode }) {
+function BookInfo({ book, libNames, reason, actions }: DetailData & { reason?: string; actions: ReactNode }) {
   // 추천 이유가 없거나 공백뿐이면 "이 책을 추천한 이유" 상자를 숨긴다 (앞뒤 공백을 지운 뒤 판단)
   const shownReason = reason?.trim()
 
@@ -148,8 +182,9 @@ function BookInfo({ book, libNames, reason, save }: DetailData & { reason?: stri
             </div>
           )}
 
-          {/* 로그인 L1: ♡ 내 서재 (D1: 이유 상자 아래, 상세에서는 글자도 보이는 버튼) */}
-          {save}
+          {/* 로그인 L1: ♡ 내 서재 (D1: 이유 상자 아래, 상세에서는 글자도 보이는 버튼)
+              L11.2: 같은 줄에 반응 버튼 3개 */}
+          {actions}
         </div>
       </div>
 

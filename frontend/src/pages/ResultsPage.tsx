@@ -106,8 +106,9 @@ function useAvailability(books: RecommendedBook[] | null) {
 
 interface Props {
   request: RecommendRequest
-  /** 카드 선택: 책 번호 + 그 책의 추천 이유 + (L11.1) 2번째 회차부터는 지금 회차 (돌아오면 그대로 보이게) */
-  onSelect: (isbn13: string, reason: string, round: ResultsRound | null) => void
+  /** 카드 선택: 책 번호 + 그 책의 추천 이유 + (L11.1) 2번째 회차부터는 지금 회차 (돌아오면 그대로 보이게)
+   *  + (L11.2) 이번 회차에서 몇 번째 카드였는지 (1~5, 상세의 반응 버튼이 함께 저장) */
+  onSelect: (isbn13: string, reason: string, round: ResultsRound | null, rank: number) => void
   /** L11.1: 상세에서 돌아왔을 때 보여 줄 회차 (있으면 다시 요청하지 않음) */
   initialRound?: ResultsRound | null
   /** 검색 화면으로 (이전 입력 유지) */
@@ -295,7 +296,7 @@ export function ResultsPage({
                     key={book.isbn13}
                     book={book}
                     rank={i + 1}
-                    onSelect={(isbn13, reason) => onSelect(isbn13, reason, current.round > 1 ? current : null)}
+                    onSelect={(isbn13, reason, rank) => onSelect(isbn13, reason, current.round > 1 ? current : null, rank)}
                     saved={savedIsbns.has(book.isbn13)}
                     saving={savingIsbns.has(book.isbn13)}
                     onToggleSave={onToggleSave}

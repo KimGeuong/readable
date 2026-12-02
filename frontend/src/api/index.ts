@@ -35,5 +35,9 @@ export const clarify = api.clarify
 export const changeNickname = api.changeNickname
 export const changePassword = api.changePassword
 export const withdraw = api.withdraw
+// 추천 반응 L11.2
+export const getFeedback = api.getFeedback
+export const putFeedback = api.putFeedback
+export const deleteFeedback = api.deleteFeedback
 
 export { ApiError, type ApiErrorKind } from './errors.ts'

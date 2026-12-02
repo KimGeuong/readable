@@ -182,6 +182,27 @@ export interface WithdrawRequest {
 }
 
 // ---------------------------------------------------------------------------
+// 추천 반응 L11.2 (backend/app/schemas.py 의 L11.2 구역과 1:1). 회원 번호 칸은 없음 (쿠키의 회원만)
+// ---------------------------------------------------------------------------
+
+/** 반응 3가지: 별로예요 / 보통이에요 / 좋아요 */
+export type Reaction = 'negative' | 'neutral' | 'positive'
+
+/** schemas.FeedbackPutRequest: PUT /api/feedback/{isbn13} 요청 본문 */
+export interface FeedbackPutRequest {
+  reaction: Reaction
+  /** 결과 화면에서 몇 번째로 보였는지 (1~5). 결과에서 연 상세가 아니면 null */
+  displayed_rank: number | null
+}
+
+/** schemas.FeedbackResponse: GET · PUT /api/feedback/{isbn13} 응답 (반응이 없으면 reaction 이 null) */
+export interface FeedbackResponse {
+  isbn13: string
+  reaction: Reaction | null
+  displayed_rank: number | null
+}
+
+// ---------------------------------------------------------------------------
 // 구글 로그인 L2 (backend/app/schemas.py 맨 아래와 1:1)
 // ---------------------------------------------------------------------------
 

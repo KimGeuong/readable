@@ -12,6 +12,8 @@ import type {
   BookshelfResponse,
   ClarifyRequest,
   ClarifyResponse,
+  FeedbackPutRequest,
+  FeedbackResponse,
   GoogleEnabledResponse,
   Library,
   LoginRequest,
@@ -224,6 +226,27 @@ export function createHttpApi(baseURL: string, timeout: number = REQUEST_TIMEOUT
     /** POST /api/auth/withdraw (400 → bad_request, 429 → too_many). 성공하면 서버가 쿠키를 지움 */
     async withdraw(req: WithdrawRequest): Promise<void> {
       await call(() => client.post('/api/auth/withdraw', req))
+    },
+
+    // ---------- 추천 반응 L11.2 (회원 전용: 로그인 안 했으면 401 → unauthorized) ----------
+
+    /** GET /api/feedback/{isbn13} → 이 책의 내 반응 (없으면 reaction 이 null. 없는 책 404 → not_found) */
+    async getFeedback(isbn13: string): Promise<FeedbackResponse> {
+      const data = await call(() => client.get<FeedbackResponse>(`/api/feedback/${encodeURIComponent(isbn13)}`))
+      expect(typeof data?.isbn13 === 'string' && 'reaction' in data, 'feedback.get')
+      return data
+    },
+
+    /** PUT /api/feedback/{isbn13} → 저장 · 바꿈 (같은 요청을 두 번 보내도 결과가 같음) */
+    async putFeedback(isbn13: string, req: FeedbackPutRequest): Promise<FeedbackResponse> {
+      const data = await call(() => client.put<FeedbackResponse>(`/api/feedback/${encodeURIComponent(isbn13)}`, req))
+      expect(typeof data?.isbn13 === 'string' && typeof data.reaction === 'string', 'feedback.put')
+      return data
+    },
+
+    /** DELETE /api/feedback/{isbn13} → 취소 (반응이 없어도 성공) */
+    async deleteFeedback(isbn13: string): Promise<void> {
+      await call(() => client.delete(`/api/feedback/${encodeURIComponent(isbn13)}`))
     },
   }
 }

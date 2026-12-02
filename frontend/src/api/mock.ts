@@ -19,6 +19,8 @@ import type {
   BookshelfResponse,
   ClarifyRequest,
   ClarifyResponse,
+  FeedbackPutRequest,
+  FeedbackResponse,
   Holding,
   Library,
   LoginRequest,
@@ -501,7 +503,67 @@ export async function withdraw(req: WithdrawRequest): Promise<void> {
   await checkMockPassword(account, req.password ?? '')
   accounts.delete(loginId)
   bookshelves.delete(loginId)
+  feedbacks.delete(loginId) // L11.2: 탈퇴하면 반응도 함께 지움 (진짜 서버의 CASCADE 흉내)
   currentLoginId = null
+}
+
+// ---------------------------------------------------------------------------
+// 추천 반응 L11.2: 진짜 서버(routers/feedback.py)와 같은 규칙 · 같은 종류의 오류
+//   - 회원 전용(401) · 없는 책 404 · 회원별로 따로 · 페이지를 다시 열면 모두 사라짐 (메모리)
+//   - ?mock_feedback=fail · load_fail · slow 로 반응 요청만 바꿔 볼 수 있음 (mockOptions.ts)
+// ---------------------------------------------------------------------------
+
+/** 회원(아이디) → (책 번호 → 반응) */
+const feedbacks = new Map<string, Map<string, { reaction: FeedbackPutRequest['reaction']; displayed_rank: number | null }>>()
+
+const REACTIONS = ['negative', 'neutral', 'positive']
+
+/** 진짜 서버처럼: 형식이 틀리거나 없는 책이면 404 */
+function requireBook(isbn13: string): void {
+  const book = /^[0-9]{13}$/.test(isbn13) ? allBooks().find((b) => b.isbn13 === isbn13) : undefined
+  if (!book) throw new ApiError('not_found', 404, '책을 찾을 수 없습니다')
+}
+
+/** 저장 · 취소만 일부러 늦게 / 실패 (?mock_feedback=slow · fail) */
+async function simulateFeedbackChange(operation: 'putFeedback' | 'deleteFeedback'): Promise<void> {
+  const { feedback } = currentMockOptions()
+  if (feedback === 'slow') await new Promise((resolve) => setTimeout(resolve, 2000))
+  await simulate(operation)
+  if (feedback === 'fail') throw new ApiError('server', 500, `[mock] ${operation} 일부러 실패: mock_feedback=fail`)
+}
+
+/** GET /api/feedback/{isbn13} 흉내 */
+export async function getFeedback(isbn13: string): Promise<FeedbackResponse> {
+  await simulate('getFeedback')
+  if (currentMockOptions().feedback === 'load_fail') {
+    throw new ApiError('server', 500, '[mock] getFeedback 일부러 실패: mock_feedback=load_fail')
+  }
+  const loginId = requireLogin()
+  requireBook(isbn13)
+  const saved = feedbacks.get(loginId)?.get(isbn13)
+  return { isbn13, reaction: saved?.reaction ?? null, displayed_rank: saved?.displayed_rank ?? null }
+}
+
+/** PUT /api/feedback/{isbn13} 흉내 (값 검사도 진짜와 같게: 반응 3가지 · 순위는 1~5 정수나 null) */
+export async function putFeedback(isbn13: string, req: FeedbackPutRequest): Promise<FeedbackResponse> {
+  await simulateFeedbackChange('putFeedback')
+  const loginId = requireLogin()
+  requireBook(isbn13)
+  const rank = req.displayed_rank
+  if (!REACTIONS.includes(req.reaction) || (rank !== null && !(Number.isInteger(rank) && rank >= 1 && rank <= 5))) {
+    throw new ApiError('validation', 422, '[mock] 반응 값 규칙 위반')
+  }
+  const mine = feedbacks.get(loginId) ?? new Map()
+  mine.set(isbn13, { reaction: req.reaction, displayed_rank: rank })
+  feedbacks.set(loginId, mine)
+  return { isbn13, reaction: req.reaction, displayed_rank: rank }
+}
+
+/** DELETE /api/feedback/{isbn13} 흉내 (없어도 성공) */
+export async function deleteFeedback(isbn13: string): Promise<void> {
+  await simulateFeedbackChange('deleteFeedback')
+  const loginId = requireLogin()
+  feedbacks.get(loginId)?.delete(isbn13)
 }
 
 // ---------------------------------------------------------------------------

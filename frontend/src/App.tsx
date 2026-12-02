@@ -93,7 +93,8 @@ type MainScreen =
   // reason: 결과 카드에서 넘겨받은 추천 이유 (상세 API에는 없어서 결과 화면에서 같이 가져온다)
   // request: 결과 화면에서 왔으면 그 검색, 내 책장에서 왔으면 null (돌아갈 곳이 내 책장)
   // round (L11.1): 결과 화면의 2번째 이상 회차에서 왔으면 그 회차 (돌아갈 때 넘겨줌)
-  | { name: 'detail'; request: RecommendRequest | null; isbn13: string; reason: string; round?: ResultsRound | null }
+  // rank (L11.2): 결과 화면에서 몇 번째 카드였는지 (1~5, 반응 버튼이 함께 저장). 내 서재에서 왔으면 없음
+  | { name: 'detail'; request: RecommendRequest | null; isbn13: string; reason: string; round?: ResultsRound | null; rank?: number | null }
   | { name: 'bookshelf' }
   // L3: 내 정보
   | { name: 'myinfo' }
@@ -189,6 +190,8 @@ function App() {
   const [shelfIsbns, setShelfIsbns] = useState<string[] | null>(null) // 내 책장에 담은 책 번호들 (모르면 null)
   const [savingIsbns, setSavingIsbns] = useState<ReadonlySet<string>>(new Set()) // 담기·빼기 요청 중인 책
   const [savePrompt, setSavePrompt] = useState<string | null>(null) // 로그인 전에 ♡를 누른 책 (안내 상자 표시 중)
+  // L11.2: 로그인 전에 반응 버튼을 누름 (안내 상자 표시 중). ♡ 와 달리 로그인 뒤 이어서 저장하지 않으므로 책 번호는 필요 없음
+  const [reactionPrompt, setReactionPrompt] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(() =>
     googleArrival.result === 'failed' ? GOOGLE_FAILED_NOTICE : null,
   ) // 화면 위 알림
@@ -207,8 +210,20 @@ function App() {
   function go(next: Screen) {
     setNotice(null)
     setSavePrompt(null)
+    setReactionPrompt(false)
     setScreen(next)
   }
+
+  /** L11.2: 로그인 전에 반응 버튼을 누름 → 반응 안내 상자 (♡ 안내 상자는 닫아서 하나만 보이게) */
+  const showReactionPrompt = useCallback(() => {
+    setSavePrompt(null)
+    setReactionPrompt(true)
+  }, [])
+
+  /** L11.2: 반응 저장 · 취소 실패 알림 (null = 지우기) */
+  const handleReactionNotice = useCallback((text: string | null) => {
+    setNotice(text ? { text, tone: 'error' } : null)
+  }, [])
 
   /** 내 책장 번호 목록을 서버에서 다시 받아 오기 (실패해도 화면은 그대로, 권수만 안 보임) */
   const refreshShelf = useCallback(() => {
@@ -304,6 +319,7 @@ function App() {
     if (savingIsbns.has(isbn13)) return
     setNotice(null)
     if (!user) {
+      setReactionPrompt(false) // L11.2: 안내 상자는 하나만
       setSavePrompt(isbn13)
       return
     }
@@ -405,6 +421,7 @@ function App() {
       setShelfIsbns(null)
       setNotice(null)
       setSavePrompt(null)
+      setReactionPrompt(false)
     } catch {
       // 서버에 닿지 못하면 서버 쪽 로그인이 남아 있을 수 있으므로, 화면도 로그인 상태로 둔다
       setNotice({ text: '로그아웃하지 못했어요. 잠시 후 다시 시도해 주세요.', tone: 'error' })
@@ -559,6 +576,17 @@ function App() {
             focusOnShow
           />
         )}
+        {/* L11.2: 로그인 전에 반응 버튼을 눌렀을 때 (저장하지 않음. 로그인하면 상세로 돌아와 다시 누르면 됨) */}
+        {reactionPrompt && (
+          <LoginRequired
+            title="반응을 남기려면 로그인이 필요해요"
+            description="로그인하거나 가입한 뒤 다시 눌러 주세요."
+            onLogin={() => goAuth('login')}
+            onSignup={() => goAuth('signup')}
+            onClose={() => setReactionPrompt(false)}
+            focusOnShow
+          />
+        )}
 
         {screen.name === 'search' && (
           <SearchPage
@@ -585,7 +613,7 @@ function App() {
             key={searchId}
             request={screen.request}
             initialRound={screen.round}
-            onSelect={(isbn13, reason, round) => go({ name: 'detail', request: screen.request, isbn13, reason, round })}
+            onSelect={(isbn13, reason, round, rank) => go({ name: 'detail', request: screen.request, isbn13, reason, round, rank })}
             onBack={goSearch}
             onSearchAllGenres={() => goResults({ ...screen.request, genre: null })}
             onReselectPreferences={() => openPreferences(null)}
@@ -610,6 +638,11 @@ function App() {
             saved={savedIsbns.has(screen.isbn13)}
             saving={savingIsbns.has(screen.isbn13)}
             onToggleSave={toggleSave}
+            rank={screen.rank ?? null}
+            loggedIn={user !== null}
+            onReactionLoginRequired={showReactionPrompt}
+            onSessionExpired={handleSessionExpired}
+            onReactionNotice={handleReactionNotice}
           />
         )}
 

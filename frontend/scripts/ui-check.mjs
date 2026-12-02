@@ -2444,6 +2444,216 @@ try {
   ok('[로그인] ?mock_fail=server: 로그인 확인 실패 → 로그인 전 헤더, 검색 화면 그대로', await waitFor(`!!document.querySelector('#query') && ${headerIs(LOGGED_OUT)}`))
 
   // =====================================================================
+  // L11.2 추천 반응 버튼 (3단계에서 새로 추가. 위의 기존 점검은 그대로)
+  //   - 가짜(mock): 페이지를 다시 열면 가짜 반응이 모두 사라지므로 점검끼리 영향 없음
+  //   - 실제(real): 반응 · 로그인 확인 응답을 브라우저 안에서 가짜로 바꿔치기 → 서버 DB 에는 아무것도 쓰지 않음
+  // =====================================================================
+  const REACTION_NAMES = ['별로예요', '보통이에요', '좋아요']
+  const pressedNow = `JSON.stringify([...document.querySelectorAll('.reaction-button')].map(b => b.getAttribute('aria-pressed')))`
+  /** 별로예요 · 보통이에요 · 좋아요 순서의 눌림 상태가 이것과 같은지 */
+  const pressedIs = (list) => `(${pressedNow} === ${JSON.stringify(JSON.stringify(list))})`
+  const NONE = ['false', 'false', 'false']
+  /** 반응 버튼 3개가 있고 모두 누를 수 있음 (불러오기 · 보내기가 끝남) */
+  const reactionsReady = `(document.querySelectorAll('.reaction-button').length === 3 && [...document.querySelectorAll('.reaction-button')].every(b => !b.disabled))`
+  const pressReaction = (label) =>
+    ev(`(() => { const b = [...document.querySelectorAll('.reaction-button')].find(x => x.title === ${JSON.stringify(label)}); if (!b) return false; b.click(); return true })()`)
+  const axReactions = async () => (await axButtons('')).filter((b) => REACTION_NAMES.includes(b.name))
+  /** 주소를 열고 (회원이면 로그인한 뒤) '모험' 검색 → index 번째 카드의 상세 */
+  async function reactionDetail(url, { login = false, index = 0, width = 1280 } = {}) {
+    await viewport(width, width < 600 ? 812 : 900)
+    await go(url)
+    if (login) {
+      await mockLogin()
+      await waitFor(userButtonIs('[샘플] 독자'))
+    }
+    await search('모험', 'question')
+    await waitFor(`document.querySelectorAll('.card').length === 3`)
+    await ev(`document.querySelectorAll('.card')[${index}].click(), true`)
+    await waitFor(`!!document.querySelector('.detail-title')`)
+    return waitFor(reactionsReady)
+  }
+
+  // ----- 비회원 -----
+  await reactionDetail(MOCK)
+  ok(
+    '[L11.2] 비회원 상세(1280): ♡ 바로 옆 한 줄(.detail-actions)에 반응 버튼 3개 (별로예요 → 보통이에요 → 좋아요), 모두 눌림 아님, 묶음 이름 "이 책 평가", 아이콘은 낭독기에서 숨김',
+    await ev(`(() => {
+      const row = document.querySelector('.detail-actions'), save = row?.querySelector('.detail-save'), group = row?.querySelector('.reaction-group[role=group]')
+      const buttons = [...document.querySelectorAll('.reaction-button')]
+      if (!save || !group || buttons.length !== 3) return false
+      const s = save.getBoundingClientRect(), g = group.getBoundingClientRect()
+      const sameRow = Math.abs((s.top + s.bottom) / 2 - (g.top + g.bottom) / 2) <= 4 && s.right <= g.left
+      return sameRow && group.getAttribute('aria-label') === '이 책 평가'
+        && JSON.stringify(buttons.map(b => b.title)) === '["별로예요","보통이에요","좋아요"]'
+        && buttons.every(b => b.getAttribute('aria-pressed') === 'false' && b.querySelector('svg')?.getAttribute('aria-hidden') === 'true')
+    })()`),
+  )
+  const axGuest = await axReactions()
+  ok(
+    '[L11.2] 낭독기 이름: "별로예요" · "보통이에요" · "좋아요" (모두 눌림 아님)',
+    JSON.stringify(axGuest) === JSON.stringify(REACTION_NAMES.map((name) => ({ name, pressed: 'false' }))),
+    JSON.stringify(axGuest),
+  )
+  await shot('60_reaction_guest_1280')
+  await pressReaction('좋아요')
+  ok(
+    '[L11.2] 비회원이 좋아요 → "반응을 남기려면 로그인이 필요해요" 안내만 (눌림 없음 · 상세 그대로)',
+    (await waitFor(`document.querySelector('.login-required')?.textContent.includes('반응을 남기려면 로그인이 필요해요')`)) &&
+      (await ev(`${pressedIs(NONE)} && !!document.querySelector('.detail-title')`)),
+  )
+  await ev(`document.querySelector('.detail-save').click(), true`)
+  ok(
+    '[L11.2] 그 상태에서 ♡ → 안내 상자는 ♡ 것 하나만 (두 상자가 겹쳐 보이지 않음)',
+    await waitFor(`document.querySelectorAll('.login-required').length === 1 && document.querySelector('.login-required').textContent.includes('내 서재에 담으려면 로그인이 필요해요')`),
+  )
+  await ev(`document.querySelector('.login-required button.link-button')?.click(), true`) // 닫기
+  await pressReaction('좋아요')
+  await waitFor(`document.querySelector('.login-required')?.textContent.includes('반응을 남기려면')`)
+  await clickText('.login-required button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  await setInput('#login-id', 'sample01')
+  await setInput('#login-password', 'sample1234')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  ok(
+    '[L11.2] 안내에서 로그인 → 상세로 돌아옴, 자동으로 저장하지 않음 (모두 눌림 아님 · 알림 없음)',
+    (await waitFor(`!!document.querySelector('.detail-title') && ${userButtonIs('[샘플] 독자')} && ${reactionsReady}`)) &&
+      (await ev(`${pressedIs(NONE)} && !document.querySelector('.app-notice')`)),
+  )
+
+  // ----- 회원: 저장 · 바꿈 · 취소 · 다시 열면 불러오기 -----
+  await pressReaction('좋아요')
+  ok('[L11.2] 회원이 좋아요 → 좋아요만 눌림', await waitFor(`${reactionsReady} && ${pressedIs(['false', 'false', 'true'])}`))
+  const axLiked = await axReactions()
+  ok(
+    '[L11.2] 낭독기: "좋아요"만 눌림으로 읽힘',
+    JSON.stringify(axLiked) === JSON.stringify([{ name: '별로예요', pressed: 'false' }, { name: '보통이에요', pressed: 'false' }, { name: '좋아요', pressed: 'true' }]),
+    JSON.stringify(axLiked),
+  )
+  await shot('61_reaction_liked_1280')
+  await pressReaction('별로예요')
+  ok('[L11.2] 다른 버튼(별로예요) → 바꿈: 별로예요만 눌림', await waitFor(`${reactionsReady} && ${pressedIs(['true', 'false', 'false'])}`))
+  await pressReaction('별로예요')
+  ok('[L11.2] 같은 버튼을 다시 → 취소: 모두 눌림 아님', await waitFor(`${reactionsReady} && ${pressedIs(NONE)}`))
+  await pressReaction('보통이에요')
+  await waitFor(`${reactionsReady} && ${pressedIs(['false', 'true', 'false'])}`)
+  await clickText('.link-button', '결과로 돌아가기')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  await ev(`document.querySelectorAll('.card')[0].click(), true`)
+  ok('[L11.2] 결과로 갔다가 같은 책 상세를 다시 열면 내 반응(보통이에요)을 불러옴', await waitFor(`!!document.querySelector('.detail-title') && ${reactionsReady} && ${pressedIs(['false', 'true', 'false'])}`))
+  await ev(`document.querySelector('.detail-save').click(), true`)
+  ok(
+    '[L11.2] 반응과 ♡ 는 따로: ♡ → 담김, 반응은 그대로',
+    await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 서재에 담김' && ${pressedIs(['false', 'true', 'false'])}`),
+  )
+  await clickText('.site-header button', '내 서재')
+  await waitFor(`document.querySelectorAll('.shelf-row').length === 1`)
+  await clickText('.shelf-row button', '상세 보기')
+  ok('[L11.2] 내 서재에서 연 상세에도 같은 반응 버튼 · 내 반응(보통이에요)', await waitFor(`!!document.querySelector('.detail-title') && ${reactionsReady} && ${pressedIs(['false', 'true', 'false'])}`))
+  await clickText('.site-header button', '로그아웃')
+  ok('[L11.2] 상세에서 로그아웃 → 반응 표시가 사라짐 (모두 눌림 아님)', await waitFor(`${headerIs(LOGGED_OUT)} && ${reactionsReady} && ${pressedIs(NONE)}`))
+
+  // ----- 실패 · 보내는 중 · 불러오기 실패 -----
+  await reactionDetail(MOCK + '?mock_feedback=fail', { login: true })
+  await pressReaction('좋아요')
+  ok(
+    '[L11.2] 저장 실패(?mock_feedback=fail) → 눌린 모양 없음(원래대로) + "반응을 저장하지 못했어요. 잠시 후 다시 시도해 주세요."(role=alert)',
+    (await waitFor(`document.querySelector('.app-notice[role=alert]')?.textContent === '반응을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.'`)) &&
+      (await waitFor(`${reactionsReady} && ${pressedIs(NONE)}`)),
+  )
+  await shot('62_reaction_failed_1280')
+  await ev(`document.querySelector('.detail-save').click(), true`)
+  ok(
+    '[L11.2] 반응이 실패해도 상세 · ♡ 는 그대로 (책 소개 · 소장 도서관 보임, ♡ → 담김)',
+    (await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 서재에 담김'`)) &&
+      (await ev(`!!document.querySelector('.detail-title') && document.querySelectorAll('.detail-box').length === 2`)),
+  )
+
+  await reactionDetail(MOCK + '?mock_feedback=slow', { login: true })
+  await pressReaction('좋아요')
+  ok(
+    '[L11.2] 보내는 동안(?mock_feedback=slow): 버튼 3개 모두 잠김 + 아직 눌림 아님 (성공 전에는 성공처럼 보이지 않음)',
+    await waitFor(`[...document.querySelectorAll('.reaction-button')].every(b => b.disabled) && ${pressedIs(NONE)}`, 1500),
+  )
+  await pressReaction('별로예요') // 잠긴 동안 누름 → 무시돼야 함
+  ok('[L11.2] 잠긴 동안 다른 버튼을 눌러도 무시 → 끝나면 좋아요만 눌림', await waitFor(`${reactionsReady} && ${pressedIs(['false', 'false', 'true'])}`, 6000))
+
+  await reactionDetail(MOCK + '?mock_feedback=load_fail', { login: true })
+  ok(
+    '[L11.2] 내 반응 불러오기 실패(?mock_feedback=load_fail) → 조용히 "고른 것 없음" (알림 없음 · 상세 그대로)',
+    await ev(`${pressedIs(NONE)} && !document.querySelector('.app-notice') && !!document.querySelector('.detail-title')`),
+  )
+  await pressReaction('좋아요')
+  ok('[L11.2] 불러오기가 실패해도 누르면 저장됨 (좋아요만 눌림)', await waitFor(`${reactionsReady} && ${pressedIs(['false', 'false', 'true'])}`))
+
+  // ----- 375px -----
+  await reactionDetail(MOCK, { login: true, width: 375 })
+  await pressReaction('좋아요')
+  await waitFor(`${reactionsReady} && ${pressedIs(['false', 'false', 'true'])}`)
+  await noHScroll('[L11.2] 상세 (♡ + 반응 버튼)', 375)
+  ok(
+    '[L11.2] 375px: 반응 버튼 3개가 화면 안 · ♡ 와 겹치지 않음 · 버튼끼리도 겹치지 않음 · 누를 크기(40px)',
+    await ev(`(() => {
+      const s = document.querySelector('.detail-save').getBoundingClientRect()
+      const bs = [...document.querySelectorAll('.reaction-button')].map(b => b.getBoundingClientRect())
+      const apart = (a, b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5
+      return bs.length === 3 && bs.every(b => b.left >= 0 && b.right <= 375 && b.width >= 40 && b.height >= 40 && apart(b, s))
+        && apart(bs[0], bs[1]) && apart(bs[1], bs[2]) && apart(bs[0], bs[2])
+    })()`),
+  )
+  await shot('63_reaction_375')
+  await viewport(1280)
+
+  // ----- 실제(real) 화면: 보내는 요청 모양 (응답은 브라우저 안에서 가짜로 → DB 에 쓰지 않음) -----
+  //   로그인 확인(/api/auth/me)도 가짜 회원으로 바꿔치기 → 진짜 계정을 만들지 않음
+  const feedbackCalls = []
+  const JSON_HEADERS = [{ name: 'Content-Type', value: 'application/json' }]
+  const fakeFeedback = async (m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const { requestId, request } = m.params
+    const path = new URL(request.url).pathname
+    const reply = (code, data) =>
+      send('Fetch.fulfillRequest', { requestId, responseCode: code, responseHeaders: JSON_HEADERS, body: Buffer.from(data === null ? '' : JSON.stringify(data), 'utf8').toString('base64') })
+    if (path === '/api/auth/me') return reply(200, { user: { login_id: 'uicheck01', nickname: '점검회원' } })
+    if (path === '/api/bookshelf' && request.method === 'GET') return reply(200, { books: [] })
+    if (path.startsWith('/api/feedback/')) {
+      const isbn13 = decodeURIComponent(path.slice('/api/feedback/'.length))
+      feedbackCalls.push({ method: request.method, isbn13, body: request.postData ?? null })
+      if (request.method === 'GET') return reply(200, { isbn13, reaction: null, displayed_rank: null })
+      if (request.method === 'PUT') {
+        const body = JSON.parse(request.postData ?? '{}')
+        return reply(200, { isbn13, reaction: body.reaction, displayed_rank: body.displayed_rank })
+      }
+      if (request.method === 'DELETE') return reply(204, null)
+    }
+    return send('Fetch.continueRequest', { requestId })
+  }
+  eventHandlers.push(fakeFeedback)
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/auth/me' }, { urlPattern: '*/api/bookshelf' }, { urlPattern: '*/api/feedback/*' }] })
+  await go(REAL)
+  await waitFor(userButtonIs('점검회원'))
+  await search('모험', 'question')
+  const realCards = await waitFor(`document.querySelectorAll('.card').length >= 2`, 15000)
+  await ev(`document.querySelectorAll('.card')[1].click(), true`)
+  await waitFor(`!!document.querySelector('.detail-title') && ${reactionsReady}`, 10000)
+  const realIsbn = ((await texts('.detail-meta'))[0] ?? '').match(/ISBN (\d{13})/)?.[1]
+  await pressReaction('좋아요')
+  await waitFor(`${reactionsReady} && ${pressedIs(['false', 'false', 'true'])}`)
+  await pressReaction('좋아요')
+  await waitFor(`${reactionsReady} && ${pressedIs(NONE)}`)
+  const sent = feedbackCalls.filter((c) => c.method !== 'GET')
+  ok(
+    '[L11.2][real] 결과 2번째 카드의 상세: 불러오기 GET → 좋아요 PUT {"reaction":"positive","displayed_rank":2} → 다시 누르면 DELETE (모두 그 책 번호)',
+    realCards && !!realIsbn &&
+      feedbackCalls.some((c) => c.method === 'GET' && c.isbn13 === realIsbn) &&
+      sent.length === 2 &&
+      sent[0].method === 'PUT' && sent[0].isbn13 === realIsbn && JSON.stringify(JSON.parse(sent[0].body)) === '{"reaction":"positive","displayed_rank":2}' &&
+      sent[1].method === 'DELETE' && sent[1].isbn13 === realIsbn,
+    JSON.stringify({ realIsbn, feedbackCalls }),
+  )
+  await send('Fetch.disable')
+  eventHandlers.splice(eventHandlers.indexOf(fakeFeedback), 1)
+
+  // =====================================================================
   // 구글 로그인 L2 (5단계에서 새로 추가. 위의 기존 점검은 그대로)
   //   - 가짜(mock)에서는 구글 사용 여부가 항상 false → 버튼 없음
   //   - 구글에서 돌아온 뒤의 처리(?google=ok|failed)는 주소만 바꿔서 확인 (진짜 구글에 가지 않음)
