@@ -152,10 +152,11 @@ export function SignupPage({ onSuccess, onGoLogin, googleEnabled, onGoogleStart 
             error={shown('confirm')}
           />
 
-          {/* 개인정보 안내 (작업지시서 3-7. ※ 최종 문구는 팀 회의에서 확정) */}
+          {/* 개인정보 안내 (작업지시서 3-7. ※ 최종 문구는 팀 회의에서 확정)
+              L11.2: 회원이 남긴 추천 반응도 저장하므로 "추천 반응"을 더함 (안 바꾸면 사실과 다른 안내, 결정기록 L11.2 ⑦) */}
           <div className="auth-notice" id="signup-notice">
-            읽어볼래는 아이디, 닉네임, 암호화된 비밀번호, 내 서재 목록만 저장해요. 이메일과 전화번호는 받지
-            않아요.
+            읽어볼래는 아이디, 닉네임, 암호화된 비밀번호, 내 서재 목록, 추천 반응만 저장해요. 이메일과 전화번호는
+            받지 않아요.
           </div>
           <label className="checkbox-line">
             <input

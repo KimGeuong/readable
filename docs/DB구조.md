@@ -181,7 +181,7 @@
 - 구글로 처음 들어오면 `users`에 아이디·비밀번호가 빈 회원이 새로 생기고, 이 표에 한 줄이 생깁니다. 아이디 계정과 자동으로 합치지 않습니다.
 
 ### 회원을 지우면? (ON DELETE CASCADE)
-- `sessions`, `bookshelf`, `oauth_accounts`의 `user_id`에는 **"같이 삭제"** 규칙이 있습니다. 회원 줄을 지우면 그 회원의 로그인 상태·책장·구글 연결 줄을 DB가 함께 지웁니다.
+- `sessions`, `bookshelf`, `oauth_accounts`(L11.2 부터 `recommendation_feedback` 도)의 `user_id`에는 **"같이 삭제"** 규칙이 있습니다. 회원 줄을 지우면 그 회원의 로그인 상태·책장·구글 연결 줄을 DB가 함께 지웁니다.
 - ~~회원 탈퇴 기능은 아직 없지만(후속 작업), 탈퇴할 때 개인 정보가 남지 않게 미리 걸어 두었습니다.~~ → **L7(11/30)에서 회원 탈퇴(`POST /api/auth/withdraw`)가 이 규칙을 씁니다**: `users` 한 줄만 지우면 세션(모든 기기) · 책장 · 구글 연결이 함께 지워집니다. 탈퇴 뒤 네 표 0줄인지 테스트로 확인 (`docs/L7_보안점검표.md`). **표 · 칸은 바꾸지 않았습니다.**
 - L7 비밀번호 변경 · 탈퇴의 "현재 비밀번호 틀림"은 로그인과 같은 `users.failed_login_count` · `locked_until` 칸에 셉니다 (새 칸 없음)
 - 책(`books`)에는 이 규칙이 없습니다. 책은 지우는 일이 없습니다.
@@ -312,6 +312,27 @@ PM v3 수요 CSV(`demand_scores_LOW_by_genre_STAGING_REVIEW_ONLY.csv`)와 **같�
 - 부르기 **전에** `UPDATE … SET call_count = call_count + 1 WHERE day = 오늘 AND call_count < 상한` 으로 올림 → 바뀐 줄이 0 이면 상한이라 부르지 않음. 동시에 와도 상한을 넘지 않음
 - 상한 = `.env` 의 `DATA4LIBRARY_DAILY_LIMIT` (비면 400). 정보나루 하루 한도: 서버 IP 미등록 500 · 등록 30,000
 
+## 14. `recommendation_feedback` — 추천 반응 (L11.2, 12/03)
+
+도서 상세 화면의 "별로예요 / 보통이에요 / 좋아요"(API명세 14장). **회원 전용**, 기존 표는 바꾸지 않고 **새 표만 추가**했습니다 (`create_tables`로만 생김, 서버를 켜는 것만으로는 생기지 않음).
+
+| 칸 | 형식 | 비어도 됨? | 뜻 | 예 |
+|---|---|---|---|---|
+| `id` 🔑 | 정수 (자동) | — | 자동 번호 | `1` |
+| `user_id` 🔗 | 정수 | 아니오 | 누가 → `users.id` (**같이 삭제**) | `3` |
+| `isbn13` 🔗 | 글자(13) | 아니오 | 어느 책 → `books.isbn13` (삭제 규칙 없음, 내 서재와 같음) | `9790000000001` |
+| `reaction` | 글자(10) | 아니오 | `negative` · `neutral` · `positive` 만 (CHECK) | `positive` |
+| `displayed_rank` | 작은 정수 | 예 | 결과 화면에서 몇 번째였는지 1~5 (CHECK). 내 서재에서 연 상세면 비움 | `2` |
+| `recommender` | 글자(20) | 아니오 | 누른 때 서버의 추천 방식 (`RECOMMENDER`) | `ml_mock` |
+| `dataset_version` | 글자(50) | 예 | 누른 때 그 책의 데이터 판 ([샘플] 책은 비움) | `book-master-sha256-…` |
+| `created_at` | 시각(UTC) | 아니오 | 처음 누른 시각 | |
+| `updated_at` | 시각(UTC) | 아니오 | 마지막으로 바꾼 시각 | |
+
+- (`user_id`, `isbn13`) 두 칸을 합쳐 **중복 금지** (`uq_feedback_user_isbn`) → 같은 책에 회원 1명당 한 줄. 동시에 두 번 눌러도 한 줄
+- 다른 버튼을 누르면 그 줄을 바꾸고(순위 · 추천 방식 · 데이터 판도 마지막 값으로), 같은 버튼을 다시 누르면 줄을 지움
+- **저장하지 않는 것**: 검색 문장 · 취향 선택값 · IP · 브라우저 정보
+- 추천 순위 · 점수에는 쓰지 않음. 집계는 `python -m scripts.feedback_summary`(읽기만, 회원 · 책 정보 출력 없음)
+
 ---
 
 ## 표끼리 연결
@@ -344,7 +365,9 @@ users (회원) ◀──── sessions.user_id        (로그인 상태, 같이
      ▲ ◀──────── oauth_accounts.user_id  (구글 계정 연결, 같이 삭제)
      ▲
      └──────── bookshelf (내 책장) ────────▶ books.isbn13
-               user_id + isbn13 (같이 삭제)
+     ▲         user_id + isbn13 (같이 삭제)
+     └──────── recommendation_feedback (추천 반응, L11.2) ──▶ books.isbn13
+               user_id (같이 삭제) · (user_id, isbn13) 중복 금지
 ```
 
 | 연결 | 관계 | 쉬운 말 |
@@ -360,6 +383,8 @@ users (회원) ◀──── sessions.user_id        (로그인 상태, 같이
 | `genre_demand_scores.isbn13` → `books.isbn13` | 외래키 (같이 삭제) | 책 1권에 장르마다 한 줄 (L6) |
 | `book_tags.isbn13` → `books.isbn13` | 외래키 (같이 삭제) | 책 1권에 태그마다 한 줄 (L9) |
 | `book_availability.isbn13` ~ `books.isbn13` | 번호만 같음 (외래키 없음) | 책 1권 · 도서관 1곳에 대출 상태 한 줄 (L10) |
+| `recommendation_feedback.user_id` → `users.id` | 외래키 (같이 삭제) | 탈퇴하면 그 회원의 반응도 사라진다 (L11.2) |
+| `recommendation_feedback.isbn13` → `books.isbn13` | 외래키 | 책 1권에 회원마다 반응 한 줄 (L11.2) |
 
 `holdings`가 도서관과 책을 이어주는 "다리" 역할을 합니다. 이런 관계를 다대다(N:M)라고 부릅니다.
 

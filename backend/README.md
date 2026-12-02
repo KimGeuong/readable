@@ -277,6 +277,26 @@ Azure VM(Ubuntu) 배포 순서는 [docs/VM배포메모.md](../docs/VM배포메�
    - 같은 결과를 한 번 더 열어도 `availability_call_counts` 의 오늘 숫자가 늘지 않으면 정상 (12시간 캐시. 위 "설정"의 psql 명령)
 5. **끄기**: `.env` 의 `DATA4LIBRARY_API_KEY=` 를 비우고 `--force-recreate api` (표 · 데이터는 그대로, 화면은 "상태 확인 불가")
 
+### VM 배포 때 할 일 — 추천 반응 버튼 (L11.2)
+
+1. **새 코드 반영**: `docker compose up -d --build` (api · 프론트 모두)
+2. **새 표 만들기** (처음 한 번, 서버를 켜는 것만으로는 안 생김): `docker compose exec api python -m scripts.create_tables`
+   - 출력에 `새로 만든 표: recommendation_feedback` (두 번째부터는 "없음"). 기존 표 · 데이터는 그대로
+   - 표를 만들기 전에 반응 버튼을 누르면 저장이 실패하고 화면에 "반응을 저장하지 못했어요" (상세 · ♡ · 추천은 그대로)
+3. **확인**: 회원으로 로그인 → 추천 결과에서 책 상세 → 좋아요 · 별로예요 등을 몇 개 누름 → 아래 집계
+4. **집계 (읽기만, DB 에 쓰지 않음)**: `docker compose exec api python -m scripts.feedback_summary`
+   ```
+   추천 반응 집계 (읽기 전용)
+   전체 3건
+     좋아요(positive) 2건 66.7%
+     보통이에요(neutral) 0건 0.0%
+     별로예요(negative) 1건 33.3%
+   recommender 별
+     ml_mock 전체 3 · 좋아요 2 · 보통이에요 0 · 별로예요 1
+   ```
+   - 회원 번호 · 아이디 · 책 번호는 나오지 않음 (숫자만). 반응이 없으면 "아직 반응이 없어요"
+   - 내 PC: `.venv\Scripts\python -m scripts.feedback_summary` (backend 폴더에서)
+
 ## 폴더 구조
 ```
 backend/
@@ -285,11 +305,11 @@ backend/
     schemas.py     요청/응답 데이터 모양 (Pydantic)
     config.py      .env 에서 설정 읽기
     db.py          DB 연결 준비
-    models.py      DB 표 정의 (SQLAlchemy). 책·도서관 4개 + 로그인용 3개(users, sessions, bookshelf) + 구글 연결 1개 + 수요 점수 2개(demand_scores L4, genre_demand_scores L6). L6: books 에 실데이터 칸 8개 추가, L8: 장르 버튼 칸 major_genre_ids_json 추가
+    models.py      DB 표 정의 (SQLAlchemy). 책·도서관 4개 + 로그인용 3개(users, sessions, bookshelf) + 구글 연결 1개 + 수요 점수 2개(demand_scores L4, genre_demand_scores L6). L6: books 에 실데이터 칸 8개 추가, L8: 장르 버튼 칸 major_genre_ids_json 추가, L11.2: 추천 반응 recommendation_feedback
     clock.py       시간 도우미 (지금 UTC 시각, DB에서 꺼낸 시각을 UTC로 맞추기)
     security.py    비밀번호 해시(Argon2id), 세션 값 만들기·해시(SHA-256)
     auth_crud.py   로그인용 DB 함수 (사용자, 세션, 실패 횟수·잠금, 내 책장)
-    origin_check.py 요청 출처 검사 (로그인·책장 API의 POST·DELETE)
+    origin_check.py 요청 출처 검사 (로그인·책장·추천 반응(L11.2) API의 POST·PUT·DELETE)
     log_filter.py  접속 로그에서 구글 로그인 주소의 ? 뒤(code·state) 가리기
     google_oauth.py 구글 로그인 계산 (state·PKCE·nonce, 구글 주소, 임시 쿠키, 토큰 교환, id_token 검사, 닉네임 정리)
     crud.py        DB 조회 함수 (책, 소장, 도서관)
@@ -307,7 +327,7 @@ backend/
     availability.py 대출 상태: 캐시 12시간 · 하루 상한(KST) · 재시도 1번 · 실패 10분 쉼 · 같은 ISBN 중복 합치기 · 전체 8초 (L10)
     search_store.py 같은 취향으로 다른 책 보기: 첫 추천 후보를 서버 메모리에 30분 · 최대 500개 · 잠금 · 최대 3번 (L11.1, 서버를 다시 켜면 비어서 시작)
     mock_data.py   [샘플] 가짜 데이터 (seed 스크립트와 테스트만 사용)
-    routers/       주소별 기능 (health, recommend, books, libraries, auth, bookshelf, google_auth, preferences, availability)
+    routers/       주소별 기능 (health, recommend, books, libraries, auth, bookshelf, google_auth, preferences, availability, feedback(L11.2 추천 반응))
   scripts/
     seed_sample.py [샘플] 데이터를 DB에 넣는 스크립트
     create_tables.py 없는 표만 만들고, 있는 표에는 없는 칸만 붙이는 스크립트 (데이터는 넣지 않음, L6 칸 붙이기)
@@ -316,6 +336,7 @@ backend/
     load_genre_demand_csv.py PM 통합 수요 파일 검사 · 책 표(장르 버튼)와 맞춰 줄 만들기 + genre_demand_scores 표 전체 교체 (L6 → L8)
     load_book_tags_csv.py PM 도서-태그 파일(17칸) 검사 · 태그 사전 대조 + book_tags 표 전체 교체 (L9)
     seed_literature_sample.py [샘플] 문학책 15권 + 가짜 수요 넣기 / --remove (시연용, 따로 실행할 때만, L4)
+    feedback_summary.py 추천 반응 집계 — 전체 · 반응별 · 추천 방식별 숫자만, 읽기만 (L11.2)
   tests/
     conftest.py    테스트 준비 (메모리 SQLite + 샘플 데이터)
     test_api.py    API 테스트
@@ -347,6 +368,8 @@ backend/
     test_library_api.py 정보나루 설정 · 새 표 2개 · 호출부 · 응답 검사 · Accept 406 · 키가 로그/오류에 없음 (가짜 정보나루 http.server) (L10)
     test_availability.py 대출 상태 API: 캐시 · 실패 때 이전 값 유지 · 10분 쉼 · 재시도 · 하루 상한 · 전체 8초 · 동시 요청 1번 · 추천 API 그대로 (L10)
     test_recommend_more.py 같은 취향으로 다른 책 보기: 5·5·2 · 4번째 거절 · 30분 · 500개 · 동시 20번 · 422/404 · 재시작 · 로그 · 가짜 AI 호출 0 · 장르 배분 · 이유 그대로 (L11.1)
+    test_feedback.py 추천 반응 표 · API: 저장 · 바꿈 · 취소 · 멱등 · 401/404/422 · 남의 것 못 봄 · 끼어든 저장도 한 줄 · 탈퇴 0줄 · 출처 403 · 추천 응답 그대로 (L11.2)
+    test_feedback_summary.py 추천 반응 집계 스크립트: 0건 · 건수 · 비율 · 추천 방식별 · 회원 · 책 정보 출력 없음 · DB 그대로 (L11.2)
     fixtures/      가짜 실데이터 CSV (ISBN 990…, 몇 줄). 실제 데이터 파일은 저장소에 넣지 않음
   Dockerfile          FastAPI 이미지 만드는 방법
   .dockerignore       이미지에서 뺄 파일 (.env, .venv, tests 등)

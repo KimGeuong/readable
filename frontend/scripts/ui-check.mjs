@@ -2339,6 +2339,12 @@ try {
   await ev(`document.querySelector('.auth-submit').click(), true`)
   ok('[회원가입] 빈 채로 가입하기 → 칸마다 오류 5개 + 첫 칸에 커서 + aria-invalid', await waitFor(`document.querySelectorAll('.field-error').length === 5 && document.activeElement?.id === 'signup-login-id' && document.activeElement.getAttribute('aria-invalid') === 'true'`))
   ok('[회원가입] 개인정보 안내 문구 (이메일·전화번호는 받지 않음)', (await texts('.auth-notice'))[0]?.includes('이메일과 전화번호는 받지 않아요.'))
+  // L11.2 4단계 새 점검: 추천 반응도 저장하므로 안내에 "추천 반응"이 들어가야 사실과 같음 (결정기록 L11.2 ⑦)
+  ok(
+    '[L11.2] 회원가입 개인정보 안내 = "읽어볼래는 아이디, 닉네임, 암호화된 비밀번호, 내 서재 목록, 추천 반응만 저장해요. 이메일과 전화번호는 받지 않아요."',
+    (await texts('.auth-notice'))[0] === '읽어볼래는 아이디, 닉네임, 암호화된 비밀번호, 내 서재 목록, 추천 반응만 저장해요. 이메일과 전화번호는 받지 않아요.',
+    (await texts('.auth-notice'))[0],
+  )
   await shot('21_signup_errors_1280')
   await setInput('#signup-login-id', 'Reader01')
   ok('[회원가입] 대문자 아이디 → 규칙 오류', (await texts('#signup-login-id-error'))[0] === '영어 소문자와 숫자로 4~20자를 입력해 주세요')
