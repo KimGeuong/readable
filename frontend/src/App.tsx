@@ -43,6 +43,9 @@
 //   L11.3 최근 본 책 (utils/recentBooks.ts, 브라우저 localStorage 에 최대 5권)
 //     기록: 상세가 책 정보를 받았을 때 (결과 · 내 서재 어디서 열었든. 없는 책은 기록 안 됨)
 //     지움: 로그아웃 성공 · 탈퇴 성공 · 세션 끝남(401) — 같은 PC 를 여러 사람이 쓰는 경우 (김경 결정 12/03)
+//     3단계: 오른쪽 아래 둥근 버튼 + 목록 팝업 (components/RecentBooks.tsx). 저장소를 못 쓰면 버튼 없음
+//       항목 → 상세(from='recent', 추천 이유 · 순위 없음) ──이전 화면으로 돌아가기──▶ 팝업을 연 화면
+//       다른 탭에서 바뀌면(storage 이벤트) 권수도 맞춘다
 //
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 // 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → 메뉴 탭(SiteTabs) → [알림] → 본문(main) → 꼬리말(SiteFooter)
@@ -85,7 +88,15 @@ import {
   type GoogleReturn,
 } from './utils/googleReturn.ts'
 import { togglePreference } from './utils/preferenceRules.ts'
-import { addRecentBook, clearRecentBooks } from './utils/recentBooks.ts'
+import {
+  addRecentBook,
+  clearRecentBooks,
+  isRecentStorageAvailable,
+  readRecentBooks,
+  RECENT_STORAGE_KEY,
+  type RecentBook,
+} from './utils/recentBooks.ts'
+import { RecentBooks } from './components/RecentBooks.tsx'
 
 /** 로그인·회원가입이 아닌 화면 (로그인에 성공하면 돌아갈 곳) */
 type MainScreen =
@@ -99,7 +110,16 @@ type MainScreen =
   // request: 결과 화면에서 왔으면 그 검색, 내 책장에서 왔으면 null (돌아갈 곳이 내 책장)
   // round (L11.1): 결과 화면의 2번째 이상 회차에서 왔으면 그 회차 (돌아갈 때 넘겨줌)
   // rank (L11.2): 결과 화면에서 몇 번째 카드였는지 (1~5, 반응 버튼이 함께 저장). 내 서재에서 왔으면 없음
-  | { name: 'detail'; request: RecommendRequest | null; isbn13: string; reason: string; round?: ResultsRound | null; rank?: number | null }
+  // back (L11.3): 최근 본 책 팝업에서 열었으면 그 팝업을 연 화면 (돌아갈 곳). 있으면 from='recent'
+  | {
+      name: 'detail'
+      request: RecommendRequest | null
+      isbn13: string
+      reason: string
+      round?: ResultsRound | null
+      rank?: number | null
+      back?: MainScreen | null
+    }
   | { name: 'bookshelf' }
   // L3: 내 정보
   | { name: 'myinfo' }
@@ -209,6 +229,25 @@ function App() {
   //   처음 한 번만 도는 useEffect 안에서 부르기 위해 사용 (함수를 의존 목록에 넣으면 그릴 때마다 effect 가 다시 돎)
   const finishGoogleLoginRef = useRef<(me: User | null) => Promise<void>>(async () => {})
 
+  // ---------- 최근 본 책 L11.3 ----------
+  const [recentEnabled] = useState(isRecentStorageAvailable) // 저장소를 쓸 수 있는지 (처음 한 번만 확인)
+  const [recentBooks, setRecentBooks] = useState<RecentBook[]>(readRecentBooks) // 둥근 버튼 권수 · 팝업 목록
+
+  // 다른 탭에서 목록이 바뀌면(storage 이벤트: 같은 사이트의 "다른" 탭이 저장소를 바꿨을 때 브라우저가 알려 줌) 다시 읽기
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === RECENT_STORAGE_KEY || e.key === null) setRecentBooks(readRecentBooks())
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
+  /** 최근 본 책 지우기: 저장소 + 화면 목록 (로그아웃 · 탈퇴 · 세션 끝남 · 팝업의 "모두 지우기") */
+  const clearRecent = useCallback(() => {
+    clearRecentBooks()
+    setRecentBooks([])
+  }, [])
+
   const savedIsbns = useMemo<ReadonlySet<string>>(() => new Set(shelfIsbns ?? []), [shelfIsbns])
 
   /** 화면 바꾸기 (알림·로그인 필요 안내는 지움) */
@@ -286,12 +325,12 @@ function App() {
   const handleSessionExpired = useCallback(() => {
     setUser(null)
     setShelfIsbns(null)
-    clearRecentBooks()
-  }, [])
+    clearRecent()
+  }, [clearRecent])
 
-  /** L11.3: 상세가 책 정보를 받음 → 최근 본 책 맨 앞에 */
+  /** L11.3: 상세가 책 정보를 받음 → 최근 본 책 맨 앞에 (권수도 바로) */
   const handleViewed = useCallback((book: { isbn13: string; title: string; cover_url?: string | null }) => {
-    addRecentBook(book)
+    setRecentBooks(addRecentBook(book))
   }, [])
 
   const handleShelfLoaded = useCallback((books: BookshelfBook[]) => {
@@ -416,6 +455,9 @@ function App() {
     if (resultsRequest) {
       // L3: 결과·상세(결과에서 연 것) → 돌아와서 결과 화면을 다시 만들 검색 내용도 저장
       saveGoogleReturn({ screen: 'results', isbn13, request: toGoogleReturnRequest(resultsRequest) })
+    } else if (main.name === 'detail' && main.back) {
+      // L11.3: 최근 본 책에서 연 상세는 돌아와서 그대로 만들 수 없음 → 검색 화면 (돌아갈 화면을 저장하지 않음)
+      saveGoogleReturn({ screen: 'search', isbn13, request: null })
     } else if (main.name === 'detail' || main.name === 'bookshelf') {
       // 내 책장에서 연 상세는 내 책장으로 (결정기록 11/25 L3 Q7)
       saveGoogleReturn({ screen: 'bookshelf', isbn13, request: null })
@@ -432,7 +474,7 @@ function App() {
       authChangedRef.current = true
       setUser(null)
       setShelfIsbns(null)
-      clearRecentBooks() // L11.3: 로그아웃에 성공했을 때만 (실패하면 로그인 상태 그대로라 남겨 둠)
+      clearRecent() // L11.3: 로그아웃에 성공했을 때만 (실패하면 로그인 상태 그대로라 남겨 둠)
       setNotice(null)
       setSavePrompt(null)
       setReactionPrompt(false)
@@ -454,7 +496,7 @@ function App() {
     setUser(null)
     setShelfIsbns(null)
     setSavePrompt(null)
-    clearRecentBooks() // L11.3: 탈퇴하면 최근 본 책도 지움
+    clearRecent() // L11.3: 탈퇴하면 최근 본 책도 지움
     go({ name: 'search' })
     setNotice({ text: '탈퇴했어요. 그동안 읽어볼래를 이용해 주셔서 고마워요.', tone: 'info' })
   }
@@ -529,6 +571,17 @@ function App() {
   const goLogin = () => goAuth('login')
   const goSignup = () => goAuth('signup')
   const goBookshelf = () => go({ name: 'bookshelf' })
+
+  /**
+   * L11.3: 최근 본 책 팝업의 항목 → 그 책 상세 (추천 이유 · 순위 없음, 내 서재에서 연 상세와 같음)
+   *   돌아갈 곳(back) = 팝업을 연 화면. 로그인·가입 화면이면 그 전 화면
+   *   이미 최근 본 책에서 연 상세에서 또 열면 처음의 돌아갈 곳을 물려받음 (상세 → 상세 → … 로 끝없이 쌓이지 않게)
+   */
+  function openRecentBook(isbn13: string) {
+    const main = mainOf(screen)
+    const back = main.name === 'detail' && main.back ? main.back : main
+    go({ name: 'detail', request: null, isbn13, reason: '', back })
+  }
 
   const place: HeaderPlace =
     screen.name === 'search' ||
@@ -643,8 +696,13 @@ function App() {
             key={screen.isbn13}
             isbn13={screen.isbn13}
             reason={screen.reason}
-            from={screen.request ? 'results' : 'bookshelf'}
+            from={screen.back ? 'recent' : screen.request ? 'results' : 'bookshelf'}
             onBack={() => {
+              // L11.3: 최근 본 책에서 열었으면 팝업을 연 화면으로
+              if (screen.back) {
+                go(screen.back)
+                return
+              }
               const request = screen.request
               // L11.1: 2번째 이상 회차에서 왔으면 그 회차 그대로 (1번째는 지금처럼 다시 요청)
               go(request ? { name: 'results', request, round: screen.round } : { name: 'bookshelf' })
@@ -705,6 +763,17 @@ function App() {
           />
         )}
       </main>
+
+      {/* L11.3: 최근 본 책 둥근 버튼 + 팝업 (화면 오른쪽 아래에 고정. 저장소를 못 쓰면 그리지 않음)
+          꼬리말 "앞"에 두는 이유: Tab 순서가 본문 → 최근 본 책 → 꼬리말이 되고, CSS 로 꼬리말 아래 여백을 줄 수 있음 */}
+      {recentEnabled && (
+        <RecentBooks
+          books={recentBooks}
+          onRefresh={() => setRecentBooks(readRecentBooks())}
+          onOpenBook={openRecentBook}
+          onClearAll={clearRecent}
+        />
+      )}
 
       <SiteFooter />
 

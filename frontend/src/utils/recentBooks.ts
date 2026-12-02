@@ -10,10 +10,12 @@
 //   하나라도 규칙에 안 맞으면 통째로 버린다 (빈 목록 + 저장 값도 지움)
 //
 // localStorage 를 못 쓰는 브라우저(사생활 보호 모드 등): 모든 함수가 try/catch 로 조용히 넘어간다 → 기능만 꺼짐
+//   L11.3 3단계: isRecentStorageAvailable() 이 false 면 둥근 버튼도 그리지 않음
 import { charCount } from './authRules.ts'
 import { isSafeHttpsUrl } from './url.ts'
 
-const STORAGE_KEY = 'readable_recent_books'
+export const RECENT_STORAGE_KEY = 'readable_recent_books'
+const STORAGE_KEY = RECENT_STORAGE_KEY
 const VERSION = 1 // 값 모양이 바뀌면 숫자를 올린다 (옛 모양은 버림)
 export const RECENT_MAX = 5 // PM 확정 (12/02): 최대 5권
 const TITLE_MAX = 200 // 제목 최대 길이 (글자 수)
@@ -111,6 +113,19 @@ export function addRecentBook(
   const next = [item, ...before.filter((b) => b.isbn13 !== item.isbn13)].slice(0, RECENT_MAX)
   write(next)
   return next
+}
+
+/** 이 브라우저에서 localStorage 를 쓸 수 있는지 (사생활 보호 모드 등에서는 false → 둥근 버튼을 그리지 않음)
+ *  시험용 키를 한 번 쓰고 바로 지워 본다 */
+export function isRecentStorageAvailable(): boolean {
+  try {
+    const probe = `${STORAGE_KEY}_probe`
+    localStorage.setItem(probe, '1')
+    localStorage.removeItem(probe)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** 목록 지우기 (로그아웃 · 탈퇴 · 세션 끝남 · 전체 삭제) */

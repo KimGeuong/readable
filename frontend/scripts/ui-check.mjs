@@ -2860,6 +2860,189 @@ try {
   eventHandlers.splice(eventHandlers.indexOf(fakeExpired), 1)
 
   // =====================================================================
+  // L11.3 최근 본 책 — 3단계: 둥근 버튼 + 목록 팝업 (새로 추가. 위의 기존 점검은 그대로)
+  //   화면의 목록은 앱을 처음 열 때 읽으므로, 저장 값을 지운 뒤에는 페이지를 다시 연다
+  // =====================================================================
+  const fabSel = `document.querySelector('.recent-fab')`
+  const fabLabel = () => ev(`${fabSel}?.getAttribute('aria-label') ?? null`)
+  const badgeText = () => ev(`document.querySelector('.recent-badge')?.textContent ?? null`)
+  const recentOpen = `!!document.querySelector('dialog.recent-modal[open]')`
+  const recentClosed = `!document.querySelector('dialog.recent-modal')`
+  const recentTitles = () => ev(`[...document.querySelectorAll('.recent-item .recent-title')].map(e => e.textContent)`)
+  const openRecent = async () => {
+    await ev(`${fabSel}.click(), true`)
+    return waitFor(recentOpen)
+  }
+  const clickRecentItem = (i) => ev(`document.querySelectorAll('.recent-item')[${i}].click(), true`)
+  /** 페이지 끝까지 내린 뒤, 둥근 버튼과 겹치는 버튼 · 링크 · 대출 안내 · 꼬리말 글자 목록 (없으면 '[]') */
+  const fabOverlaps = () =>
+    ev(`(() => {
+      scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+      const f = document.querySelector('.recent-fab').getBoundingClientRect()
+      const hit = (r) => r.width > 0 && r.height > 0 && !(r.right <= f.left || f.right <= r.left || r.bottom <= f.top || f.bottom <= r.top)
+      const els = [...document.querySelectorAll('main button, main a, .loan-note, .site-header button')]
+      const bad = els.filter(e => hit(e.getBoundingClientRect())).map(e => e.className || e.tagName)
+      const range = document.createRange()
+      range.selectNodeContents(document.querySelector('.site-footer p'))
+      if ([...range.getClientRects()].some(hit)) bad.push('꼬리말 글자')
+      return JSON.stringify(bad)
+    })()`)
+
+  // ----- 0권 -----
+  await viewport(1280)
+  await go(MOCK)
+  await clearRecent()
+  await go(MOCK)
+  await waitFor(`!!${fabSel}`)
+  ok(
+    '[L11.3] 0권: 오른쪽 아래 고정 둥근 버튼이 보임 · 배지 없음 · 이름 "최근 본 책 없음" · aria-haspopup=dialog',
+    await ev(`(() => { const b = ${fabSel}; if (!b) return false; const r = b.getBoundingClientRect(); const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight
+      return getComputedStyle(b).position === 'fixed' && w - r.right <= 24 && h - r.bottom <= 24 && r.width >= 44 && r.height >= 44
+        && !document.querySelector('.recent-badge') && b.getAttribute('aria-label') === '최근 본 책 없음' && b.getAttribute('aria-haspopup') === 'dialog' })()`),
+    await ev(`(() => { const b = ${fabSel}; if (!b) return '버튼 없음'; const r = b.getBoundingClientRect(); return JSON.stringify({ r, w: document.documentElement.clientWidth, h: document.documentElement.clientHeight, label: b.getAttribute('aria-label'), badge: !!document.querySelector('.recent-badge') }) })()`),
+  )
+  ok(
+    '[L11.3] 둥근 버튼은 Tab 으로 갈 수 있는 진짜 버튼 · 순서는 본문 뒤 · 꼬리말 앞',
+    await ev(`(() => { const b = ${fabSel}; const main = document.querySelector('main'); const foot = document.querySelector('.site-footer')
+      return b.tagName === 'BUTTON' && b.tabIndex === 0 && !b.disabled
+        && (main.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (b.compareDocumentPosition(foot) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 })()`),
+  )
+  await openRecent()
+  ok(
+    '[L11.3] 0권 팝업: "최근 본 책이 없어요" · 전체 삭제 없음 · 이름 "최근 본 책" · 포커스는 ×',
+    await ev(`document.querySelector('.recent-empty')?.textContent === '최근 본 책이 없어요' && !document.querySelector('.recent-clear')
+      && document.getElementById(document.querySelector('dialog.recent-modal').getAttribute('aria-labelledby'))?.textContent === '최근 본 책'
+      && document.activeElement?.getAttribute('aria-label') === '최근 본 책 닫기'`),
+  )
+  await press('Escape')
+  ok('[L11.3] Esc → 팝업 닫힘 + 포커스는 둥근 버튼으로', await waitFor(`${recentClosed} && document.activeElement === ${fabSel}`))
+
+  // ----- 3권 → 배지 · 최근순 목록 -----
+  await search('모험', 'question')
+  const seen = []
+  for (const i of [0, 1, 2]) {
+    await openCard(i)
+    seen.push((await texts('.detail-title'))[0])
+    await backToCards()
+  }
+  ok('[L11.3] 3권 본 뒤: 배지 "3" · 이름 "최근 본 책 3권"', (await badgeText()) === '3' && (await fabLabel()) === '최근 본 책 3권', `${await badgeText()} / ${await fabLabel()}`)
+  await openRecent()
+  ok(
+    '[L11.3] 팝업 목록: 최근순(마지막에 본 책이 맨 위) · 제목 그대로 · 첫 항목에 포커스',
+    JSON.stringify(await recentTitles()) === JSON.stringify([seen[2], seen[1], seen[0]]) && (await ev(`document.activeElement === document.querySelector('.recent-item')`)),
+    JSON.stringify(await recentTitles()),
+  )
+  ok(
+    '[L11.3] 표지 주소가 없으면 기본 표지 (이미지 없음) · 항목 이름 "<제목> 상세 보기"',
+    await ev(`document.querySelectorAll('.recent-item .recent-cover').length === 3 && !document.querySelector('.recent-item img')
+      && document.querySelector('.recent-item').getAttribute('aria-label') === ${JSON.stringify(seen[2] + ' 상세 보기')}`),
+  )
+  await shot('64_recent_popup_1280')
+  await ev(`document.querySelector('.recent-modal-close').click(), true`)
+  ok('[L11.3] × → 팝업 닫힘 + 포커스는 둥근 버튼으로', await waitFor(`${recentClosed} && document.activeElement === ${fabSel}`))
+  await openRecent()
+  await clickBackdrop()
+  ok('[L11.3] 바깥(어두운 배경) 클릭 → 팝업 닫힘', await waitFor(recentClosed))
+
+  // ----- 항목 → 상세 · 이전 화면으로 돌아가기 -----
+  await openRecent()
+  await clickRecentItem(2) // 가장 오래된 책 (seen[0])
+  ok(
+    '[L11.3] 항목 → 팝업 닫히고 그 책 상세 · "← 이전 화면으로 돌아가기" · 경로 "처음 / 이전 화면 / 도서 상세" · 추천 이유 상자 없음',
+    (await waitFor(`${recentClosed} && document.querySelector('.detail-title')?.textContent === ${JSON.stringify(seen[0])}`)) &&
+      (await ev(`document.querySelector('.page-top .link-button')?.textContent === '← 이전 화면으로 돌아가기' && !document.querySelector('.detail-reason')
+        && JSON.stringify([...document.querySelectorAll('.breadcrumb li')].map(li => li.textContent)) === ${JSON.stringify(JSON.stringify(['처음', '이전 화면', '도서 상세']))}`)),
+  )
+  ok('[L11.3] 연 책이 목록 맨 앞으로 (3권 그대로)', JSON.stringify((await recentIsbns())?.length) === '3' && (await badgeText()) === '3')
+  await openRecent()
+  ok('[L11.3] 팝업을 다시 열면 바뀐 순서', (await recentTitles())[0] === seen[0], JSON.stringify(await recentTitles()))
+  await clickRecentItem(1) // 최근 본 상세에서 또 다른 책
+  await waitFor(`document.querySelector('.detail-title')?.textContent === ${JSON.stringify(seen[2])}`)
+  await clickText('.page-top .link-button', '이전 화면으로 돌아가기')
+  ok(
+    '[L11.3] 최근 본 상세 → 또 최근 본 상세 → 돌아가기 = 처음 팝업을 연 결과 화면 (상세끼리 쌓이지 않음)',
+    await waitFor(`document.querySelectorAll('.card').length === 3 && !document.querySelector('.detail-title')`),
+  )
+
+  // ----- 전체 삭제 (한 번 더 묻기) -----
+  await openRecent()
+  await ev(`document.querySelector('.recent-clear').click(), true`)
+  ok(
+    '[L11.3] "전체 삭제" → 같은 자리에 "최근 본 책을 모두 지울까요?" + 취소 · 모두 지우기, 아직 지우지 않음, 포커스는 취소',
+    (await waitFor(`document.querySelector('.recent-confirm')?.textContent === '최근 본 책을 모두 지울까요?' && document.activeElement?.textContent === '취소'`)) &&
+      (await ev(`document.querySelectorAll('.recent-item').length === 3 && !!document.querySelector('.recent-clear-confirm')`)) &&
+      (await recentIsbns())?.length === 3,
+  )
+  await clickText('.recent-confirm-buttons button', '취소')
+  ok(
+    '[L11.3] 취소 → 묻기 사라짐 · 목록 그대로 · 포커스는 "전체 삭제"',
+    (await waitFor(`!document.querySelector('.recent-confirm') && document.activeElement?.classList.contains('recent-clear')`)) && (await recentIsbns())?.length === 3,
+  )
+  await ev(`document.querySelector('.recent-clear').click(), true`)
+  await waitFor(`!!document.querySelector('.recent-clear-confirm')`)
+  await ev(`document.querySelector('.recent-clear-confirm').click(), true`)
+  ok(
+    '[L11.3] 모두 지우기 → 빈 상태 · 저장 값 없음 · 배지 없음 · 이름 "최근 본 책 없음" · 포커스는 ×',
+    (await waitFor(`document.querySelector('.recent-empty')?.textContent === '최근 본 책이 없어요' && document.activeElement?.getAttribute('aria-label') === '최근 본 책 닫기'`)) &&
+      (await recentRaw()) === null && (await badgeText()) === null && (await fabLabel()) === '최근 본 책 없음',
+  )
+  await press('Escape')
+  await waitFor(recentClosed)
+
+  // ----- 표지를 못 불러오면 기본 표지 · 다른 탭에서 바뀌면 권수도 -----
+  await setRecent({ v: 1, items: [{ isbn13: '9790000000001', title: '[점검] 표지 실패', cover_url: 'https://127.0.0.1:9/none.png', viewed_at: 1_700_000_000_000 }] })
+  await openRecent()
+  ok('[L11.3] 표지 주소가 있지만 못 불러오면 → 기본 표지 (깨진 그림 없음)', await waitFor(`document.querySelectorAll('.recent-item').length === 1 && !document.querySelector('.recent-item img')`))
+  await press('Escape')
+  await waitFor(recentClosed)
+  await setRecent({ v: 1, items: fakeRecent(2) })
+  await ev(`window.dispatchEvent(new StorageEvent('storage', { key: ${JSON.stringify(RECENT_KEY)} })), true`)
+  ok('[L11.3] 다른 탭이 목록을 바꾸면(storage 이벤트) 배지도 바로 "2"', await waitFor(`document.querySelector('.recent-badge')?.textContent === '2'`))
+
+  // ----- 겹침 (페이지 끝) · 375px -----
+  await go(MOCK)
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length === 3 && !!document.querySelector('.loan-note')`)
+  ok('[L11.3] 1280 결과 화면 끝: 둥근 버튼이 ♡ · 버튼 · 링크 · 대출 안내 · 꼬리말 글자를 가리지 않음', (await fabOverlaps()) === '[]', await fabOverlaps())
+  await openCard(0)
+  ok('[L11.3] 1280 상세 화면 끝: 둥근 버튼이 아무것도 가리지 않음', (await fabOverlaps()) === '[]', await fabOverlaps())
+  await viewport(375, 812)
+  ok('[L11.3] 375 상세 화면 끝: 둥근 버튼이 아무것도 가리지 않음', (await fabOverlaps()) === '[]', await fabOverlaps())
+  await backToCards()
+  await waitFor(`!!document.querySelector('.loan-note')`)
+  ok('[L11.3] 375 결과 화면 끝: 둥근 버튼이 ♡ · 버튼 · 링크 · 대출 안내 · 꼬리말 글자를 가리지 않음', (await fabOverlaps()) === '[]', await fabOverlaps())
+  ok('[L11.3] 375: 둥근 버튼은 화면 안 · 누를 크기(44px 이상)', await ev(`(() => { const r = ${fabSel}.getBoundingClientRect(); return r.left >= 0 && r.right <= 375 && r.width >= 44 && r.height >= 44 })()`))
+  await noHScroll('[L11.3] 결과 + 둥근 버튼', 375)
+  await shot('65_recent_fab_375')
+  await openRecent()
+  await noHScroll('[L11.3] 최근 본 책 팝업', 375)
+  ok(
+    '[L11.3] 375 팝업: 화면 폭 안 · 항목 제목이 상자 밖으로 나가지 않음',
+    await ev(`(() => { const d = document.querySelector('dialog.recent-modal').getBoundingClientRect()
+      return d.left >= 0 && d.right <= 375 && [...document.querySelectorAll('.recent-item')].every(b => { const r = b.getBoundingClientRect(); return r.left >= d.left && r.right <= d.right }) })()`),
+  )
+  await shot('66_recent_popup_375')
+  await press('Escape')
+  await viewport(1280)
+
+  // ----- localStorage 를 처음부터 못 쓰는 브라우저 → 둥근 버튼 없음, 나머지는 정상 -----
+  const blockScript = await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => { const b = () => { throw new DOMException('blocked', 'SecurityError') }; Storage.prototype.getItem = b; Storage.prototype.setItem = b; Storage.prototype.removeItem = b })()`,
+  })
+  await go(MOCK)
+  await search('모험', 'question')
+  await openCard(0, { recorded: false })
+  ok(
+    '[L11.3] localStorage 를 못 쓰면 둥근 버튼이 없음 (기능만 조용히 꺼짐), 결과 → 상세는 정상',
+    await ev(`!document.querySelector('.recent-fab') && !!document.querySelector('.detail-title') && !document.querySelector('.status-error')`),
+  )
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: blockScript.result?.identifier })
+
+  // ----- 실제(real) 화면에도 버튼이 있음 -----
+  await go(REAL)
+  ok('[L11.3][real] 실제 모드에도 둥근 버튼이 보임', await waitFor(`!!document.querySelector('.recent-fab')`))
+
+  // =====================================================================
   // 구글 로그인 L2 (5단계에서 새로 추가. 위의 기존 점검은 그대로)
   //   - 가짜(mock)에서는 구글 사용 여부가 항상 false → 버튼 없음
   //   - 구글에서 돌아온 뒤의 처리(?google=ok|failed)는 주소만 바꿔서 확인 (진짜 구글에 가지 않음)

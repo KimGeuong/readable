@@ -20,6 +20,8 @@
 // L11.3 최근 본 책: 책 정보를 "받았을 때"(성공) onViewed 로 알린다 → 앱이 최근 본 목록에 넣음
 //   - 없는 책(404) · 연결 실패는 알리지 않음 → 기록되지 않음 (다시 시도해서 성공하면 그때 알림)
 //   - 결과 · 내 서재 어디서 열었든 같다 (제목 · 표지는 상세 응답의 값)
+//   - 3단계: 최근 본 책 팝업에서 열면(from='recent') "← 이전 화면으로 돌아가기", 경로는 처음 / 이전 화면 / 도서 상세
+//     추천 이유 · 반응 순위는 없음 (내 서재에서 연 상세와 같음)
 import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { getBook, getLibraries } from '../api/index.ts'
 import { BookCover } from '../components/BookCover.tsx'
@@ -40,8 +42,8 @@ interface Props {
   onBack: () => void
   /** 검색 화면으로 (경로의 "처음") */
   onGoSearch: () => void
-  /** 어디서 들어왔는지 (없으면 결과 화면) */
-  from?: 'results' | 'bookshelf'
+  /** 어디서 들어왔는지 (없으면 결과 화면). L11.3: 'recent' = 최근 본 책 팝업 (돌아갈 곳 = 팝업을 연 화면) */
+  from?: 'results' | 'bookshelf' | 'recent'
   /** 내 책장에 담겨 있는지 · 담기/빼기 요청 중인지 · 눌렀을 때 */
   saved: boolean
   saving: boolean
@@ -108,8 +110,9 @@ export function BookDetailPage({
   }, [viewedBook])
   // 들어온 곳에 맞춘 글자 (결과 화면에서 왔을 때의 글자는 기존 그대로)
   // D1: 화면 글자 "내 책장" → "내 서재" (김경 결정 12/02)
-  const backPlace = from === 'bookshelf' ? '내 서재' : '추천 결과'
-  const backLabel = from === 'bookshelf' ? '내 서재로 돌아가기' : '결과로 돌아가기'
+  // L11.3: 최근 본 책에서 왔으면 "이전 화면" (팝업은 어느 화면에서나 열 수 있어서 화면 이름 대신)
+  const backPlace = from === 'bookshelf' ? '내 서재' : from === 'recent' ? '이전 화면' : '추천 결과'
+  const backLabel = from === 'bookshelf' ? '내 서재로 돌아가기' : from === 'recent' ? '이전 화면으로 돌아가기' : '결과로 돌아가기'
 
   return (
     <section>
