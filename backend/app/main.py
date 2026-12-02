@@ -24,6 +24,7 @@ from app.routers import (
     availability,
     books,
     bookshelf,
+    feedback,
     google_auth,
     health,
     libraries,
@@ -88,3 +89,4 @@ app.include_router(bookshelf.router)  # 로그인 L1: /api/bookshelf
 app.include_router(google_auth.router)  # 구글 로그인 L2: /api/auth/google/...
 app.include_router(preferences.router)  # 추가 질문 L3: /api/preferences/clarify
 app.include_router(availability.router)  # 대출 가능 여부 L10: /api/availability
+app.include_router(feedback.router)  # 추천 반응 L11.2: /api/feedback/{isbn13}

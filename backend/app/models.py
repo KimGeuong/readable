@@ -4,7 +4,7 @@
 """
 from datetime import date, datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, SmallInteger, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.clock import utc_now
@@ -268,3 +268,40 @@ class AvailabilityCallCount(Base):
     day: Mapped[date] = mapped_column(primary_key=True)  # 한국 시간 날짜
     call_count: Mapped[int] = mapped_column(default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 마지막으로 센 시각
+
+
+# ---------------------------------------------------------------------------
+# 추천 반응 표 1개 (L11.2 2단계에서 새로 추가. 위의 표들은 바꾸지 않는다, 결정기록 L11.2 ①)
+#   - scripts/create_tables 로만 만든다 (서버를 켜는 것만으로는 생기지 않음)
+# ---------------------------------------------------------------------------
+
+# 반응 3가지 (화면 글자: 별로예요 / 보통이에요 / 좋아요)
+FEEDBACK_REACTIONS = ("negative", "neutral", "positive")
+
+
+class RecommendationFeedback(Base):
+    """회원이 상세 화면에서 남긴 책 반응 (회원 1명 · 책 1권 = 1줄)
+
+    저장하지 않는 것: 검색 문장 · 취향 선택값 · IP · 브라우저 정보 (작업지시서 1장)
+    쓰는 곳: 집계 스크립트만 (추천 순위 · 점수에는 쓰지 않음)
+    """
+    __tablename__ = "recommendation_feedback"
+    __table_args__ = (
+        # 같은 회원이 같은 책에 두 줄을 만들 수 없게 DB 가 막는다 (동시에 두 번 눌러도 한 줄)
+        UniqueConstraint("user_id", "isbn13", name="uq_feedback_user_isbn"),
+        # 코드에 실수가 있어도 이상한 값이 들어가지 않게 DB 에서도 검사 (CHECK 제약)
+        CheckConstraint("reaction IN ('negative', 'neutral', 'positive')", name="ck_feedback_reaction"),
+        CheckConstraint("displayed_rank IS NULL OR (displayed_rank >= 1 AND displayed_rank <= 5)", name="ck_feedback_rank"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)  # 자동 번호
+    # 회원이 탈퇴하면 반응 줄도 DB 가 같이 지운다 (sessions · bookshelf 와 같은 규칙)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # 책 표에 있는 책만 (삭제 규칙 없음 = bookshelf 와 같음)
+    isbn13: Mapped[str] = mapped_column(ForeignKey("books.isbn13"))
+    reaction: Mapped[str] = mapped_column(String(10))  # negative / neutral / positive
+    displayed_rank: Mapped[int | None] = mapped_column(SmallInteger, default=None)  # 결과에서 연 상세만 1~5, 아니면 비움
+    recommender: Mapped[str] = mapped_column(String(20))  # 누른 때 서버의 RECOMMENDER (mock · ml_mock · ai)
+    dataset_version: Mapped[str | None] = mapped_column(String(50), default=None)  # 누른 때 그 책의 데이터 판
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 처음 누른 시각
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 마지막으로 바꾼 시각

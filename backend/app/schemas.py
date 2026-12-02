@@ -450,3 +450,31 @@ class AvailabilityItem(BaseModel):
 class AvailabilityResponse(BaseModel):
     """GET /api/availability 응답 (요청한 순서 그대로, 중복은 하나로)"""
     items: list[AvailabilityItem]
+
+
+# ---------------------------------------------------------------------------
+# 추천 반응 (L11.2 2단계, 결정기록 L11.2 ②). 새 API 라 기존 응답 모양은 그대로
+# ---------------------------------------------------------------------------
+
+Reaction = Literal["negative", "neutral", "positive"]  # models.FEEDBACK_REACTIONS 와 같은 3가지
+
+
+class FeedbackPutRequest(BaseModel):
+    """PUT /api/feedback/{isbn13} 요청 본문
+
+    - 모르는 칸(예: user_id)은 422 (extra="forbid") → 회원 번호는 쿠키로만 정함
+    - displayed_rank 는 정수만 (strict: "3" · 3.0 · true 는 422). 결과에서 연 상세가 아니면 보내지 않거나 null
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    reaction: Reaction = Field(..., description="negative(별로예요) / neutral(보통이에요) / positive(좋아요)")
+    displayed_rank: Annotated[int, Field(strict=True, ge=1, le=5)] | None = Field(
+        None, description="결과 화면에서 몇 번째로 보였는지 (1~5). 결과에서 연 상세가 아니면 null"
+    )
+
+
+class FeedbackResponse(BaseModel):
+    """GET · PUT /api/feedback/{isbn13} 응답: 이 책의 내 반응 (없으면 reaction 이 null)"""
+    isbn13: str
+    reaction: Reaction | None
+    displayed_rank: int | None

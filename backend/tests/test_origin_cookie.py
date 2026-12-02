@@ -34,6 +34,9 @@ def _count(factory, model) -> int:
         ("/api/bookshelf", True),
         ("/api/bookshelf/9790000000001", True),
         ("/api/bookshelfx", False),  # 이름만 비슷한 다른 주소
+        ("/api/feedback", True),  # L11.2 추천 반응
+        ("/api/feedback/9790000000001", True),
+        ("/api/feedbackx", False),  # L11.2: 이름만 비슷한 다른 주소
         ("/api/auth", False),
         ("/api/recommend", False),
         ("/api/books/9790000000001", False),

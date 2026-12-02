@@ -12,7 +12,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app import clock
-from app.models import Book, BookshelfItem, OAuthAccount, User, UserSession
+from app.models import Book, BookshelfItem, OAuthAccount, RecommendationFeedback, User, UserSession
 from app.security import hash_session_token, new_session_token
 
 # 서버 쪽 세션 유효 기간 (작업지시서 3-3)
@@ -174,6 +174,57 @@ def add_bookshelf_item(db: Session, user_id: int, isbn13: str) -> BookshelfItem:
 def remove_bookshelf_item(db: Session, user_id: int, isbn13: str) -> None:
     """책장에서 한 줄 빼기 (없으면 아무 일도 안 함)"""
     db.execute(delete(BookshelfItem).where(BookshelfItem.user_id == user_id, BookshelfItem.isbn13 == isbn13))
+
+
+# ---------- 추천 반응 (L11.2 에서 추가. 위의 기존 함수는 그대로) ----------
+#   모든 함수가 user_id 조건을 건다 → 남의 반응은 볼 수도 바꿀 수도 없음
+
+
+def get_feedback(db: Session, user_id: int, isbn13: str) -> RecommendationFeedback | None:
+    """이 회원이 이 책에 남긴 반응 줄 (없으면 None)"""
+    return db.scalar(
+        select(RecommendationFeedback).where(
+            RecommendationFeedback.user_id == user_id,
+            RecommendationFeedback.isbn13 == isbn13,
+        )
+    )
+
+
+def save_feedback(
+    db: Session,
+    user_id: int,
+    book: Book,
+    reaction: str,
+    displayed_rank: int | None,
+    recommender: str,
+) -> RecommendationFeedback:
+    """반응 저장: 없으면 새 줄, 있으면 그 줄을 바꾼다 (확정은 부른 쪽에서)
+
+    바꿀 때 순위 · recommender · dataset_version 도 "마지막으로 누른 때" 값으로 덮어쓴다 (결정기록 L11.2 ①).
+    같은 줄이 거의 동시에 새로 생기면 flush 때 고유 키 때문에 IntegrityError.
+    """
+    now = clock.utc_now()
+    item = get_feedback(db, user_id, book.isbn13)
+    if item is None:
+        item = RecommendationFeedback(user_id=user_id, isbn13=book.isbn13, created_at=now)
+        db.add(item)
+    item.reaction = reaction
+    item.displayed_rank = displayed_rank
+    item.recommender = recommender
+    item.dataset_version = book.dataset_version
+    item.updated_at = now
+    db.flush()
+    return item
+
+
+def delete_feedback(db: Session, user_id: int, isbn13: str) -> None:
+    """이 회원의 이 책 반응 지우기 (없으면 아무 일도 안 함)"""
+    db.execute(
+        delete(RecommendationFeedback).where(
+            RecommendationFeedback.user_id == user_id,
+            RecommendationFeedback.isbn13 == isbn13,
+        )
+    )
 
 
 # ---------- 구글 로그인 (L2에서 추가. 위의 기존 함수는 그대로) ----------
