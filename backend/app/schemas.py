@@ -478,3 +478,37 @@ class FeedbackResponse(BaseModel):
     isbn13: str
     reaction: Reaction | None
     displayed_rank: int | None
+
+
+# ---------------------------------------------------------------------------
+# 저장한 취향 (L11.4 2단계, 결정기록 L11.4 ②). 새 API 라 기존 모양은 그대로
+# ---------------------------------------------------------------------------
+
+
+class SavedPreferencesPutRequest(Preferences):
+    """PUT /api/saved-preferences 요청 본문
+
+    추천 요청의 Preferences 검사를 그대로 물려받는다 (두 곳의 규칙이 어긋나지 않게):
+      지금 있는 버튼 ID 만 · 묶음마다 0~3개 · 중복 없음 · 모르는 칸(user_id · query 등)은 422
+    여기서 더하는 검사는 하나: 셋을 합쳐 1개 이상 (0개는 저장할 것이 없음)
+    """
+
+    @model_validator(mode="after")
+    def _check_not_empty(self) -> "SavedPreferencesPutRequest":
+        if self.count() == 0:
+            raise ValueError("1개 이상 골라야 저장할 수 있어요")
+        return self
+
+
+class SavedPreferencesValue(BaseModel):
+    """저장한 취향 값 (응답용. 서버가 이미 거른 값이라 다시 검사하지 않는다)"""
+    genres: list[str] = Field(..., description="장르 버튼 ID (순서 = 순위)")
+    moods: list[str] = Field(..., description="스토리 버튼 ID")
+    topics: list[str] = Field(..., description="소재 버튼 ID")
+
+
+class SavedPreferencesResponse(BaseModel):
+    """GET · PUT /api/saved-preferences 응답"""
+    preferences: SavedPreferencesValue | None = Field(..., description="저장한 취향. 저장한 것이 없으면 null")
+    updated_at: datetime | None = Field(..., description="마지막으로 저장한 시각 (UTC, …Z). 없으면 null")
+    removed_count: int = Field(..., description="지금은 없는 버튼이라 빼고 돌려준 개수 (보통 0)")

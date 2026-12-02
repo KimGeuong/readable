@@ -6,13 +6,23 @@ SQL은 SQLAlchemy가 파라미터 방식으로 만든다 (문자열을 이어 �
 시간은 clock.utc_now() 로 부른다 (from 으로 가져오지 않는 이유: 테스트에서 app.clock.utc_now 하나만
 바꿔치기하면 이 파일의 시간도 같이 바뀌게 하려고).
 """
+import json
 from datetime import datetime, timedelta
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app import clock
-from app.models import Book, BookshelfItem, OAuthAccount, RecommendationFeedback, User, UserSession
+from app.models import (
+    SAVED_PREFERENCES_SCHEMA_VERSION,
+    Book,
+    BookshelfItem,
+    OAuthAccount,
+    RecommendationFeedback,
+    SavedPreferences,
+    User,
+    UserSession,
+)
 from app.security import hash_session_token, new_session_token
 
 # 서버 쪽 세션 유효 기간 (작업지시서 3-3)
@@ -103,7 +113,8 @@ def delete_user_sessions(db: Session, user_id: int) -> None:
 def delete_user(db: Session, user_id: int) -> None:
     """(L7 3단계 추가) 회원 탈퇴: users 줄 하나를 지운다 (확정은 부른 쪽에서)
 
-    sessions · bookshelf · oauth_accounts 는 user_id 에 ON DELETE CASCADE 가 걸려 있어서
+    sessions · bookshelf · oauth_accounts · recommendation_feedback(L11.2) · saved_preferences(L11.4) 는
+    user_id 에 ON DELETE CASCADE 가 걸려 있어서
     DB 가 같이 지운다 (models.py). 책(books) · 다른 회원의 줄은 건드리지 않는다.
     """
     db.execute(delete(User).where(User.id == user_id))
@@ -225,6 +236,40 @@ def delete_feedback(db: Session, user_id: int, isbn13: str) -> None:
             RecommendationFeedback.isbn13 == isbn13,
         )
     )
+
+
+# ---------- 저장한 취향 (L11.4 에서 추가. 위의 기존 함수는 그대로) ----------
+#   회원 번호가 표의 키라서 모든 함수가 "이 회원의 줄"만 다룬다 → 남의 취향은 볼 수도 바꿀 수도 없음
+
+
+def get_saved_preferences(db: Session, user_id: int) -> SavedPreferences | None:
+    """이 회원이 저장한 취향 줄 (없으면 None)"""
+    return db.get(SavedPreferences, user_id)
+
+
+def save_saved_preferences(db: Session, user_id: int, genres: list[str], moods: list[str], topics: list[str]) -> SavedPreferences:
+    """취향 저장: 없으면 새 줄, 있으면 통째로 덮어쓴다 (확정은 부른 쪽에서)
+
+    값 검사는 부르기 전에 끝나 있어야 한다 (schemas.SavedPreferencesPutRequest).
+    같은 회원의 첫 저장이 거의 동시에 두 번 들어오면 flush 때 기본 키 때문에 IntegrityError.
+    """
+    item = get_saved_preferences(db, user_id)
+    if item is None:
+        item = SavedPreferences(user_id=user_id)
+        db.add(item)
+    # 칸 순서를 고정하고 공백 없이 저장 (같은 값이면 늘 같은 글자)
+    item.preferences_json = json.dumps(
+        {"genres": genres, "moods": moods, "topics": topics}, ensure_ascii=False, separators=(",", ":")
+    )
+    item.schema_version = SAVED_PREFERENCES_SCHEMA_VERSION
+    item.updated_at = clock.utc_now()
+    db.flush()
+    return item
+
+
+def delete_saved_preferences(db: Session, user_id: int) -> None:
+    """이 회원이 저장한 취향 지우기 (없으면 아무 일도 안 함)"""
+    db.execute(delete(SavedPreferences).where(SavedPreferences.user_id == user_id))
 
 
 # ---------- 구글 로그인 (L2에서 추가. 위의 기존 함수는 그대로) ----------

@@ -305,3 +305,30 @@ class RecommendationFeedback(Base):
     dataset_version: Mapped[str | None] = mapped_column(String(50), default=None)  # 누른 때 그 책의 데이터 판
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 처음 누른 시각
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 마지막으로 바꾼 시각
+
+
+# ---------------------------------------------------------------------------
+# 저장한 취향 표 1개 (L11.4 2단계에서 새로 추가. 위의 표들은 바꾸지 않는다, 결정기록 L11.4 ①)
+#   - scripts/create_tables 로만 만든다 (서버를 켜는 것만으로는 생기지 않음)
+# ---------------------------------------------------------------------------
+
+# 저장 모양의 판 번호. preferences_json 의 모양을 나중에 바꾸면 이 숫자를 올린다
+#   (읽을 때 모르는 판이면 "저장한 것 없음"으로 본다, 결정기록 L11.4 ⑤)
+SAVED_PREFERENCES_SCHEMA_VERSION = 1
+
+
+class SavedPreferences(Base):
+    """회원이 "내 취향 저장" 버튼으로 저장한 취향 (회원 1명 = 1줄, 저장하면 통째로 덮어씀)
+
+    preferences_json 예: {"genres":["GB03","GB01"],"moods":["SB02"],"topics":[]}
+      - API 요청 모양 그대로. 장르는 배열 순서가 곧 순위 (0번째가 1순위)
+    저장하지 않는 것: 검색 문장 · IP · 브라우저 정보 (작업지시서 0장)
+    쓰는 곳: 취향 모달의 "불러오기"만 (추천 순위 · 점수에는 쓰지 않음)
+    """
+    __tablename__ = "saved_preferences"
+
+    # 회원 번호가 곧 이 표의 키 → 회원 1명에 1줄만. 탈퇴하면 DB 가 같이 지운다 (sessions · bookshelf 와 같은 규칙)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    preferences_json: Mapped[str] = mapped_column(Text)  # 고른 버튼 ID (JSON 글자)
+    schema_version: Mapped[int] = mapped_column(SmallInteger, default=SAVED_PREFERENCES_SCHEMA_VERSION)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)  # 마지막으로 저장한 시각

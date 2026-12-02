@@ -37,6 +37,10 @@ def _count(factory, model) -> int:
         ("/api/feedback", True),  # L11.2 추천 반응
         ("/api/feedback/9790000000001", True),
         ("/api/feedbackx", False),  # L11.2: 이름만 비슷한 다른 주소
+        ("/api/saved-preferences", True),  # L11.4 저장한 취향
+        ("/api/saved-preferences/", True),
+        ("/api/saved-preferencesx", False),  # L11.4: 이름만 비슷한 다른 주소
+        ("/api/preferences/clarify", False),  # L11.4: 기존 추가 질문 API 는 그대로 검사 안 함
         ("/api/auth", False),
         ("/api/recommend", False),
         ("/api/books/9790000000001", False),

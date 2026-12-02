@@ -362,7 +362,8 @@ def test_create_tables는_demand_scores만_추가():
     # L9 1단계 허락(12/01): 도서별 태그 표 book_tags 도 같이 생김
     # L10 2단계 허락(12/02): 대출 가능 여부 표 availability_call_counts · book_availability 도 같이 생김
     # L11.2 2단계 허락(12/03): 추천 반응 표 recommendation_feedback 도 같이 생김
-    assert created == ["availability_call_counts", "book_availability", "book_tags", "demand_scores", "genre_demand_scores", "recommendation_feedback"]
+    # L11.4 2단계 허락(12/03): 저장한 취향 표 saved_preferences 도 같이 생김
+    assert created == ["availability_call_counts", "book_availability", "book_tags", "demand_scores", "genre_demand_scores", "recommendation_feedback", "saved_preferences"]
     assert len(existing) == 8
     with Session(engine) as s:
         assert s.scalar(select(func.count()).select_from(Book)) == 5  # 기존 데이터 그대로

@@ -5,7 +5,7 @@
   책장을 바꿀 수 있다. (SameSite=Lax 쿠키가 1차로 막고, 이 검사가 2차로 막는다)
 
 방법: 브라우저는 POST·DELETE 같은 요청에 "어느 사이트에서 보냈는지"를 Origin 헤더로 붙인다.
-  로그인·책장·추천 반응(L11.2) API에 온 바꾸는 요청의 Origin 이 허용 목록(.env 의 CORS_ALLOW_ORIGINS)에 없으면 403.
+  로그인·책장·추천 반응(L11.2)·저장한 취향(L11.4) API에 온 바꾸는 요청의 Origin 이 허용 목록(.env 의 CORS_ALLOW_ORIGINS)에 없으면 403.
   - Origin 이 아예 없는 요청(pytest, curl, 서버끼리 호출)은 통과 → 브라우저가 아니므로 남의 쿠키를 가지고 있지 않음
   - 개발 중 Vite 프록시는 브라우저의 Origin(http://localhost:5173)을 그대로 넘기므로 통과
   - Swagger(http://127.0.0.1:8000/docs)에서 로그인·책장 POST를 누르면 403이 나는 것이 정상
@@ -22,13 +22,16 @@ UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 def is_protected_path(path: str) -> bool:
     """출처 검사를 할 주소인지: /api/auth/... 와 /api/bookshelf, /api/bookshelf/...
-    + L11.2 추천 반응 /api/feedback, /api/feedback/... (반응을 바꾸는 PUT · DELETE)"""
+    + L11.2 추천 반응 /api/feedback, /api/feedback/... (반응을 바꾸는 PUT · DELETE)
+    + L11.4 저장한 취향 /api/saved-preferences, /api/saved-preferences/... (저장 PUT · 지우기 DELETE)"""
     return (
         path.startswith("/api/auth/")
         or path == "/api/bookshelf"
         or path.startswith("/api/bookshelf/")
         or path == "/api/feedback"
         or path.startswith("/api/feedback/")
+        or path == "/api/saved-preferences"
+        or path.startswith("/api/saved-preferences/")
     )
 
 

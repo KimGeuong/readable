@@ -30,6 +30,7 @@ from app.routers import (
     libraries,
     preferences,
     recommend,
+    saved_preferences,
 )
 
 
@@ -90,3 +91,4 @@ app.include_router(google_auth.router)  # 구글 로그인 L2: /api/auth/google/
 app.include_router(preferences.router)  # 추가 질문 L3: /api/preferences/clarify
 app.include_router(availability.router)  # 대출 가능 여부 L10: /api/availability
 app.include_router(feedback.router)  # 추천 반응 L11.2: /api/feedback/{isbn13}
+app.include_router(saved_preferences.router)  # 저장한 취향 L11.4: /api/saved-preferences
