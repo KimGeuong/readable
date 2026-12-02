@@ -152,7 +152,7 @@ export function SignupPage({ onSuccess, onGoLogin, googleEnabled, onGoogleStart 
 
           {/* 개인정보 안내 (작업지시서 3-7. ※ 최종 문구는 팀 회의에서 확정) */}
           <div className="auth-notice" id="signup-notice">
-            읽어볼래는 아이디, 닉네임, 암호화된 비밀번호, 내 책장 목록만 저장해요. 이메일과 전화번호는 받지
+            읽어볼래는 아이디, 닉네임, 암호화된 비밀번호, 내 서재 목록만 저장해요. 이메일과 전화번호는 받지
             않아요.
           </div>
           <label className="checkbox-line">

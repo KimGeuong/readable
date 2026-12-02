@@ -55,7 +55,7 @@ export function LoginPage({ onSuccess, onGoSignup, googleEnabled, onGoogleStart 
       <div className="auth-card">
         <p className="section-eyebrow">MEMBERSHIP · 로그인</p>
         <h1>로그인</h1>
-        <p className="auth-desc">로그인하면 마음에 드는 책을 내 책장에 담아 둘 수 있어요.</p>
+        <p className="auth-desc">로그인하면 마음에 드는 책을 내 서재에 담아 둘 수 있어요.</p>
 
         <form onSubmit={handleSubmit} noValidate>
           <div className="field">

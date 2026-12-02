@@ -19,7 +19,7 @@ import {
 import { isValidNickname, isValidPassword } from '../utils/authRules.ts'
 import { Field } from './SignupPage.tsx'
 
-const ACCOUNT_NOTICE = '아이디 계정과 구글 계정은 서로 다른 계정이에요. 내 책장도 따로예요.'
+const ACCOUNT_NOTICE = '아이디 계정과 구글 계정은 서로 다른 계정이에요. 내 서재도 따로예요.'
 /** 구글 회원이 탈퇴할 때 입력할 글자 (서버 WITHDRAW_CONFIRM_TEXT 와 같음) */
 const WITHDRAW_CONFIRM_TEXT = '탈퇴'
 
@@ -329,7 +329,7 @@ function WithdrawForm({
     <form className="myinfo-section myinfo-withdraw-form" onSubmit={handleSubmit} noValidate aria-labelledby="myinfo-withdraw-title">
       <h2 id="myinfo-withdraw-title">회원 탈퇴</h2>
       <p className="myinfo-warning" id="myinfo-withdraw-warning">
-        탈퇴하면 계정과 내 책장이 모두 지워지고 되돌릴 수 없어요.
+        탈퇴하면 계정과 내 서재가 모두 지워지고 되돌릴 수 없어요.
         {isGoogleMember ? ' 구글 계정 연결도 함께 지워져요.' : ''}
       </p>
       <div className="field">

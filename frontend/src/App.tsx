@@ -27,7 +27,7 @@
 //     검색 화면의 "책 추천받기" → 추가 질문 화면(서버가 질문할지 판단) → 질문이 없거나 끝나면 결과 화면
 //     첫 질문에서 "이전" → 검색 화면 (문장 유지). 답은 결과 요청(answers)에만 쓰고 저장하지 않는다
 //   취향 모달 L6-2 (작업지시서 0-1 · 0-2 · 0-3): L3 의 설문 화면(survey) 대신 홈 위 취향 모달 (components/PreferenceModal.tsx)
-//     여는 곳: 검색 상자 안 "취향 선택" · 머리말 "취향으로 찾기" · 결과의 "취향 다시 고르기" (홈이 아니면 홈으로 온 뒤 열기)
+//     여는 곳: 검색 상자 안 "취향 선택" · 메뉴 탭 "나의 취향"(D1, 예전 머리말 "취향으로 찾기") · 결과의 "취향 다시 고르기" (홈이 아니면 홈으로 온 뒤 열기)
 //     "취향 적용하기"를 눌러야 appliedPrefs 가 바뀐다 (× · Esc · 바깥 클릭은 취소). 검색 상자 안 태그 × 로 하나씩 빼기
 //     고른 것(appliedPrefs)은 앱이 켜져 있는 동안만 기억 (새로고침하면 사라짐, 저장하지 않음)
 //     "책 추천받기" (3단계, 김경 결정 11/30: 요청 규칙까지 3단계에서)
@@ -36,8 +36,12 @@
 //       문장 + 취향 → 질문 없이 바로 결과 (둘 다 보냄)
 //     마지막으로 보낸 요청(lastRequest)으로 검색 상자 문장을 다시 채운다 → 문장 없이 보냈으면 빈 칸 (결정기록 L6-2 ⑧)
 //
+//   D1 (디자인 시안 v12): 머리말 아래 메뉴 탭 (components/SiteTabs.tsx)
+//     홈 → 검색 홈 · 나의 취향 → 취향 모달 · 추천도서 → 마지막 추천 결과(lastResultsRequest, 없으면 홈) · 나만의 도서관 → 내 서재
+//     머리말의 "취향으로 찾기"는 탭 "나의 취향"으로 옮김. 화면 글자 "내 책장" → "내 서재" (코드 이름 bookshelf 는 그대로)
+//
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
-// 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → [알림] → 본문(main) → 꼬리말(SiteFooter)
+// 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → 메뉴 탭(SiteTabs) → [알림] → 본문(main) → 꼬리말(SiteFooter)
 // 로그인하지 않아도 검색 → 결과 → 상세는 전과 똑같이 동작한다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { countSelected, emptyPreferences } from './constants/preferences.ts'
@@ -54,6 +58,7 @@ import { LoginRequired } from './components/LoginRequired.tsx'
 import { PreferenceModal } from './components/PreferenceModal.tsx'
 import { SiteFooter } from './components/SiteFooter.tsx'
 import { SiteHeader, type HeaderPlace } from './components/SiteHeader.tsx'
+import { SiteTabs, type TabPlace } from './components/SiteTabs.tsx'
 import { API_MODE } from './config.ts'
 import { BookDetailPage } from './pages/BookDetailPage.tsx'
 import { BookshelfPage } from './pages/BookshelfPage.tsx'
@@ -134,11 +139,11 @@ interface GoogleArrival {
 /** 담기·빼기 실패 → 알림 문장 (서버 문장을 그대로 쓰지 않음) */
 function saveErrorText(error: unknown, adding: boolean): string {
   const kind = error instanceof ApiError ? error.kind : 'server'
-  if (kind === 'conflict') return '내 책장은 최대 200권까지 담을 수 있어요. 다른 책을 빼고 다시 담아 주세요.'
+  if (kind === 'conflict') return '내 서재는 최대 200권까지 담을 수 있어요. 다른 책을 빼고 다시 담아 주세요.'
   if (kind === 'not_found') return '책 정보를 찾을 수 없어서 담지 못했어요.'
   // L3: 시간 초과(timeout)가 따로 나뉘어도 담기·빼기 문장은 L2까지와 같게
   if (kind === 'network' || kind === 'timeout') return '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'
-  return adding ? '내 책장에 담지 못했어요. 잠시 후 다시 시도해 주세요.' : '내 책장에서 빼지 못했어요. 잠시 후 다시 시도해 주세요.'
+  return adding ? '내 서재에 담지 못했어요. 잠시 후 다시 시도해 주세요.' : '내 서재에서 빼지 못했어요. 잠시 후 다시 시도해 주세요.'
 }
 
 function App() {
@@ -153,6 +158,13 @@ function App() {
   //   L3: 구글에서 돌아와 결과 화면을 다시 만들면, 그 검색 문장도 채워 둔다
   //   L6-2: 취향만 보낸 요청도 그대로 기억한다 (문장이 없으면 빈 칸, 결정기록 L6-2 ⑧)
   const [lastRequest, setLastRequest] = useState<RecommendRequest | null>(() => {
+    const saved = googleArrival.saved?.request
+    return saved ? toRecommendRequest(saved) : null
+  })
+  // D1: 마지막으로 "결과 화면"을 연 요청 (메뉴 탭 "추천도서"가 여기로 감, 없으면 홈)
+  //   lastRequest 와 따로 둔다: 추가 질문 화면으로 간 요청은 아직 결과가 아니라서 여기에 넣지 않음
+  //   구글에서 돌아와 결과 화면을 다시 만들 요청이 있으면 그것으로 시작
+  const [lastResultsRequest, setLastResultsRequest] = useState<RecommendRequest | null>(() => {
     const saved = googleArrival.saved?.request
     return saved ? toRecommendRequest(saved) : null
   })
@@ -321,7 +333,7 @@ function App() {
     const pending = isAuthScreen(screen) ? screen.pendingSave : null
     go(mainOf(screen))
     if (pending) {
-      if (await save(pending)) setNotice({ text: '로그인했어요. 그 책을 내 책장에 담았어요.', tone: 'info' })
+      if (await save(pending)) setNotice({ text: '로그인했어요. 그 책을 내 서재에 담았어요.', tone: 'info' })
     }
     refreshShelf() // 담기가 끝난 뒤에 받아 와야 방금 담은 책까지 권수에 들어감
   }
@@ -342,7 +354,7 @@ function App() {
       // L3 (작업지시서 3-7): 결과·상세에서 갔으면 결과 화면으로 가서 다시 추천 요청 (아이디 로그인과 같은 흐름)
       goResults(toRecommendRequest(saved.request))
       if (saved.isbn13) {
-        if (await save(saved.isbn13)) setNotice({ text: '구글로 로그인했어요. 그 책을 내 책장에 담았어요.', tone: 'info' })
+        if (await save(saved.isbn13)) setNotice({ text: '구글로 로그인했어요. 그 책을 내 서재에 담았어요.', tone: 'info' })
         // 담기에 실패하면 save 가 실패 알림을 이미 보여 줌
       } else {
         setNotice({ text: '구글로 로그인했어요.', tone: 'info' })
@@ -351,7 +363,7 @@ function App() {
       // 이어서 담기: 담은 뒤 내 책장으로 (L2 그대로: 검색·내 책장, 내 책장에서 연 상세에서 간 경우)
       if (await save(saved.isbn13)) {
         go({ name: 'bookshelf' })
-        setNotice({ text: '구글로 로그인했어요. 그 책을 내 책장에 담았어요.', tone: 'info' })
+        setNotice({ text: '구글로 로그인했어요. 그 책을 내 서재에 담았어요.', tone: 'info' })
       }
       // 담기에 실패하면 save 가 실패 알림을 이미 보여 줌
     } else {
@@ -413,8 +425,18 @@ function App() {
   function goResults(request: RecommendRequest) {
     // L6-2: 어떤 요청이든 마지막 요청으로 기억 (L3 에서는 설문 결과만 덮어쓰지 않았음 → 이제 문장 없이 보냈으면 빈 칸)
     setLastRequest(request)
+    setLastResultsRequest(request) // D1: 탭 "추천도서"가 돌아올 결과
     setSearchId((n) => n + 1)
     go({ name: 'results', request })
+  }
+
+  /**
+   * D1: 탭 "추천도서" → 마지막 추천 결과 (없으면 홈)
+   *   searchId 를 올리지 않는다: 이미 결과 화면이면 같은 요청이라 다시 부르지 않고,
+   *   다른 화면에서 오면 결과 화면이 새로 그려지며 다시 불러온다 (상세의 "결과로 돌아가기"와 같음)
+   */
+  function goLastResults() {
+    go(lastResultsRequest ? { name: 'results', request: lastResultsRequest } : { name: 'search' })
   }
 
   /** L3: 머리말 "○○님" → 내 정보 */
@@ -473,6 +495,10 @@ function App() {
       ? screen.name
       : 'other'
 
+  // D1: 메뉴 탭 중 지금 화면 (상세 · 추가 질문 · 로그인 등은 해당 탭 없음)
+  const tab: TabPlace =
+    screen.name === 'search' ? 'home' : screen.name === 'results' ? 'results' : screen.name === 'bookshelf' ? 'library' : null
+
   return (
     <div className="app">
       {/* 가짜 데이터로 동작 중일 때만 보이는 안내 (시연 중 착각 방지). 화면 맨 위에 둔다 */}
@@ -487,12 +513,19 @@ function App() {
         shelfCount={user && shelfIsbns ? shelfIsbns.length : null}
         current={place}
         onGoSearch={goSearch}
-        onOpenPreferences={openPreferences}
         onGoMyInfo={goMyInfo}
         onGoBookshelf={goBookshelf}
         onGoLogin={goLogin}
         onGoSignup={goSignup}
         onLogout={handleLogout}
+      />
+
+      <SiteTabs
+        current={tab}
+        onGoHome={goSearch}
+        onOpenPreferences={openPreferences}
+        onGoResults={goLastResults}
+        onGoLibrary={goBookshelf}
       />
 
       {notice && (
@@ -505,7 +538,7 @@ function App() {
         {/* 로그인 전에 ♡를 눌렀을 때: 화면 맨 위에 안내 (닫기 가능, 다른 화면으로 가면 사라짐) */}
         {savePrompt && (
           <LoginRequired
-            title="내 책장에 담으려면 로그인이 필요해요"
+            title="내 서재에 담으려면 로그인이 필요해요"
             description="로그인하거나 가입하면 방금 고른 책을 바로 담아 드릴게요."
             onLogin={() => goAuth('login', savePrompt)}
             onSignup={() => goAuth('signup', savePrompt)}

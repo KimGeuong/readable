@@ -250,9 +250,10 @@ async function openPrefs() {
   await ev(`document.querySelector('.searchbox .prefs-open').click(), true`)
   return waitFor(modalOpen)
 }
-/** 머리말 "취향으로 찾기"로 모달 열기 (다른 화면이면 홈으로 온 뒤 열림) */
+/** 머리말 "취향으로 찾기"로 모달 열기 (다른 화면이면 홈으로 온 뒤 열림)
+ *  D1 허락분(12/02, 표 #3): 머리말 "취향으로 찾기"가 메뉴 탭 "나의 취향"으로 옮겨져 누르는 곳만 바꿈 (같은 동작) */
 async function openPrefsFromHeader() {
-  await clickText('.site-nav-button', '취향으로 찾기')
+  await clickText('.site-tab', '나의 취향')
   return waitFor(modalOpen)
 }
 const modalTabs = () =>
@@ -307,8 +308,33 @@ try {
   const headerButtons = await texts('.site-header button')
   // 로그인 L1 9단계: 기대값만 새 헤더(로그인 전)로 바꿈 (사용자 허락 11/25). 구글 버튼 등 동작하지 않는 버튼이 없는지도 계속 확인
   // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"가 생겨 기대 목록에 추가 (동작하지 않는 버튼이 없는지 확인하는 뜻은 그대로)
-  ok('헤더(로그인 전): 로고 + 책 찾기 · 취향으로 찾기 · ♡ 내 책장 · 로그인 · 회원가입', JSON.stringify(headerButtons) === JSON.stringify(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장', '로그인', '회원가입']), JSON.stringify(headerButtons))
+  // D1 허락분(12/02, 표 #1): 시안 v12 헤더 — 로고 글자(낭독기용) · "취향으로 찾기"는 탭으로 · "♡ 내 책장" → "내 서재" (뜻은 그대로)
+  ok('헤더(로그인 전): 로고 + 책 찾기 · 내 서재 · 로그인 · 회원가입', JSON.stringify(headerButtons) === JSON.stringify(['읽어볼래', '책 찾기', '내 서재', '로그인', '회원가입']), JSON.stringify(headerButtons))
   ok('푸터 문구', (await texts('.site-footer'))[0] === '© 읽어볼래 · 취향으로 발견하는 도서 추천')
+  // ----- D1 (디자인 시안 v12) 2단계에서 새로 추가: 메뉴 탭 · 로고 · 푸터 · 파비콘 (위의 기존 점검은 허락분 말고 그대로) -----
+  ok(
+    '[D1] 메뉴 탭 4개(홈 · 나의 취향 · 추천도서 · 나만의 도서관)는 머리말 밖 nav, 홈에 aria-current · "나의 취향"은 aria-haspopup=dialog',
+    await ev(`(() => { const nav = document.querySelector('nav.site-tabs'); const t = [...document.querySelectorAll('.site-tab')]; return !!nav && !nav.closest('.site-header') && nav.getAttribute('aria-label') === '주요 메뉴'
+      && JSON.stringify(t.map(b => b.textContent)) === JSON.stringify(['홈', '나의 취향', '추천도서', '나만의 도서관'])
+      && t.every(b => b.tagName === 'BUTTON' && b.type === 'button') && t[0].getAttribute('aria-current') === 'page' && t.slice(1).every(b => !b.hasAttribute('aria-current'))
+      && t[1].getAttribute('aria-haspopup') === 'dialog' })()`),
+    JSON.stringify(await texts('.site-tab')),
+  )
+  ok(
+    '[D1] 로고 = "읽어볼래?" 이미지(꾸밈 alt="") + 낭독기 글자, 마포 로고 · 도서관 링크 · 주소 없음',
+    await ev(`(() => { const img = document.querySelector('.site-header .brand img'); const chrome = [...document.querySelectorAll('.site-header, .site-tabs, .site-footer')]
+      return !!img && img.getAttribute('src') === '/logo-wordmark.png' && img.getAttribute('alt') === '' && img.complete && img.naturalWidth === 466
+        && document.querySelector('.site-header .brand').getAttribute('aria-label') === '읽어볼래 처음 화면으로'
+        && document.querySelectorAll('.site-header img').length === 1 && ![...document.images].some(i => /mapo|마포/i.test(i.alt + i.src))
+        && chrome.every(el => el.querySelectorAll('a').length === 0) && !chrome.some(el => /mapo|마포|전화|성산로/i.test(el.textContent)) })()`),
+  )
+  ok(
+    '[D1] 파비콘 = 시안의 파란 책 아이콘 PNG (Vite 기본 로고 favicon.svg 없음)',
+    await ev(`(() => { const h = [...document.querySelectorAll('link[rel~=icon], link[rel=apple-touch-icon]')].map(l => l.getAttribute('href')); return h.includes('/favicon-32.png') && h.includes('/apple-touch-icon.png') && !h.some(x => x.endsWith('.svg')) })()`),
+  )
+  await clickText('.site-tab', '추천도서')
+  await sleep(300)
+  ok('[D1] 탭 "추천도서": 아직 추천 결과가 없으면 홈 그대로 (요청 안 보냄)', await ev(`!!document.querySelector('.home-hero') && !document.querySelector('.results-intro') && document.querySelector('.site-tab[aria-current=page]')?.textContent === '홈'`))
   // L3 1단계 허락(11/25): "장르 선택지 11개" → 장르 드롭다운이 없어지고 그 자리에 설문 버튼 (11/25 회의: 장르는 설문으로)
   // L6-2 허락분(11/30, 표 #1): 옛 설문 버튼 → 검색 상자 안 "취향 선택" (취향을 고르는 입구가 있는지 확인하는 뜻은 그대로)
   ok(
@@ -356,6 +382,17 @@ try {
   ok('검색 문장 앞뒤 공백 제거되어 표시', (await texts('.results-query strong'))[0] === '모험')
   ok('"자세히 보기"는 버튼이 아님 (카드 안에 버튼 없음)', await ev(`document.querySelectorAll('.card button').length === 0 && !!document.querySelector('.card .card-more')`))
   await shot('02_results_1280')
+  // D1 새 점검: 탭 "나만의 도서관" → 내 서재, 탭 "추천도서" → 마지막 추천 결과(같은 문장 "모험"), 지금 탭에 aria-current
+  const tabNow = `document.querySelector('.site-tab[aria-current=page]')?.textContent`
+  const resultsTab = await ev(tabNow)
+  await clickText('.site-tab', '나만의 도서관')
+  const libraryOk = await waitFor(`document.querySelector('h1')?.textContent === '내 서재' && ${tabNow} === '나만의 도서관'`)
+  await clickText('.site-tab', '추천도서')
+  ok(
+    '[D1] 탭: 결과 화면은 "추천도서" 표시 → "나만의 도서관" = 내 서재 → "추천도서" = 마지막 추천 결과(같은 문장 · 카드 3장)',
+    resultsTab === '추천도서' && libraryOk && (await waitFor(`document.querySelectorAll('.card').length === 3 && document.querySelector('.results-query strong')?.textContent === '모험' && ${tabNow} === '추천도서'`)),
+    String(resultsTab),
+  )
 
   const firstReason = (await texts('.card-reason'))[0]
   await ev(`document.querySelector('.card').click(), true`)
@@ -431,6 +468,10 @@ try {
   ok('375px: 검색 아이콘 숨김', (await ev(`getComputedStyle(document.querySelector('.searchbox-icon')).display`)) === 'none')
   ok('375px: 버튼이 입력칸 아래 (빈 줄 없음)', await ev(`(() => { const t = document.querySelector('#query').getBoundingClientRect(), b = document.querySelector('.searchbox button.primary').getBoundingClientRect(), box = document.querySelector('.searchbox').getBoundingClientRect(); return b.top >= t.bottom - 1 && t.top - box.top < 20 })()`))
   await shot('06_search_375')
+  ok(
+    '[D1] 375px: 메뉴 탭 4개가 한 줄로 화면 안에, 로고는 32px 높이',
+    await ev(`(() => { const t = [...document.querySelectorAll('.site-tab')].map(b => b.getBoundingClientRect()); return t.length === 4 && t.every(r => Math.abs(r.top - t[0].top) < 1 && r.right <= 375) && Math.round(document.querySelector('.brand img').getBoundingClientRect().height) === 32 })()`),
+  )
   await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await noHScroll('결과', 375)
@@ -822,9 +863,10 @@ try {
   await go(MOCK)
   await openPrefs()
   // #5 (옛: 홈 설문 버튼 → 설문 화면 제목 · 설명, 헤더 aria-current)
+  // D1 허락분(12/02, 표 #3): 머리말 "취향으로 찾기" → 메뉴 탭 "나의 취향" (aria-haspopup=dialog · aria-current 없음 확인은 그대로)
   ok(
-    '[L6-2] 검색 상자 "취향 선택" → 취향 모달(<dialog>, :modal): 제목 · 설명은 설문 문구 그대로, 머리말 "취향으로 찾기"는 aria-haspopup=dialog',
-    await ev(`(() => { const d = document.querySelector('${MODAL}'); const h = [...document.querySelectorAll('.site-nav-button')].find(b => b.textContent === '취향으로 찾기'); return !!d && d.tagName === 'DIALOG' && d.matches(':modal') && d.querySelector('h2').textContent === '어떤 책을 찾고 있나요?' && d.querySelector('.pref-modal-desc').textContent === '끌리는 것을 골라 주세요. 여러 개 골라도 돼요.' && h?.getAttribute('aria-haspopup') === 'dialog' && !h.hasAttribute('aria-current') })()`),
+    '[L6-2] 검색 상자 "취향 선택" → 취향 모달(<dialog>, :modal): 제목 · 설명은 설문 문구 그대로, 탭 "나의 취향"은 aria-haspopup=dialog',
+    await ev(`(() => { const d = document.querySelector('${MODAL}'); const h = [...document.querySelectorAll('.site-tab')].find(b => b.textContent === '나의 취향'); return !!d && d.tagName === 'DIALOG' && d.matches(':modal') && d.querySelector('h2').textContent === '어떤 책을 찾고 있나요?' && d.querySelector('.pref-modal-desc').textContent === '끌리는 것을 골라 주세요. 여러 개 골라도 돼요.' && h?.getAttribute('aria-haspopup') === 'dialog' && !h.hasAttribute('aria-current') })()`),
   )
   // #6 (옛: 3묶음 fieldset/legend, 체크박스 14·9·16)
   // L8 허락분(11/30): 탭 "장르 · 스토리 · 소재", 체크박스 7 · 11 · 12개, "더보기" 없음 (결정기록 L8 ⑩)
@@ -959,11 +1001,12 @@ try {
   await pickChip('로맨스')
   await pickChip('판타지·SF')
   await applyPrefs()
-  await clickText('.site-nav-button', '내 책장')
+  await clickText('.site-nav-button', '내 서재') // D1 허락분(12/02, 표 #4): "내 책장" → "내 서재"
   await waitFor(`!document.querySelector('.home-hero')`)
   await openPrefsFromHeader()
   ok(
-    '[L3] 다른 화면에 갔다 와도 고른 것 유지 (앱이 켜져 있는 동안) — L6-2: 내 책장에서 머리말 "취향으로 찾기" → 홈 + 모달, 적용한 것 그대로',
+    // D1 허락분(12/02, 표 #3 · #4): 이름만 "내 서재" · 탭 "나의 취향" (확인하는 동작은 그대로)
+    '[L3] 다른 화면에 갔다 와도 고른 것 유지 (앱이 켜져 있는 동안) — L6-2: 내 서재에서 탭 "나의 취향" → 홈 + 모달, 적용한 것 그대로',
     (await ev(`!!document.querySelector('.home-hero')`)) && JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 로맨스', '2순위 · 판타지·SF']),
     JSON.stringify(await modalSummary()),
   )
@@ -1034,7 +1077,7 @@ try {
   await viewport(375, 812)
   await go(MOCK)
   await openPrefsFromHeader()
-  await noHScroll('[L6-2] 취향 모달 + 머리말 "취향으로 찾기"', 375)
+  await noHScroll('[L6-2] 취향 모달 + 탭 "나의 취향"', 375) // D1 허락분(12/02, 표 #3): 여는 곳 이름만
   await shot('19_prefs_modal_header_375')
   await press('Escape')
   await waitFor(modalClosed)
@@ -1117,13 +1160,14 @@ try {
     '[L6-2] 문장이 공백뿐이어도 취향이 있으면 "책 추천받기" 켜짐 → 태그를 모두 지우면 꺼짐 · 태그 줄 없음 · "취향 선택"',
     enabledWithPrefs && (await ev(`document.querySelector('.searchbox button.primary').disabled && !document.querySelector('.searchbox .pref-tags')`)) && (await prefsButton()) === '취향 선택',
   )
-  await clickText('.site-nav-button', '내 책장')
+  await clickText('.site-nav-button', '내 서재') // D1 허락분(12/02, 표 #4)
   await waitFor(`!document.querySelector('.home-hero')`)
   await openPrefsFromHeader()
   await press('Escape')
   ok(
-    '[L6-2] 다른 화면(내 책장)에서 머리말 "취향으로 찾기" → 홈 + 모달, 닫으면 포커스는 머리말 "취향으로 찾기"로',
-    (await waitFor(modalClosed)) && (await ev(`!!document.querySelector('.home-hero') && document.activeElement?.textContent === '취향으로 찾기' && document.activeElement.classList.contains('site-nav-button')`)),
+    // D1 허락분(12/02, 표 #3): 연 곳이 탭 "나의 취향"으로 바뀜 → 포커스도 그 탭으로 돌아오는지 (뜻 그대로)
+    '[L6-2] 다른 화면(내 서재)에서 탭 "나의 취향" → 홈 + 모달, 닫으면 포커스는 탭 "나의 취향"으로',
+    (await waitFor(modalClosed)) && (await ev(`!!document.querySelector('.home-hero') && document.activeElement?.textContent === '나의 취향' && document.activeElement.classList.contains('site-tab')`)),
     String(await ev(`document.activeElement?.textContent ?? null`)),
   )
 
@@ -1767,9 +1811,12 @@ try {
   ok('[L10] 조회 시각이 생겨도 0.xx 모양 숫자 없음', l10Score.length === 0, JSON.stringify(l10Score))
   const l10Colors = await ev(`[...document.querySelectorAll('.card-loan')].map(e => [e.dataset.status, getComputedStyle(e).color])`)
   const isReddish = (rgb) => { const [r, g, b] = rgb.match(/\d+/g).map(Number); return r > 150 && r > g + 50 && r > b + 50 }
+  // D1 허락분(12/02, 표 #7): 강조색이 파랑으로 바뀌어 "대출 가능" 초록 값만 시안 배지 색(#0f7a4b)으로 바꿈. 나머지 규칙(그 색은 대출 가능만 · 빨강 없음)은 그대로
+  //   (1단계 계획에서는 3단계였지만, 2단계에서 --accent 가 파랑이 되며 함께 바뀌어야 해서 2단계로 당김)
+  const L10_GREEN = 'rgb(15, 122, 75)'
   ok(
     '[L10] 색: "대출 가능"만 녹색 강조, 빨간색 없음',
-    l10Colors.every(([, c]) => !isReddish(c)) && l10Colors.find(([s]) => s === 'available')?.[1] === 'rgb(49, 93, 79)' && l10Colors.filter(([s]) => s !== 'available').every(([, c]) => c !== 'rgb(49, 93, 79)'),
+    l10Colors.every(([, c]) => !isReddish(c)) && l10Colors.find(([s]) => s === 'available')?.[1] === L10_GREEN && l10Colors.filter(([s]) => s !== 'available').every(([, c]) => c !== L10_GREEN),
     JSON.stringify(l10Colors),
   )
   await shot('L10_loan_mock_1280')
@@ -1892,7 +1939,10 @@ try {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(v)});
     el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); return true })()`)
   const headerIs = (list) => `JSON.stringify([...document.querySelectorAll('.site-header button')].map(e => e.textContent.trim())) === ${JSON.stringify(JSON.stringify(list))}`
-  const LOGGED_OUT = ['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장', '로그인', '회원가입'] // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
+  // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
+  // D1 허락분(12/02, 표 #1 · #2): 시안 v12 헤더 — 로고 글자 "읽어볼래" · "취향으로 찾기"는 탭으로 · "♡ 내 책장 (n권)" → "내 서재 n권"(숫자 알약 + 낭독기용 "권")
+  const LOGGED_OUT = ['읽어볼래', '책 찾기', '내 서재', '로그인', '회원가입']
+  const loggedIn = (count, name = '[샘플] 독자님') => ['읽어볼래', '책 찾기', `내 서재 ${count}권`, name, '로그아웃']
   async function mockLogin(id = 'sample01', pw = 'sample1234') {
     await clickText('.site-header button', '로그인')
     await waitFor(`!!document.querySelector('#login-id')`)
@@ -1920,7 +1970,7 @@ try {
   await setInput('#login-id', 'sample01')
   await setInput('#login-password', 'sample1234')
   await ev(`document.querySelector('.auth-submit').click(), true`)
-  ok('[로그인] 성공 → 들어오기 전 화면(검색) + 헤더 "♡ 내 책장 (0권) · 로그아웃"', await waitFor(`!!document.querySelector('#query') && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (0권)', '[샘플] 독자님', '로그아웃'])}`), JSON.stringify(await texts('.site-header button'))) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
+  ok('[로그인] 성공 → 들어오기 전 화면(검색) + 헤더 "내 서재 0권 · 로그아웃"', await waitFor(`!!document.querySelector('#query') && ${headerIs(loggedIn(0))}`), JSON.stringify(await texts('.site-header button'))) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계). D1 허락분(12/02, 표 #2): 새 헤더 목록
   ok('[로그인] 헤더에 "○○님"', (await texts('.site-user'))[0] === '[샘플] 독자님')
   // ----- L3 7단계에서 새로 추가 (위의 기존 점검은 그대로): "○○님" 버튼 → 내 정보 -----
   await clickText('.site-header button', '[샘플] 독자님')
@@ -1928,10 +1978,11 @@ try {
     '[L3] 헤더 "○○님"은 버튼 → 내 정보: 닉네임 · "아이디 로그인 · 아이디 sample01" · 계정 안내, "○○님"에 aria-current',
     (await waitFor(`document.querySelector('.myinfo h1')?.textContent === '내 정보'`)) &&
       (await ev(`document.querySelector('.myinfo-nickname')?.textContent === '[샘플] 독자' && document.querySelector('.myinfo-method')?.textContent === '아이디 로그인 · 아이디 sample01'
-        && document.querySelector('.myinfo-notice')?.textContent === '아이디 계정과 구글 계정은 서로 다른 계정이에요. 내 책장도 따로예요.'
+        && document.querySelector('.myinfo-notice')?.textContent === '아이디 계정과 구글 계정은 서로 다른 계정이에요. 내 서재도 따로예요.'
         && document.querySelector('button.site-user')?.getAttribute('aria-current') === 'page' && !/password|비밀번호|session/i.test(document.querySelector('.myinfo-list').textContent + document.querySelector('.myinfo-notice').textContent)`)),
     // L7 허락분(11/30): "비밀번호" 단어 검사 범위를 화면 전체 → 정보 목록 · 안내로 좁힘 (L7 에서 "비밀번호 변경" 칸이 생김).
     //   원래 뜻 "비밀 값이 화면에 없음"은 아래 [L7] 정보 노출 점검이 대신 확인 (비밀번호 칸 type=password · 입력한 비밀번호가 화면 글자에 없음)
+    // D1 허락분(12/02, 표 #5): 계정 안내 문장의 "내 책장" → "내 서재"
   )
   await clickText('.myinfo button', '로그아웃')
   ok(
@@ -1980,9 +2031,9 @@ try {
       return JSON.stringify(titles) === JSON.stringify(['닉네임 변경', '비밀번호 변경', '회원 탈퇴'])
         && document.querySelector('#myinfo-nickname-input').value === '[샘플] 독자'
         && types.every(t => t === 'password')
-        && document.querySelector('.myinfo-warning')?.textContent === '탈퇴하면 계정과 내 책장이 모두 지워지고 되돌릴 수 없어요.'
+        && document.querySelector('.myinfo-warning')?.textContent === '탈퇴하면 계정과 내 서재가 모두 지워지고 되돌릴 수 없어요.'
     })()`),
-  )
+  ) // D1 허락분(12/02, 표 #5): 탈퇴 경고 문장의 "내 책장" → "내 서재"
   ok('[L7] 탈퇴 확인(비밀번호)을 입력하기 전에는 "회원 탈퇴" 버튼이 막힘', await ev(`document.querySelector('button.myinfo-withdraw')?.disabled === true`))
 
   // ----- 닉네임 -----
@@ -2109,44 +2160,45 @@ try {
   await go(MOCK)
   await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
-  ok('[♡] 결과 카드마다 "♡ 내 책장에 담기" (aria-pressed=false), 카드 버튼과 형제', await ev(`(() => { const b = [...document.querySelectorAll('.card-save')]; return b.length === 3 && b.every(x => x.textContent === '♡ 내 책장에 담기' && x.getAttribute('aria-pressed') === 'false' && x.parentElement.tagName === 'LI' && x.previousElementSibling.classList.contains('card')) && document.querySelectorAll('.card button').length === 0 })()`))
+  // D1 허락분(12/02, 표 #2 · #4 · #5): 이 아래 ♡ · 책장 점검은 화면 글자 "내 책장" → "내 서재", 헤더 목록 → loggedIn(n) 만 바꿈 (확인하는 동작 · 개수는 그대로)
+  ok('[♡] 결과 카드마다 "♡ 내 서재에 담기" (aria-pressed=false), 카드 버튼과 형제', await ev(`(() => { const b = [...document.querySelectorAll('.card-save')]; return b.length === 3 && b.every(x => x.textContent === '♡ 내 서재에 담기' && x.getAttribute('aria-pressed') === 'false' && x.parentElement.tagName === 'LI' && x.previousElementSibling.classList.contains('card')) && document.querySelectorAll('.card button').length === 0 })()`))
   await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
-  ok('[♡] 로그인 전 ♡ → "내 책장에 담으려면 로그인이 필요해요" (결과 화면 그대로)', await waitFor(`document.querySelector('.login-required')?.textContent.includes('내 책장에 담으려면 로그인이 필요해요') && document.querySelectorAll('.card').length === 3`))
+  ok('[♡] 로그인 전 ♡ → "내 서재에 담으려면 로그인이 필요해요" (결과 화면 그대로)', await waitFor(`document.querySelector('.login-required')?.textContent.includes('내 서재에 담으려면 로그인이 필요해요') && document.querySelectorAll('.card').length === 3`))
   await clickText('.login-required button', '로그인')
   await waitFor(`!!document.querySelector('#login-id')`)
   await setInput('#login-id', 'sample01')
   await setInput('#login-password', 'sample1234')
   await ev(`document.querySelector('.auth-submit').click(), true`)
-  ok('[♡] 로그인 성공 → 결과로 돌아와 그 책을 이어서 담음 (♥ 담김 · 헤더 1권 · 안내)', await waitFor(`document.querySelectorAll('.card-save')[0]?.textContent === '♥ 내 책장에 담김' && document.querySelectorAll('.card-save')[0].getAttribute('aria-pressed') === 'true' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '[샘플] 독자님', '로그아웃'])} && !!document.querySelector('.app-notice[role=status]')`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
+  ok('[♡] 로그인 성공 → 결과로 돌아와 그 책을 이어서 담음 (♥ 담김 · 헤더 1권 · 안내)', await waitFor(`document.querySelectorAll('.card-save')[0]?.textContent === '♥ 내 서재에 담김' && document.querySelectorAll('.card-save')[0].getAttribute('aria-pressed') === 'true' && ${headerIs(loggedIn(1))} && !!document.querySelector('.app-notice[role=status]')`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
   await shot('22_results_saved_1280')
   await ev(`document.querySelectorAll('.card-save')[1].click(), true`)
-  await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♥ 내 책장에 담김'`)
+  await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♥ 내 서재에 담김'`)
   await ev(`document.querySelectorAll('.card-save')[1].click(), true`)
-  ok('[♡] 다시 누르면 빠짐 (헤더 1권)', await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♡ 내 책장에 담기' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '[샘플] 독자님', '로그아웃'])}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
+  ok('[♡] 다시 누르면 빠짐 (헤더 1권)', await waitFor(`document.querySelectorAll('.card-save')[1]?.textContent === '♡ 내 서재에 담기' && ${headerIs(loggedIn(1))}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
   await ev(`document.querySelectorAll('.card')[1].click(), true`)
   await waitFor(`!!document.querySelector('.detail-title')`)
   await ev(`document.querySelector('.detail-save').click(), true`)
-  ok('[♡] 상세 ♡ → 담김, 헤더 2권', await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 책장에 담김' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (2권)', '[샘플] 독자님', '로그아웃'])}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
+  ok('[♡] 상세 ♡ → 담김, 헤더 2권', await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 서재에 담김' && ${headerIs(loggedIn(2))}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
 
-  // ----- 내 책장 -----
-  await clickText('.site-header button', '내 책장')
+  // ----- 내 서재 (D1: 예전 "내 책장") -----
+  await clickText('.site-header button', '내 서재')
   ok('[책장] 목록 2권 (최근에 담은 순)', await waitFor(`document.querySelectorAll('.shelf-row').length === 2`) && (await texts('.shelf-title'))[1] === '[샘플] 바다로 간 고양이', JSON.stringify(await texts('.shelf-title')))
   await clickText('.shelf-row button', '상세 보기')
   await waitFor(`!!document.querySelector('.detail-title')`)
-  ok('[책장] 상세 보기 → "← 내 책장으로 돌아가기", 추천 이유 상자 없음', (await texts('.page-top .link-button'))[0] === '← 내 책장으로 돌아가기' && !(await ev(`!!document.querySelector('.detail-reason')`)))
-  await clickText('.link-button', '내 책장으로 돌아가기')
+  ok('[책장] 상세 보기 → "← 내 서재로 돌아가기", 추천 이유 상자 없음', (await texts('.page-top .link-button'))[0] === '← 내 서재로 돌아가기' && !(await ev(`!!document.querySelector('.detail-reason')`)))
+  await clickText('.link-button', '내 서재로 돌아가기')
   await waitFor(`document.querySelectorAll('.shelf-row').length === 2`)
   await clickText('.shelf-row button', '빼기')
-  ok('[책장] 빼기 → "내 책장에서 뺄까요?" (커서는 취소)', await waitFor(`document.querySelector('.shelf-confirm')?.textContent.includes('내 책장에서 뺄까요?') && document.activeElement?.textContent === '취소'`))
+  ok('[책장] 빼기 → "내 서재에서 뺄까요?" (커서는 취소)', await waitFor(`document.querySelector('.shelf-confirm')?.textContent.includes('내 서재에서 뺄까요?') && document.activeElement?.textContent === '취소'`))
   await shot('23_shelf_confirm_1280')
   await clickText('.shelf-confirm button', '취소')
   const keptAfterCancel = await waitFor(`!document.querySelector('.shelf-confirm') && document.querySelectorAll('.shelf-row').length === 2`)
   await clickText('.shelf-row button', '빼기')
   await waitFor(`!!document.querySelector('.shelf-confirm')`)
   await ev(`document.querySelector('.shelf-confirm-yes').click(), true`)
-  ok('[책장] 취소하면 그대로, 빼기 확인하면 1권 + 헤더 1권', keptAfterCancel && (await waitFor(`document.querySelectorAll('.shelf-row').length === 1 && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (1권)', '[샘플] 독자님', '로그아웃'])}`))) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
+  ok('[책장] 취소하면 그대로, 빼기 확인하면 1권 + 헤더 1권', keptAfterCancel && (await waitFor(`document.querySelectorAll('.shelf-row').length === 1 && ${headerIs(loggedIn(1))}`))) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
   await clickText('.site-header button', '로그아웃')
-  ok('[책장] 로그아웃 → 내 책장은 "로그인이 필요해요" 안내', await waitFor(`document.querySelector('.login-required')?.textContent.includes('내 책장을 보려면 로그인이 필요해요')`))
+  ok('[책장] 로그아웃 → 내 서재는 "로그인이 필요해요" 안내', await waitFor(`document.querySelector('.login-required')?.textContent.includes('내 서재를 보려면 로그인이 필요해요')`))
 
   // ----- 휴대폰 폭 -----
   await viewport(375)
@@ -2157,7 +2209,7 @@ try {
   await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await noHScroll('[로그인] 로그인 후 헤더 + 결과 카드 ♡', 375)
-  ok('[♡] 375px: 카드 ♡는 하트만 보이고(글자는 낭독기용), 제목과 겹치지 않음', await ev(`(() => { const b = document.querySelector('.card-save').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(document.querySelector('.card-title')); return b.width < 50 && document.querySelector('.card-save').textContent === '♡ 내 책장에 담기' && [...r.getClientRects()].every(x => x.right <= b.left + 1 || x.top >= b.bottom - 1) })()`))
+  ok('[♡] 375px: 카드 ♡는 하트만 보이고(글자는 낭독기용), 제목과 겹치지 않음', await ev(`(() => { const b = document.querySelector('.card-save').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(document.querySelector('.card-title')); return b.width < 50 && document.querySelector('.card-save').textContent === '♡ 내 서재에 담기' && [...r.getClientRects()].every(x => x.right <= b.left + 1 || x.top >= b.bottom - 1) })()`))
   await shot('24_results_logged_in_375')
   await clickText('.site-header button', '로그아웃')
   await waitFor(headerIs(LOGGED_OUT))
@@ -2199,8 +2251,9 @@ try {
   )
   await mockLogin()
   ok(
-    '[구글] 실패 뒤 아이디로 로그인 → 저장해 둔 화면(내 책장)으로, 저장해 둔 책은 담지 않음',
-    await waitFor(`document.querySelector('h1')?.textContent === '내 책장' && ${headerIs(['▤읽어볼래', '책 찾기', '취향으로 찾기', '♡ 내 책장 (0권)', '[샘플] 독자님', '로그아웃'])}`), // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
+    // D1 허락분(12/02, 표 #2 · #4): 화면 제목 "내 책장" → "내 서재", 헤더 목록 → loggedIn(0)
+    '[구글] 실패 뒤 아이디로 로그인 → 저장해 둔 화면(내 서재)으로, 저장해 둔 책은 담지 않음',
+    await waitFor(`document.querySelector('h1')?.textContent === '내 서재' && ${headerIs(loggedIn(0))}`), // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
   )
 
   await go(MOCK + '?google=ok')
@@ -2435,9 +2488,10 @@ try {
   await setGoogleSaved({ screen: 'results', isbn13: '9790000000001', query: '모험', answers: [], preferences: null, savedAt: Date.now() })
   await go(REAL + '?google=ok')
   ok(
-    '[L3][real][구글 복귀] 결과에서 ♡ → 구글 성공 → 결과 화면으로 다시 추천("모험") + 그 책을 담고 "구글로 로그인했어요. 그 책을 내 책장에 담았어요."',
-    (await waitFor(`document.querySelectorAll('.card').length === 3 && document.querySelector('.app-notice[role=status]')?.textContent === '구글로 로그인했어요. 그 책을 내 책장에 담았어요.'`)) &&
-      (await ev(`(document.querySelector('.results-query strong')?.textContent === '모험') && [...document.querySelectorAll('.card-save')].filter(b => b.textContent === '♥ 내 책장에 담김').length === 1
+    // D1 허락분(12/02, 표 #5): 안내 · ♡ 글자의 "내 책장" → "내 서재"
+    '[L3][real][구글 복귀] 결과에서 ♡ → 구글 성공 → 결과 화면으로 다시 추천("모험") + 그 책을 담고 "구글로 로그인했어요. 그 책을 내 서재에 담았어요."',
+    (await waitFor(`document.querySelectorAll('.card').length === 3 && document.querySelector('.app-notice[role=status]')?.textContent === '구글로 로그인했어요. 그 책을 내 서재에 담았어요.'`)) &&
+      (await ev(`(document.querySelector('.results-query strong')?.textContent === '모험') && [...document.querySelectorAll('.card-save')].filter(b => b.textContent === '♥ 내 서재에 담김').length === 1
         && [...document.querySelectorAll('.site-header button')].some(b => b.textContent === '구글 독자님') && location.search === '' && sessionStorage.getItem(${JSON.stringify(GOOGLE_KEY)}) === null`)),
     String(await ev(`document.querySelector('.app-notice')?.textContent ?? '(안내 없음)'`)),
   )

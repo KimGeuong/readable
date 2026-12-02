@@ -1,7 +1,7 @@
-// 화면: 내 책장 (로그인 L1, 와이어프레임 09)
-// - 로그인 전: "내 책장을 보려면 로그인이 필요해요" + 로그인 · 회원가입 (성공하면 이 화면으로 돌아옴)
+// 화면: 내 서재 (로그인 L1, 와이어프레임 09. D1: 화면 글자 "내 책장" → "내 서재", 김경 결정 12/02)
+// - 로그인 전: "내 서재를 보려면 로그인이 필요해요" + 로그인 · 회원가입 (성공하면 이 화면으로 돌아옴)
 // - 로그인 후: 불러오는 중 / 빈 책장("추천 받으러 가기") / 목록(제목 · 저자 · 출판사, 최근에 담은 순)
-//     줄마다 [상세 보기] [빼기]. 빼기는 그 자리에서 한 번 더 묻는다: "내 책장에서 뺄까요? [빼기] [취소]"
+//     줄마다 [상세 보기] [빼기]. 빼기는 그 자리에서 한 번 더 묻는다: "내 서재에서 뺄까요? [빼기] [취소]"
 // - 서버가 "로그인이 필요해요"(401)라고 하면 로그인이 끝난 것으로 보고 App 에 알린다
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, getBookshelf, removeFromBookshelf } from '../api/index.ts'
@@ -32,8 +32,8 @@ export function BookshelfPage({ user, onLogin, onSignup, ...rest }: Props) {
     <section>
       <div className="shelf-top">
         <div>
-          <p className="section-eyebrow">MY BOOKS · 내 책장</p>
-          <h1>내 책장</h1>
+          <p className="section-eyebrow">MY LIBRARY · 내 서재</p>
+          <h1>내 서재</h1>
           <p className="muted">마음에 들어서 담아 둔 책을 다시 볼 수 있어요.</p>
         </div>
       </div>
@@ -42,7 +42,7 @@ export function BookshelfPage({ user, onLogin, onSignup, ...rest }: Props) {
         <ShelfList {...rest} />
       ) : (
         <LoginRequired
-          title="내 책장을 보려면 로그인이 필요해요"
+          title="내 서재를 보려면 로그인이 필요해요"
           description="로그인하면 마음에 드는 책을 담아 두고 언제든 다시 볼 수 있어요."
           onLogin={onLogin}
           onSignup={onSignup}
@@ -84,7 +84,7 @@ function ShelfList({
       await removeFromBookshelf(book.isbn13)
       setRemoved((prev) => new Set(prev).add(book.isbn13))
       setConfirming(null)
-      setAnnounce(`「${book.title}」을(를) 내 책장에서 뺐어요.`)
+      setAnnounce(`「${book.title}」을(를) 내 서재에서 뺐어요.`)
       onRemoved(book.isbn13)
     } catch (err) {
       if (isUnauthorized(err)) {
@@ -104,7 +104,7 @@ function ShelfList({
   }
 
   if (state.status === 'loading') {
-    return <LoadingState message="내 책장을 불러오고 있어요…" skeletonCount={3} />
+    return <LoadingState message="내 서재를 불러오고 있어요…" skeletonCount={3} />
   }
 
   if (state.status === 'error') {
@@ -154,7 +154,7 @@ function ShelfList({
                 {confirming === book.isbn13 ? (
                   // 그 자리에서 한 번 더 묻기 (실수로 누른 것을 되돌릴 수 있게)
                   <div className="shelf-confirm" role="group" aria-label={`「${book.title}」 빼기 확인`}>
-                    <span>내 책장에서 뺄까요?</span>
+                    <span>내 서재에서 뺄까요?</span>
                     <button
                       type="button"
                       className="primary shelf-confirm-yes"

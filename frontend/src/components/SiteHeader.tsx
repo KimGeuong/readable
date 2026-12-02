@@ -1,11 +1,13 @@
 // 모든 화면 위에 보이는 머리말(헤더)
-// - 왼쪽: 로고(▤ 읽어볼래) → 누르면 검색 화면으로
+// - 왼쪽: 로고 → 누르면 검색 화면으로
+//     D1 (시안 v12): "읽어볼래?" 손글씨 로고 이미지(public/logo-wordmark.png). 마포 로고는 쓰지 않음(김경 결정 12/02)
+//     이미지는 꾸밈(alt="")이고, 화면 낭독기 · 점검용 글자 "읽어볼래"를 숨겨 둔다 (aria-label 은 그대로)
 // - 오른쪽 (로그인 L1)
-//     로그인 전: 책 찾기 · 취향으로 찾기 · ♡ 내 책장 · 로그인 · 회원가입
-//     로그인 후: 책 찾기 · 취향으로 찾기 · ♡ 내 책장 (권수) · ○○님 · 로그아웃
-//     ("취향으로 찾기"는 L3 6단계에서 추가. L3 7단계: "○○님"은 글자가 아니라 버튼 → 누르면 내 정보)
-//     L6-2 3단계: "취향으로 찾기"는 설문 화면이 아니라 홈 위 취향 모달을 연다 (다른 화면이면 홈으로 온 뒤).
-//       화면(페이지)이 아니라서 aria-current 대신 aria-haspopup="dialog"
+//     로그인 전: 책 찾기 · 내 서재 · 로그인 · 회원가입
+//     로그인 후: 책 찾기 · 내 서재 (권수) · ○○님 · 로그아웃
+//     ("○○님"은 버튼 → 누르면 내 정보, L3 7단계)
+//     D1: "취향으로 찾기"는 머리말 아래 메뉴 탭 "나의 취향"으로 옮김 (components/SiteTabs.tsx, 시안과 같음)
+//     D1: "♡ 내 책장" → "내 서재" (김경 결정 12/02). 권수는 파란 알약 안 숫자, "권"은 화면 낭독기용 글자
 // - 지금 보고 있는 화면의 메뉴에는 aria-current="page" (화면 낭독기가 "현재 페이지"라고 읽음)
 // - 550px 이하에서는 메뉴가 로고 아래 줄로 내려간다 (가로로 넘치지 않게)
 // - 로그인 후에는 아이디가 아니라 닉네임(○○님)을 보여 준다 → 아이디가 없는 구글 회원(L2)도 그대로
@@ -15,14 +17,12 @@ export type HeaderPlace = 'search' | 'myinfo' | 'bookshelf' | 'login' | 'signup'
 
 interface Props {
   user: User | null
-  /** 내 책장에 담은 권수 (아직 모르면 null → 숫자를 안 보임) */
+  /** 내 서재에 담은 권수 (아직 모르면 null → 숫자를 안 보임) */
   shelfCount: number | null
   /** 지금 화면 */
   current: HeaderPlace
   /** 검색 화면으로 가기 (이전에 입력한 문장·장르는 그대로 남음) */
   onGoSearch: () => void
-  /** L6-2: 취향 모달 열기 (opener = 누른 버튼, 닫히면 여기로 포커스. 적용한 취향 · 문장은 그대로) */
-  onOpenPreferences: (opener: HTMLElement) => void
   /** L3: "○○님" → 내 정보 */
   onGoMyInfo: () => void
   onGoBookshelf: () => void
@@ -36,7 +36,6 @@ export function SiteHeader({
   shelfCount,
   current,
   onGoSearch,
-  onOpenPreferences,
   onGoMyInfo,
   onGoBookshelf,
   onGoLogin,
@@ -50,26 +49,23 @@ export function SiteHeader({
       <div className="site-header-inner">
         {/* 페이지 주소가 바뀌는 앱이 아니라서 <a> 대신 <button>을 쓴다 (키보드 Enter·Space로도 누를 수 있음) */}
         <button type="button" className="brand" onClick={onGoSearch} aria-label="읽어볼래 처음 화면으로">
-          <span className="brand-icon" aria-hidden="true">
-            ▤
-          </span>
-          읽어볼래
+          <img className="brand-wordmark" src="/logo-wordmark.png" alt="" width={466} height={171} />
+          <span className="visually-hidden">읽어볼래</span>
         </button>
 
         <nav className="site-nav" aria-label="사이트 메뉴">
           <button type="button" className="site-nav-button" onClick={onGoSearch} aria-current={here('search')}>
             책 찾기
           </button>
-          <button type="button" className="site-nav-button" onClick={(e) => onOpenPreferences(e.currentTarget)} aria-haspopup="dialog">
-            취향으로 찾기
-          </button>
           <button type="button" className="site-nav-button" onClick={onGoBookshelf} aria-current={here('bookshelf')}>
-            <span aria-hidden="true">♡</span> 내 책장
+            내 서재
             {user && shelfCount !== null && (
               <>
                 {' '}
-                ({shelfCount}
-                <span className="visually-hidden">권</span>)
+                <span className="site-count">
+                  {shelfCount}
+                  <span className="visually-hidden">권</span>
+                </span>
               </>
             )}
           </button>

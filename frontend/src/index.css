@@ -1,20 +1,33 @@
-/* 앱 전체 스타일 (디자인 v2: 팀 와이어프레임 v2.0의 색·글꼴·모서리) */
+/* 앱 전체 스타일 (디자인 v2: 팀 와이어프레임 v2.0의 색·글꼴·모서리)
+   D1 (디자인 시안 v12): 초록 → 파랑. 변수 "이름"은 그대로 두고 "값"만 바꿈 (변수를 쓰는 곳은 안 고쳐도 되게) */
 :root {
-  /* 색 (와이어프레임 v2 기준) */
+  /* 색 (D1: 시안 v12 기준) */
   --text: #202b35; /* 기본 글자 */
   --text-sub: #40505b; /* 조금 연한 글자 */
-  --muted: #5f6b74; /* 보조 글자. 와이어프레임(#78838d)보다 살짝 진하게: 흰 바탕에서 읽기 쉬운 대비(4.5:1 이상) */
+  --muted: #5f6b74; /* 보조 글자. 시안(#78838d)보다 살짝 진하게: 흰 바탕에서 읽기 쉬운 대비(4.5:1 이상). D1 에서도 유지 */
   --line: #dce2e3; /* 테두리·구분선 */
   --bg: #ffffff; /* 상자(카드·입력칸) 바탕 */
-  --page: #f6f7f6; /* 페이지 바탕 (연한 회녹색) */
+  --page: #f6f7f6; /* 페이지 바탕 (아주 연한 회색) */
   --card-bg: #ffffff; /* 카드 바탕 */
-  --accent: #315d4f; /* 진한 녹색: 주 버튼, 강조 */
-  --accent-hover: #284d41; /* 주 버튼에 마우스를 올렸을 때 */
-  --accent-soft: #e7eee9; /* 연녹색: 강조 상자 바탕 */
-  --accent-text: #ffffff; /* 진한 녹색 위의 글자 */
-  --outline-line: #b8cac1; /* 테두리 버튼의 선 */
-  --outline-text: #47695a; /* 테두리 버튼의 글자 */
-  --link: #2f6b58; /* 링크 */
+  --accent: #005acf; /* 파랑: 주 버튼, 강조 (흰 글자 대비 6:1 정도) */
+  --accent-hover: #0847a8; /* 주 버튼에 마우스를 올렸을 때 */
+  --accent-soft: #e8f6fb; /* 연한 하늘색: 강조 상자 바탕 */
+  --accent-text: #ffffff; /* 파랑 위의 글자 */
+  --outline-line: #9fcce9; /* 테두리 버튼의 선 */
+  --outline-text: #1f5fae; /* 테두리 버튼의 글자 */
+  --link: #0a5ad4; /* 링크 */
+
+  /* D1 새 변수: 예전에 곳곳에 직접 적었던 연녹색 값들을 이 몇 개로 모음 */
+  --accent-ink: #24507f; /* 연한 바탕 위의 진한 파랑 글자 (칩 · 이름표 · 안내 상자) */
+  --tint-bg: #f4faff; /* 아주 연한 파랑 바탕 (마우스 올림 · 안내 상자) */
+  --tint-bg-strong: #e2edf8; /* 조금 진한 연파랑 바탕 (알약 · 태그) */
+  --tint-line: #dceaf4; /* 연파랑 테두리 */
+  --focus: #2b7fd8; /* 키보드 초점 테두리 (흰 바탕 대비 3:1 이상) */
+  --warm: #f6f2e9; /* 따뜻한 베이지 (시안 --warm) */
+  --footer-bg: #333333; /* 푸터 어두운 띠 */
+  --footer-text: #bdbdbd; /* 푸터 글자 (#333 위 대비 7:1 이상) */
+  --available: #0f7a4b; /* "대출 가능"만 초록 (시안 배지 색. 다른 상태는 회색) */
+  --available-bg: #e6f4ec;
 
   /* 모서리 둥글기 */
   --radius-card: 14px;
@@ -22,9 +35,11 @@
 
   /* 폭: 화면이 넓어도 내용은 가운데 이 폭까지만 */
   --content-width: 960px;
+  /* D1: 머리말 · 메뉴 탭 · 푸터 안쪽 폭 (시안 .wrap) */
+  --site-width: 1280px;
 
-  /* 글꼴: Pretendard → Noto Sans KR → 맑은 고딕 순서로, 컴퓨터에 있는 글꼴을 사용 (외부 글꼴 파일은 불러오지 않음) */
-  font-family: Pretendard, 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+  /* 글꼴: Pretendard → Noto Sans KR → 애플 산돌고딕 → 맑은 고딕 순서로, 컴퓨터에 있는 글꼴을 사용 (외부 글꼴 파일은 불러오지 않음) */
+  font-family: Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
   line-height: 1.6;
 
   /* 한글 줄바꿈: 단어 중간("찾 / 아 드려요")이 아니라 띄어쓰기에서만 줄을 바꾼다 (모든 요소가 물려받음) */
@@ -76,11 +91,12 @@ a {
   border-bottom: 1px solid var(--line); /* 아래 얇은 선 */
 }
 
+/* D1: 시안 v12 머리말 — 넓은 폭(1280) · 높이 88px · 왼쪽 손글씨 로고 · 오른쪽 글자 메뉴 */
 .site-header-inner {
-  max-width: var(--content-width);
+  max-width: var(--site-width);
   margin: 0 auto;
-  padding: 0 16px;
-  height: 64px;
+  padding: 0 40px;
+  min-height: 88px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -88,60 +104,117 @@ a {
   box-sizing: border-box;
 }
 
-/* 로고: 누르면 검색 화면으로 (버튼이지만 글자처럼 보이게) */
+/* 로고: 누르면 검색 화면으로 (버튼이지만 그림처럼 보이게) */
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  flex: 0 0 auto;
   padding: 4px 2px;
   border: none;
   background: none;
-  color: var(--text);
-  font-size: 1.2rem;
-  font-weight: 800;
-  letter-spacing: -0.5px;
 }
 
-.brand-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-button);
-  background: #375f54; /* 와이어프레임 v2: 진녹색 바탕 + 흰 글자 */
-  color: #ffffff;
-  font-size: 1rem;
+/* D1: "읽어볼래?" 손글씨 로고 이미지 (466×171 → 높이 43px) */
+.brand-wordmark {
+  display: block;
+  width: auto;
+  height: 43px;
 }
 
-/* 머리말 오른쪽 "책 찾기" 버튼 */
+/* 머리말 오른쪽 메뉴 버튼: 테두리 없는 글자 버튼 (시안 .hd .site-actions button) */
 .site-nav-button {
   padding: 9px 14px;
-  border: 1px solid #d7e2da;
+  border: 1px solid transparent; /* 자리만 차지 (현재 화면 표시 때 테두리가 생겨도 크기가 안 바뀜) */
   border-radius: var(--radius-button);
-  background: var(--bg);
-  color: #3e6755;
+  background: none;
+  color: #4f5f70; /* 흰 바탕 대비 6:1 이상 */
   font-size: 0.88rem;
   font-weight: 700;
   white-space: nowrap;
 }
 
 .site-nav-button:hover {
-  background: #f0f7f1;
+  color: var(--link);
+}
+
+/* D1: "내 서재" 옆 권수 알약 */
+.site-count {
+  display: inline-block;
+  margin-left: 2px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--tint-bg-strong);
+  color: var(--accent-ink);
+  font-size: 0.78rem;
+}
+
+/* ---------- D1: 메뉴 탭 (머리말 아래 · 홈 · 나의 취향 · 추천도서 · 나만의 도서관) ---------- */
+.site-tabs {
+  background: var(--bg);
+  border-bottom: 1px solid var(--line); /* 위쪽 선은 머리말 아래 선이 대신함 */
+}
+
+.site-tabs-inner {
+  max-width: var(--site-width);
+  margin: 0 auto;
+  padding: 0 40px;
+  display: flex;
+  gap: 34px;
+  box-sizing: border-box;
+}
+
+.site-tab {
+  padding: 15px 0 12px;
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: #1b2b40;
+  font-size: 0.95rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.site-tab:hover,
+.site-tab[aria-current='page'] {
+  color: var(--link);
+}
+
+/* 지금 화면의 탭: 파란 밑줄 (색만이 아니라 밑줄 모양으로도 알림) */
+.site-tab[aria-current='page'] {
+  border-bottom-color: var(--accent);
+}
+
+/* 800px 이하: 머리말 · 탭 · 푸터 양옆 여백을 줄임 (550px 이하는 아래 휴대폰 규칙) */
+@media (max-width: 800px) {
+  .site-header-inner,
+  .site-tabs-inner {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .site-header-inner {
+    min-height: 72px;
+  }
+
+  .site-tabs-inner {
+    gap: 22px;
+  }
 }
 
 /* ---------- 꼬리말 (푸터) ---------- */
+/* D1: 시안의 어두운 띠. 글자는 우리 서비스 문구만 (도서관 링크 · 주소 없음) */
 .site-footer {
-  border-top: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--footer-bg);
 }
 
 .site-footer p {
-  max-width: var(--content-width);
+  max-width: var(--site-width);
   margin: 0 auto;
-  padding: 20px 16px;
+  padding: 28px 40px;
   box-sizing: border-box;
-  color: var(--muted);
-  font-size: 0.82rem;
+  color: var(--footer-text);
+  font-size: 0.85rem;
+  text-align: center;
 }
 
 .muted {
@@ -151,7 +224,7 @@ a {
 
 /* 키보드로 이동할 때 어디에 있는지 잘 보이게 */
 :focus-visible {
-  outline: 3px solid #7aa595;
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -190,8 +263,8 @@ a {
   margin: 0;
   padding: 8px 13px;
   border-radius: 99px;
-  background: #e8f0e9;
-  color: #4f6b5f;
+  background: var(--tint-bg-strong);
+  color: var(--accent-ink);
   font-size: 0.78rem;
   font-weight: 700;
 }
@@ -205,7 +278,7 @@ a {
 }
 
 .home-title span {
-  color: #4f7868;
+  color: var(--accent);
 }
 
 .home-desc {
@@ -227,22 +300,22 @@ a {
   gap: 6px;
   padding: 9px;
   background: var(--bg);
-  border: 1px solid #cbd7d2;
+  border: 1px solid #c9d9e8;
   border-radius: 15px;
-  box-shadow: 0 6px 26px rgba(48, 69, 59, 0.08);
+  box-shadow: 0 6px 26px rgba(16, 42, 77, 0.08);
 }
 
 /* 입력칸 자체의 테두리는 없앴으므로, 상자 전체에 초점 표시를 한다 (키보드 사용자가 위치를 알 수 있게) */
 .searchbox:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(49, 93, 79, 0.18);
+  box-shadow: 0 0 0 3px rgba(0, 90, 207, 0.18);
 }
 
 .searchbox-icon {
   /* 입력칸이 2줄이라, 아이콘을 상자 가운데가 아니라 입력 글자의 첫 줄 높이에 맞춘다 */
   align-self: flex-start;
   padding: 9px 0 0 10px;
-  color: #6b877d;
+  color: var(--muted);
   font-size: 1.4rem;
   line-height: 1.5;
 }
@@ -289,7 +362,7 @@ a {
 }
 
 .searchbox button.prefs-open:hover {
-  background: #dce8df;
+  background: var(--tint-bg-strong);
 }
 
 /* L6-2 3단계: 검색 상자 안 적용한 취향 태그 (× 로 하나씩 빼기) */
@@ -307,7 +380,7 @@ a {
   align-items: center;
   gap: 2px;
   padding: 3px 3px 3px 11px;
-  border: 1px solid #d3e1d7;
+  border: 1px solid var(--tint-line);
   border-radius: 99px;
   background: var(--accent-soft);
   color: var(--outline-text);
@@ -331,7 +404,7 @@ a {
 }
 
 .pref-tag-remove:hover {
-  background: #d3e2d7;
+  background: var(--tint-line);
 }
 
 /* 예시 문장 칩 */
@@ -352,16 +425,16 @@ a {
 
 .chip {
   padding: 9px 12px;
-  border: 1px solid #dde5df;
+  border: 1px solid var(--tint-line);
   border-radius: 99px;
-  background: #f8faf8;
-  color: #4f6b5f;
+  background: var(--tint-bg);
+  color: var(--accent-ink);
   font-size: 0.8rem;
 }
 
 .chip:hover {
-  background: #edf4ee;
-  border-color: #a9c3b5;
+  background: var(--accent-soft);
+  border-color: var(--outline-line);
 }
 
 /* 아래쪽: "이렇게 이용해요" 3단계 상자 */
@@ -371,14 +444,14 @@ a {
   padding: 22px 10px;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  background: #f8faf8;
-  border: 1px solid #e3eae4;
+  background: var(--tint-bg);
+  border: 1px solid var(--tint-line);
   border-radius: 16px;
 }
 
 .home-step {
   padding: 8px 22px;
-  border-right: 1px solid #e0e8e1;
+  border-right: 1px solid var(--line);
 }
 
 .home-step:last-child {
@@ -386,7 +459,7 @@ a {
 }
 
 .step-no {
-  color: #4f7262;
+  color: var(--accent-ink);
   font-size: 0.68rem;
   font-weight: 900;
   letter-spacing: 1px;
@@ -462,14 +535,14 @@ button.primary:disabled {
 .breadcrumb li + li::before {
   content: '/';
   margin-right: 6px;
-  color: #a3ada8;
+  color: #a7b0b9;
 }
 
 .breadcrumb-link {
   padding: 0;
   border: none;
   background: none;
-  color: #4d6c60;
+  color: var(--accent-ink);
   font-size: inherit;
   text-decoration: underline;
 }
@@ -477,7 +550,7 @@ button.primary:disabled {
 /* 영문 작은 머리글 (예: FOR YOU · 책 추천) */
 .section-eyebrow {
   margin: 0;
-  color: #4f7262;
+  color: var(--accent-ink);
   font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 1.5px;
@@ -533,7 +606,7 @@ button.primary:disabled {
   align-items: start;
   width: 100%;
   padding: 17px;
-  border: 1px solid #dee7e1;
+  border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--card-bg);
   color: var(--text);
@@ -542,8 +615,8 @@ button.primary:disabled {
 }
 
 .card:hover {
-  border-color: #a8c3b5;
-  box-shadow: 0 6px 15px rgba(47, 96, 71, 0.06);
+  border-color: var(--outline-line);
+  box-shadow: 0 6px 15px rgba(0, 60, 140, 0.06);
 }
 
 .card-rank {
@@ -552,8 +625,8 @@ button.primary:disabled {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: #f0f5ef;
-  color: #406a55;
+  background: var(--accent-soft);
+  color: var(--accent);
   font-size: 0.78rem;
   font-weight: 900;
 }
@@ -564,10 +637,10 @@ button.primary:disabled {
   place-items: center;
   width: 75px;
   height: 109px;
-  border: 1px solid #d2d8d1;
+  border: 1px solid #d3d9e0;
   border-radius: 4px;
-  box-shadow: 3px 3px 0 #e5e9e5;
-  color: #7f988b;
+  box-shadow: 3px 3px 0 #e6eaef;
+  color: #8a99a8;
   font-size: 1.5rem;
 }
 
@@ -575,7 +648,7 @@ button.primary:disabled {
 .cover-tone-2 { background: #e5e8eb; }
 .cover-tone-3 { background: #eeebe3; }
 .cover-tone-4 { background: #e9e7ec; }
-.cover-tone-5 { background: #e1e9e4; }
+.cover-tone-5 { background: #e1e8ef; }
 
 /* L9.1 표지 이미지 (결과 카드 .card-cover · 상세 .detail-cover 공통)
    상자 크기·테두리·그림자는 원래 클래스 그대로 → 이미지가 있어도 레이아웃이 흔들리지 않는다.
@@ -607,7 +680,7 @@ button.primary:disabled {
 
 .card-reason {
   margin: 10px 0 0;
-  color: #4f6b5c;
+  color: var(--text-sub);
   font-size: 0.85rem;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -641,7 +714,7 @@ button.primary:disabled {
   gap: 12px;
   margin-top: 12px;
   padding-top: 11px;
-  border-top: 1px solid #eff2ee;
+  border-top: 1px solid #eef1f3;
 }
 
 .card-meta {
@@ -652,7 +725,7 @@ button.primary:disabled {
 /* "자세히 보기"는 버튼이 아니라 글자 표시 (카드 전체가 버튼이라서) */
 .card-more {
   flex: none;
-  color: #345f51;
+  color: var(--link);
   font-size: 0.8rem;
   font-weight: 800;
   text-decoration: underline;
@@ -669,8 +742,9 @@ button.primary:disabled {
   overflow-wrap: anywhere;
 }
 
+/* D1: 예전엔 --accent(초록)였는데 강조색이 파랑으로 바뀌어, "대출 가능"만 초록인 L10 규칙을 지키려고 따로 둠 */
 .card-loan[data-status='available'] {
-  color: var(--accent);
+  color: var(--available);
   font-weight: 800;
 }
 
@@ -708,10 +782,10 @@ button.primary:disabled {
   width: 92px;
   height: 92px;
   margin: 0 auto 24px;
-  background: #f0f5f1;
-  border: 1px dashed #bdcec2;
+  background: var(--tint-bg);
+  border: 1px dashed #b6d3ea;
   border-radius: 24px;
-  color: #5f7f6d;
+  color: var(--accent-ink);
   font-size: 2.6rem;
   font-weight: 700;
 }
@@ -768,7 +842,7 @@ button.secondary {
 }
 
 button.secondary:hover {
-  background: #f0f5f1;
+  background: var(--tint-bg);
 }
 
 .status-actions button.secondary {
@@ -813,7 +887,7 @@ button.secondary:hover {
 .skeleton {
   display: block;
   border-radius: 7px;
-  background: linear-gradient(100deg, #e9eeea, #f7f9f7, #e9eeea);
+  background: linear-gradient(100deg, #e8edf2, #f6f8fa, #e8edf2);
   background-size: 230% 100%;
   animation: shimmer 1.6s infinite;
 }
@@ -861,7 +935,7 @@ button.secondary:hover {
   gap: 19px;
   padding: 20px;
   background: var(--bg);
-  border: 1px solid #e7ece7;
+  border: 1px solid var(--line);
   border-radius: 13px;
 }
 
@@ -1024,7 +1098,7 @@ button.secondary:hover {
 .clarify-choices legend {
   margin-bottom: 10px;
   padding: 0;
-  color: #355648;
+  color: var(--accent-ink);
   font-size: 0.85rem;
   font-weight: 800;
 }
@@ -1047,10 +1121,10 @@ button.secondary:hover {
   align-items: center;
   gap: 7px;
   padding: 8px 13px;
-  border: 1px solid #dde5df;
+  border: 1px solid var(--tint-line);
   border-radius: 99px;
-  background: #f8faf8;
-  color: #3f5f52;
+  background: var(--tint-bg);
+  color: var(--accent-ink);
   font-size: 0.85rem;
   cursor: pointer;
 }
@@ -1201,14 +1275,14 @@ body.modal-open {
   margin-left: auto;
   border: 0;
   border-radius: var(--radius-button);
-  background: #f0f4f1;
+  background: var(--tint-bg);
   color: var(--outline-text);
   font-size: 1.4rem;
   line-height: 1;
 }
 
 .pref-modal-close:hover {
-  background: #e2ebe4;
+  background: var(--tint-bg-strong);
 }
 
 /* 탭 3개: 연한 바탕 안에 버튼 3개, 고른 탭만 흰 바탕 */
@@ -1218,7 +1292,7 @@ body.modal-open {
   margin: 0 24px 14px;
   padding: 4px;
   border-radius: 11px;
-  background: #f0f4f1;
+  background: var(--tint-bg);
 }
 
 .pref-tab {
@@ -1238,7 +1312,7 @@ body.modal-open {
   border-color: var(--line);
   background: var(--bg);
   color: var(--accent);
-  box-shadow: 0 2px 6px rgba(37, 75, 40, 0.08);
+  box-shadow: 0 2px 6px rgba(0, 40, 90, 0.08);
 }
 
 .pref-tab-count {
@@ -1364,7 +1438,7 @@ body.modal-open {
 /* "○○님"은 글자에서 버튼으로 바뀜: 다른 메뉴 버튼과 같은 모양, 닉네임이 길면 … (위의 .site-user 폭 규칙은 그대로) */
 .site-nav-button.site-user {
   align-items: center;
-  color: #3e6755;
+  color: #4f5f70;
 }
 
 .myinfo {
@@ -1434,7 +1508,7 @@ button.secondary.myinfo-submit:disabled {
 /* 성공 안내 (role="status") */
 .myinfo-done {
   margin: 12px 0 0;
-  color: #2f6b4d;
+  color: var(--available);
   font-size: 0.88rem;
   font-weight: 700;
 }
@@ -1495,11 +1569,11 @@ button.danger:disabled {
   align-items: center;
   justify-content: center;
   gap: 16px;
-  background: #e9eee8;
-  border: 1px solid #ccd6ce;
+  background: #e9edf2;
+  border: 1px solid #cfd8e2;
   border-radius: 4px;
-  box-shadow: 7px 7px 0 #edf1ed;
-  color: #5d7466;
+  box-shadow: 7px 7px 0 #eceff3;
+  color: var(--muted);
   font-size: 0.78rem;
   text-align: center;
 }
@@ -1507,7 +1581,7 @@ button.danger:disabled {
 .detail-cover-icon {
   font-size: 3.2rem;
   line-height: 1;
-  color: #7f988b;
+  color: #8a99a8;
 }
 
 .detail-title {
@@ -1529,10 +1603,10 @@ button.danger:disabled {
 /* "이 책을 추천한 이유" 강조 상자 (왼쪽 녹색 막대) */
 .detail-reason {
   padding: 14px 18px;
-  background: #f1f6f1;
-  border-left: 3px solid #779b83;
+  background: var(--tint-bg);
+  border-left: 3px solid var(--accent);
   border-radius: 0 8px 8px 0;
-  color: #44604f;
+  color: var(--text-sub);
   font-size: 0.88rem;
   line-height: 1.8;
 }
@@ -1553,7 +1627,7 @@ button.danger:disabled {
 .detail-box {
   padding: 22px;
   background: var(--bg);
-  border: 1px solid #e2e9e3;
+  border: 1px solid var(--line);
   border-radius: 12px;
 }
 
@@ -1574,7 +1648,7 @@ button.danger:disabled {
 .detail-box p.detail-note {
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid #eff2ef;
+  border-top: 1px solid #eef1f3;
   color: var(--muted);
   font-size: 0.78rem;
   line-height: 1.6;
@@ -1588,7 +1662,7 @@ button.danger:disabled {
 
 .holding-list li {
   padding: 10px 0;
-  border-bottom: 1px solid #eff2ef;
+  border-bottom: 1px solid #eef1f3;
   font-size: 0.9rem;
 }
 
@@ -1612,7 +1686,7 @@ button.danger:disabled {
   .home-step {
     padding: 16px 20px;
     border-right: 0;
-    border-bottom: 1px solid #e0e8e1;
+    border-bottom: 1px solid var(--line);
   }
 
   .home-step:last-child {
@@ -1644,10 +1718,23 @@ button.danger:disabled {
   /* 머리말·꼬리말 여백 줄이기 */
   .site-header-inner {
     padding: 0 12px;
+    min-height: 0;
   }
 
-  .brand {
-    font-size: 1.05rem;
+  /* D1: 로고 높이 43 → 32px */
+  .brand-wordmark {
+    height: 32px;
+  }
+
+  /* D1: 메뉴 탭 4개가 375px 한 줄에 들어가게 (글자 · 간격 줄임) */
+  .site-tabs-inner {
+    padding: 0 14px;
+    gap: 18px;
+  }
+
+  .site-tab {
+    padding: 12px 0 9px;
+    font-size: 0.86rem;
   }
 
   .site-footer p {
@@ -1782,7 +1869,7 @@ button.danger:disabled {
 }
 
 /* =========================================================================
-   로그인 L1: 머리말 메뉴 · 로그인 · 회원가입 · 내 책장
+   로그인 L1: 머리말 메뉴 · 로그인 · 회원가입 · 내 책장(D1: 화면 글자는 "내 서재")
    (와이어프레임 v2의 07~09 화면을 지금 색 변수에 맞춰 옮김. 위의 기존 규칙은 바꾸지 않음)
    ========================================================================= */
 
@@ -1869,7 +1956,7 @@ button.danger:disabled {
 .field label {
   display: block;
   margin-bottom: 8px;
-  color: #355648;
+  color: var(--accent-ink);
   font-size: 0.85rem;
   font-weight: 800;
 }
@@ -1877,7 +1964,7 @@ button.danger:disabled {
 .field input {
   width: 100%;
   padding: 12px 14px;
-  border: 1px solid #ceddd2;
+  border: 1px solid #c9deed;
   border-radius: var(--radius-button);
   background: var(--bg);
   color: var(--text);
@@ -1886,7 +1973,7 @@ button.danger:disabled {
 }
 
 .field input:focus {
-  border-color: #6f9a7f;
+  border-color: #5ca0d6;
 }
 
 /* 틀린 칸: 빨간 테두리 + 옅은 바탕 (색만으로 알리지 않도록 아래 오류 문장도 함께) */
@@ -1939,10 +2026,10 @@ button.danger:disabled {
 .auth-notice {
   margin-top: 6px;
   padding: 14px 16px;
-  border: 1px solid #dfebdf;
+  border: 1px solid var(--tint-line);
   border-radius: var(--radius-button);
   background: var(--accent-soft);
-  color: #3f5f52;
+  color: var(--accent-ink);
   font-size: 0.85rem;
   line-height: 1.7;
 }
@@ -2018,7 +2105,7 @@ button.primary.auth-submit {
 }
 
 .google-button:focus-visible {
-  outline: 3px solid #6f9a7f;
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -2040,8 +2127,8 @@ button.primary.auth-submit {
   margin: 24px auto;
   padding: 40px 24px;
   text-align: center;
-  background: linear-gradient(130deg, #f6faf6, #ffffff);
-  border: 1px solid #e0e9e0;
+  background: linear-gradient(130deg, var(--tint-bg), #ffffff);
+  border: 1px solid var(--tint-line);
   border-radius: 18px;
 }
 
@@ -2074,7 +2161,7 @@ button.primary.auth-submit {
   flex-direction: column;
   gap: 4px;
   padding: 18px 20px;
-  border: 1px solid #e0e8e1;
+  border: 1px solid var(--line);
   border-radius: 13px;
   background: var(--card-bg);
 }
@@ -2110,7 +2197,7 @@ button.primary.auth-submit {
     font-size: 0.8rem;
   }
 
-  /* 메뉴 4개(책 찾기 · 내 책장 · ○○님 · 로그아웃)가 375px 한 줄에 들어가게 닉네임 폭을 줄임 */
+  /* 메뉴 4개(책 찾기 · 내 서재 · ○○님 · 로그아웃)가 375px 한 줄에 들어가게 닉네임 폭을 줄임 */
   .site-user {
     max-width: 6.5em;
     font-size: 0.8rem;
@@ -2126,8 +2213,8 @@ button.primary.auth-submit {
 /* 알림: 성공 안내는 녹색 (실패는 위의 .app-notice 기본색) */
 .app-notice.info {
   background: var(--accent-soft);
-  border-bottom-color: #cfe0d4;
-  color: #2f5646;
+  border-bottom-color: var(--tint-line);
+  color: var(--accent-ink);
 }
 
 /* ♡ 버튼 공통 */
@@ -2146,7 +2233,7 @@ button.primary.auth-submit {
 }
 
 .save-button:hover:not(:disabled) {
-  background: #f0f5f1;
+  background: var(--tint-bg);
 }
 
 /* 담김: 진한 녹색 바탕 */

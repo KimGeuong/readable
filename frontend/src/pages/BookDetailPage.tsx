@@ -69,8 +69,9 @@ export function BookDetailPage({
   const load = useCallback(() => loadDetail(isbn13), [isbn13])
   const { state, retry } = useApi(load)
   // 들어온 곳에 맞춘 글자 (결과 화면에서 왔을 때의 글자는 기존 그대로)
-  const backPlace = from === 'bookshelf' ? '내 책장' : '추천 결과'
-  const backLabel = from === 'bookshelf' ? '내 책장으로 돌아가기' : '결과로 돌아가기'
+  // D1: 화면 글자 "내 책장" → "내 서재" (김경 결정 12/02)
+  const backPlace = from === 'bookshelf' ? '내 서재' : '추천 결과'
+  const backLabel = from === 'bookshelf' ? '내 서재로 돌아가기' : '결과로 돌아가기'
 
   return (
     <section>
