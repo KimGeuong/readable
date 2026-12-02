@@ -250,3 +250,14 @@ def ml_mock_client(ml_mock_db_factory, monkeypatch):
     """RECOMMENDER=ml_mock 으로 켠 API (ml_mock_db_factory 와 같은 DB)"""
     monkeypatch.setenv("RECOMMENDER", "ml_mock")
     yield from _client_with(ml_mock_db_factory)
+
+
+# ---------- 같은 취향으로 다른 책 보기 L11.1 에서 추가 (위의 기존 픽스처는 그대로) ----------
+
+
+def without_search_id(response_json: dict) -> dict:
+    """추천 응답에서 search_id(매번 다른 무작위 값)만 "있는지 없는지"로 바꾼다 — 나머지 칸은 그대로 비교
+
+    같은 요청을 두 번 보내 "응답이 완전히 같다"를 보던 테스트용 (L11.1 허락분 12/02)
+    """
+    return {**response_json, "search_id": response_json["search_id"] is not None}

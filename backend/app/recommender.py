@@ -11,6 +11,7 @@
 """
 import hashlib
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -18,6 +19,7 @@ from fastapi import Request
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.genre_fill import DEFAULT_GENRE_FILL, Candidate, pick_candidates
 from app.models import Book, Holding, PopularitySnapshot
 
 SOURCE_GROUP_LOW = "LOW"  # 실데이터 추천 후보
@@ -66,6 +68,26 @@ class RecommendContext:
     query: str  # 원문 (추가 질문 답을 합치기 전)
     answers: list[dict] = field(default_factory=list)  # [{question_id, choices, text, skipped}]
     preferences: dict | None = None  # {genres, moods, topics} 또는 None (genres 순서 = 순위)
+
+
+@dataclass(frozen=True)
+class CandidatePool:
+    """L11.1: 추천기가 점수까지 매긴 후보 전체 + 다시 고를 때 필요한 재료 (결정기록 L11.1 ②)
+
+    "같은 취향으로 다른 책 보기"는 AI 를 다시 부르지 않고, 이 묶음에서 이미 보여 준 책만 빼고 다시 고른다.
+    검색 문장 원문은 넣지 않는다. reasons 에는 [샘플] 책에 추천기가 준 이유만 들어간다 (실데이터 책은 router 가 만듦)
+    """
+    scored: tuple[Candidate, ...]  # (isbn13, 최종 점수) — 규칙(소장 · 인기 제외 · 수요)을 통과한 후보 전체
+    genres_of: Mapping[str, Sequence[str]] = field(default_factory=dict)  # 책마다 장르 버튼
+    selected: tuple[str, ...] = ()  # 고른 장르 (순서 = 순위). 없으면 점수 순
+    genre_fill: str = DEFAULT_GENRE_FILL
+    reasons: Mapping[str, str] = field(default_factory=dict)  # [샘플] 책: 추천기가 준 이유
+    sample_isbns: frozenset[str] = frozenset()  # [샘플] 책 (기본 이유가 검색 문장을 씀)
+
+    def pick(self, shown: set[str] | frozenset[str], top_k: int) -> list[Candidate]:
+        """이미 보여 준 책을 빼고 top_k 권 — 첫 추천과 같은 함수(pick_candidates)로"""
+        rest = [c for c in self.scored if c[0] not in shown]
+        return pick_candidates(rest, self.genres_of, list(self.selected), top_k, self.genre_fill)
 
 
 class Recommender(Protocol):
@@ -177,13 +199,19 @@ class MockRecommender:
     """규칙 기반 임시 추천기: 규칙을 통과한 책 전부에 가짜 점수를 매겨 top_k개"""
 
     def recommend(self, db, query, genre, lib_codes, top_k, *, context=None):
+        return self.recommend_pool(db, query, genre, lib_codes, top_k, context=context)[0]
+
+    def recommend_pool(self, db, query, genre, lib_codes, top_k, *, context=None):
+        """L11.1: recommend 와 같은 결과 + 후보 묶음 (recommend 는 이 결과의 앞부분 → 동작 그대로)"""
         # context(L4)는 받기만 하고 쓰지 않는다 → 결과가 전과 완전히 같다
         # L6: 샘플 책만 (실데이터를 같은 DB에 넣어도 ui-check 결과가 그대로, 결정기록 L6 ⑦)
         isbns = filter_candidates(db, None, genre, lib_codes, sample_only=True)
         recs = [Recommendation(isbn13=i, score=fake_score(query, i)) for i in isbns]
         # 점수 높은 순, 점수가 같으면 ISBN 순 (항상 같은 순서가 나오게)
         recs.sort(key=lambda r: (-r.score, r.isbn13))
-        return recs[:top_k]
+        # 다시 고를 때는 장르를 안 고른 것으로(점수 순) — 위 정렬과 같은 규칙
+        pool = CandidatePool(scored=tuple((r.isbn13, r.score) for r in recs), sample_isbns=frozenset(isbns))
+        return recs[:top_k], pool
 
 
 def build_recommender(name: str) -> Recommender:

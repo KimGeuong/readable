@@ -29,6 +29,9 @@ from app.preferences import (
     PREFERENCE_GROUPS,
 )
 
+# L11.1: search_id 모양 = secrets.token_urlsafe(32) 결과 43글자 (app/search_store.py). 다르면 422
+SEARCH_ID_PATTERN = r"^[A-Za-z0-9_-]{43}$"
+
 # 검색 문장 최대 길이: 프론트 입력칸(maxLength=500)과 같다
 QUERY_MAX_LENGTH = 500
 
@@ -230,6 +233,20 @@ class RecommendedBook(BaseModel):
 
 class RecommendResponse(BaseModel):
     books: list[RecommendedBook]
+    # L11.1: "같은 취향으로 다른 책 보기"용. 기존 칸(books) 뒤에 "추가만" (결정기록 L11.1 ①)
+    #   search_id: 다음 요청에 보낼 무작위 값. 더 보여 줄 책이 없으면 null
+    #   rounds_left: 남은 횟수 (처음 3, 더 보여 줄 책이 없으면 0)
+    search_id: str | None = None
+    rounds_left: int = 0
+
+
+class RecommendMoreRequest(BaseModel):
+    """POST /api/recommend/more 요청 본문 (L11.1): search_id 하나만. 모르는 칸 · 모양이 다른 값은 422"""
+    model_config = ConfigDict(extra="forbid")
+
+    search_id: Annotated[str, StringConstraints(pattern=SEARCH_ID_PATTERN)] = Field(
+        ..., description="첫 추천 응답의 search_id"
+    )
 
 
 class BookDetail(BaseModel):

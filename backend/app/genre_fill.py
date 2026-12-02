@@ -151,3 +151,20 @@ def fill_by_genre(
         taken[i] += extra
         empty -= extra
     return _by_score(picked + [c for group, n in zip(groups, taken) for c in group[:n]])
+
+
+def pick_candidates(
+    candidates: Sequence[Candidate],
+    book_genres: Mapping[str, Sequence[str]],
+    selected: Sequence[str],
+    top_k: int,
+    mode: str = DEFAULT_GENRE_FILL,
+) -> list[Candidate]:
+    """후보에서 top_k 권 고르기 — 장르를 골랐으면 장르 채우기, 아니면 점수 순 (최종 점수 ↓ → isbn ↑)
+
+    L11.1: ml_mock 추천기 7) 단계를 규칙 그대로 함수로 뺐다. 첫 추천과 "같은 취향으로 다른 책 보기"가
+    **같은 함수**를 써서, 다시 고를 때도 장르 배분 · 순서 규칙이 똑같다 (복사하지 않음)
+    """
+    if selected:
+        return fill_by_genre(candidates, book_genres, selected, top_k, mode)
+    return sorted(candidates, key=lambda pair: (-pair[1], pair[0]))[:top_k]

@@ -31,11 +31,12 @@ from dataclasses import replace
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.genre_fill import DEFAULT_GENRE_FILL, fill_by_genre
+from app.genre_fill import DEFAULT_GENRE_FILL, pick_candidates
 from app.models import Book, DemandScore, GenreDemandScore
 from app.recommender import (
     SAMPLE_REASON_LABEL,
     SOURCE_GROUP_LOW,
+    CandidatePool,
     Recommendation,
     RecommendContext,
     filter_candidates,
@@ -125,6 +126,11 @@ class MlMockRecommender:
         return demand, genres_of, source_of
 
     def recommend(self, db: Session, query, genre, lib_codes, top_k, *, context: RecommendContext | None = None):
+        return self.recommend_pool(db, query, genre, lib_codes, top_k, context=context)[0]
+
+    def recommend_pool(self, db: Session, query, genre, lib_codes, top_k, *,
+                       context: RecommendContext | None = None) -> tuple[list[Recommendation], CandidatePool]:
+        """L11.1: recommend 와 같은 결과 + 점수까지 매긴 후보 묶음 (recommend 는 이 결과의 앞부분 → 동작 그대로)"""
         started = time.perf_counter()
         # context 가 없으면(다른 곳에서 부를 때) 받은 문장만으로
         ctx = context or RecommendContext(query=query)
@@ -151,15 +157,20 @@ class MlMockRecommender:
         final_of = self._final_scores(list(by_isbn.values()), demand)
 
         # 7) 고르기: 장르를 골랐으면 장르 채우기, 아니면 점수 순 (둘 다 최종 점수 ↓ → isbn ↑, 같은 책은 한 번만)
+        #    L11.1: 규칙 그대로 pick_candidates 로 뺌 → "같은 취향으로 다른 책 보기"도 같은 함수를 씀
         scored = list(final_of.items())
-        if selected:
-            picked = fill_by_genre(scored, genres_of, selected, top_k, self.genre_fill)
-        else:
-            picked = sorted(scored, key=lambda pair: (-pair[1], pair[0]))[:top_k]
-        recs = [
-            Recommendation(isbn13=isbn13, score=final, reason=self._reason(by_isbn[isbn13], source_of.get(isbn13)))
-            for isbn13, final in picked
-        ]
+        picked = pick_candidates(scored, genres_of, selected, top_k, self.genre_fill)
+        # [샘플] 책 이유는 후보 전체에 대해 미리 만든다 (다시 고를 때 쓰려고). 실데이터 책은 None 이라 넣지 않음
+        reasons = {isbn13: self._reason(c, source_of.get(isbn13)) for isbn13, c in by_isbn.items()}
+        recs = [Recommendation(isbn13=isbn13, score=final, reason=reasons[isbn13]) for isbn13, final in picked]
+        pool = CandidatePool(
+            scored=tuple(scored),
+            genres_of={isbn13: tuple(genres_of.get(isbn13, ())) for isbn13 in final_of},
+            selected=tuple(selected),
+            genre_fill=self.genre_fill,
+            reasons={isbn13: r for isbn13, r in reasons.items() if r is not None},
+            sample_isbns=frozenset(i for i in final_of if source_of.get(i) is None),
+        )
 
         logger.info(
             "%s 추천: 모델 %s, 데이터 %s, 호출 %d번, 모델 후보 %d권(겹침 뺀 %d권), 규칙 통과 %d권, 수요 있음 %d권, "
@@ -167,7 +178,7 @@ class MlMockRecommender:
             self.log_name, responses[0].model_version, responses[0].dataset_version, len(responses), model_count,
             len(seen), len(candidates), len(scored), len(recs), model_ms, int((time.perf_counter() - started) * 1000),
         )
-        return recs
+        return recs, pool
 
     # ---- 아래 세 메서드는 L9.2 에서 나눔: ai 추천기(ai_recommender.py)가 이 부분만 바꿔 쓴다. ml_mock 동작은 그대로 ----
 

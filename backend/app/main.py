@@ -18,6 +18,7 @@ from app.config import (
 from app.log_filter import install_access_log_filter
 from app.origin_check import OriginCheckMiddleware
 from app.recommender import build_recommender
+from app.search_store import SearchStore
 from app.routers import (
     auth,
     availability,
@@ -41,6 +42,8 @@ async def lifespan(app: FastAPI):
     get_genre_fill()
     # 서버가 켜질 때 한 번만 실행: .env 의 RECOMMENDER 값으로 추천기를 만들어 보관 (mock · ml_mock)
     app.state.recommender = build_recommender(get_recommender_name())
+    # L11.1: "같은 취향으로 다른 책 보기"용 후보 기억 (서버 메모리 — 서버를 다시 켜면 비어서 시작)
+    app.state.search_store = SearchStore()
     # L3: .env 의 CLARIFIER 값(없으면 mock)으로 추가 질문 판단기를 만들어 보관. 모르는 이름이면 서버가 켜지지 않음
     app.state.clarifier = build_clarifier(get_clarifier_name())
     # .env 의 COOKIE_SECURE 에 오타가 있으면 첫 로그인 때가 아니라 서버가 켜질 때 바로 알 수 있게 (로그인 L1)

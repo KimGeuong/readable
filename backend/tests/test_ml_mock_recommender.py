@@ -15,7 +15,7 @@ from app.ml_mock_recommender import MlMockRecommender, make_ml_reason
 from app.models import DemandScore
 from app.recommender import MockRecommender, RecommendContext, Recommendation, build_recommender, get_recommender
 from app.taste_model import MockTasteModel, TasteOutputError, TasteRequest, base_taste_score
-from tests.conftest import _client_with, _make_session_factory
+from tests.conftest import _client_with, _make_session_factory, without_search_id
 
 B1, B2, B3, B4, B5 = (f"979000000000{i}" for i in range(1, 6))
 URL = "/api/recommend"
@@ -113,7 +113,8 @@ def test_RECOMMENDER_없이_모험은_전과_같은_책_점수_이유(monkeypatc
 def test_RECOMMENDER_mock과_없을때_결과가_완전히_같음(monkeypatch):
     without = responses_with(monkeypatch, None)
     with_mock = responses_with(monkeypatch, "mock")
-    assert with_mock == without
+    # L11.1 허락분(12/02): search_id 는 매번 다른 무작위 값 → 있는지만 비교, 나머지 칸은 그대로
+    assert [without_search_id(r) for r in with_mock] == [without_search_id(r) for r in without]
     assert all(r["books"] for r in without)  # 빈 결과끼리 같은 것이 아님
 
 
@@ -380,7 +381,7 @@ def test_router는_두_호출_모두_context를_넘김(client):
 
 def test_API_ml_mock_수요가_없으면_빈_결과(ml_mock_client):
     r = ml_mock_client.post(URL, json={"query": "고양이 바다 모험"})
-    assert r.status_code == 200 and r.json() == {"books": []}
+    assert r.status_code == 200 and r.json() == {"books": [], "search_id": None, "rounds_left": 0}  # L11.1 허락분(12/02): 끝에 칸 2개 추가만
 
 
 def test_API_ml_mock_결과와_이유(ml_mock_client, ml_mock_db_factory):

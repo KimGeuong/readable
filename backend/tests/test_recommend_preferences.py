@@ -17,6 +17,7 @@ from app.preferences import GENRE_IDS, PREFERENCE_GROUPS
 from app.recommender import get_recommender
 from app.routers.recommend import build_recommender_query
 from app.schemas import ClarifyAnswer
+from tests.conftest import without_search_id
 
 URL = "/api/recommend"
 NEWLINE = chr(0x0A)
@@ -60,10 +61,11 @@ def test_모험_검색은_전과_같은_점수(client):
     ],
 )
 def test_빈_answers_와_preferences_null은_칸이_없는_것과_같음(client, base):
-    before = _rec(client, **base).json()
-    assert _rec(client, **base, answers=[]).json() == before
-    assert _rec(client, **base, preferences=None).json() == before
-    assert _rec(client, **base, answers=[], preferences=None).json() == before
+    # L11.1 허락분(12/02): search_id 는 매번 다른 무작위 값 → 있는지만 비교, 나머지 칸은 그대로
+    before = without_search_id(_rec(client, **base).json())
+    assert without_search_id(_rec(client, **base, answers=[]).json()) == before
+    assert without_search_id(_rec(client, **base, preferences=None).json()) == before
+    assert without_search_id(_rec(client, **base, answers=[], preferences=None).json()) == before
 
 
 def test_건너뛴_답만_있으면_전과_같음(client):
@@ -86,7 +88,7 @@ def test_답이_있으면_점수가_바뀌고_이유는_원문(client):
 def test_답이_있어도_응답_모양은_그대로(client):
     r = _rec(client, query="모험", answers=[_answer("theme", ["MB02"], text="고양이")])
     assert r.status_code == 200
-    assert set(r.json()) == {"books"}
+    assert set(r.json()) == {"books", "search_id", "rounds_left"}  # L11.1 허락분(12/02): 끝에 칸 2개 추가만
     assert set(r.json()["books"][0]) == {"isbn13", "title", "score", "reason", "holdings", "hashtags", "cover_url", "reason_detail"}  # L9: hashtags · L9.1: cover_url · L9.3: reason_detail 추가
 
 
@@ -143,10 +145,10 @@ PREFS = {"genres": ["GB05", "GB06"], "moods": ["SB07"], "topics": ["MB02"]}  # L
 def test_설문을_보내도_mock_결과는_그대로(literature_client):
     """기본 mock 추천기는 설문을 쓰지 않는다 → 같은 문장이면 책 · 순서 · 점수 · 이유가 설문 없을 때와 같다"""
     for body in ({"query": "책", "top_k": 50}, {"query": "모험"}, {"query": "책", "top_k": 2}):
-        before = _rec(literature_client, **body).json()
+        before = without_search_id(_rec(literature_client, **body).json())  # L11.1 허락분(12/02)
         after = _rec(literature_client, **body, preferences=PREFS)
         assert after.status_code == 200
-        assert after.json() == before
+        assert without_search_id(after.json()) == before
     assert "9790000000002" in _isbns(_rec(literature_client, query="책", top_k=50, preferences=PREFS))  # 문학 밖 책도 남음
 
 

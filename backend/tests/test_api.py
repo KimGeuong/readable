@@ -80,7 +80,7 @@ def test_recommend_장르_숫자(client):
 def test_recommend_모르는_장르면_빈_결과(client):
     r = client.post("/api/recommend", json={"query": "x", "genre": "없는장르"})
     assert r.status_code == 200
-    assert r.json() == {"books": []}
+    assert r.json() == {"books": [], "search_id": None, "rounds_left": 0}  # L11.1 허락분(12/02): 끝에 칸 2개 추가만
 
 
 def test_recommend_도서관_필터(client):
