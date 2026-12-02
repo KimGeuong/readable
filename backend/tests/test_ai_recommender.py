@@ -45,8 +45,10 @@ def by_genre(fake_ai, answers: dict, delays: dict | None = None, statuses: dict 
     fake_ai.route = route
 
 
-def recommender(fake_ai, total_timeout=2.0):
-    return AiRecommender(client_for(fake_ai.url), 0.8, 0.2, total_timeout=total_timeout)
+def recommender(fake_ai, total_timeout=2.0, min_supplement=0.0):
+    """min_supplement: 보충 전에 남아 있어야 하는 시간 (테스트는 기본 0 — 시간 조건은 따로 시험)"""
+    return AiRecommender(client_for(fake_ai.url), 0.8, 0.2, total_timeout=total_timeout,
+                         min_supplement=min_supplement)
 
 
 def run(db, rec, *, genres=(), moods=(), topics=(), query="", top_k=5):
@@ -92,17 +94,25 @@ def test_장르마다_한_번씩_불러서_몫대로_채움(db, fake_ai, genres,
     answers = {g: many(b, g, 6, base=0.80 - i * 0.05) for i, g in enumerate(genres)}
     by_genre(fake_ai, answers)
     recs = run(db, recommender(fake_ai), genres=genres)
+    # L9.5: 장르만 있고 문장 · 스토리 · 소재가 없으면 예전처럼 장르마다 (결정기록 L9.5 ②)
     # 병렬이라 도착 순서는 정해지지 않음 → 장르마다 정확히 한 번, 장르 칸에는 버튼 하나
     assert sorted(r["body"]["genres"] for r in fake_ai.requests) == sorted([g] for g in genres)
     assert genre_count(db, recs, genres) == Counter(expected)
 
 
 def test_요청의_나머지_칸은_장르마다_같음(db, fake_ai):
+    """L9.5 (김경 허락 12/02): 첫 호출(genres=[] · 100권) + 보충(그 장르 · 50권) — query · moods · topics 는 모두 같음
+
+    예전: 장르마다 top_k 50 × 2번. 지금은 첫 호출이 비어서 두 장르 모두 모자람 → 순위 순으로 보충 2번
+    """
     by_genre(fake_ai, {})
     run(db, recommender(fake_ai), genres=[FANTASY_SF, ROMANCE], moods=["SB07"], topics=["MB02"], query="비 오는 날")
-    rest = [{k: v for k, v in r["body"].items() if k != "genres"} for r in fake_ai.requests]
-    assert rest == [{"query": "비 오는 날", "moods": ["SB07"], "topics": ["MB02"],
-                     "exclude_isbns": [], "top_k": 50}] * 2
+    same = {"query": "비 오는 날", "moods": ["SB07"], "topics": ["MB02"], "exclude_isbns": []}
+    assert [r["body"] for r in fake_ai.requests] == [
+        {**same, "genres": [], "top_k": 100},
+        {**same, "genres": [FANTASY_SF], "top_k": 50},
+        {**same, "genres": [ROMANCE], "top_k": 50},
+    ]
 
 
 # ---------- 병렬 · 실패 · 시간 ----------
@@ -267,6 +277,152 @@ def test_후보가_한_권이면_점수_0(db, fake_ai):
     only = b.add([FANTASY_SF])
     by_genre(fake_ai, {FANTASY_SF: {only: 0.75}})
     assert [(r.isbn13, r.score) for r in run(db, recommender(fake_ai), genres=[FANTASY_SF])] == [(only, 0.0)]
+
+
+# ---------- L9.5: AI 를 한 번만 부르기 (결정기록 L9.5) ----------
+
+STORY = ["SB07"]  # 장르 말고도 근거가 있게 하는 스토리 버튼 하나
+
+
+def sent_genres(fake_ai) -> list[list[str]]:
+    """가짜 AI 가 받은 요청의 장르 칸 (받은 순서)"""
+    return [r["body"]["genres"] for r in fake_ai.requests]
+
+
+@pytest.mark.parametrize("query", ["", "   "])
+def test_장르만_고르면_장르마다_부르고_빈_요청은_보내지_않음(db, fake_ai, query):
+    """문장(공백뿐 포함) · 스토리 · 소재가 하나도 없으면 genres=[] 로 부르지 않는다 (AI 에 보낼 내용이 비므로, ②)"""
+    genres = [FANTASY_SF, ROMANCE, MYSTERY]
+    by_genre(fake_ai, {})
+    run(db, recommender(fake_ai), genres=genres, query=query)
+    assert sorted(sent_genres(fake_ai)) == sorted([g] for g in genres)
+    assert all(r["body"]["top_k"] == 50 for r in fake_ai.requests)
+
+
+@pytest.mark.parametrize("genres, expected", [
+    ([FANTASY_SF], {FANTASY_SF: 5}),
+    ([FANTASY_SF, ROMANCE], {FANTASY_SF: 3, ROMANCE: 2}),
+    ([FANTASY_SF, ROMANCE, MYSTERY], {FANTASY_SF: 3, ROMANCE: 1, MYSTERY: 1}),
+])
+def test_다른_근거가_있고_후보가_충분하면_호출_1번으로_몫대로(db, fake_ai, genres, expected):
+    b = Books(db)
+    first = {}
+    for i, g in enumerate(genres):
+        first |= many(b, g, 6, base=0.80 - i * 0.05)
+    by_genre(fake_ai, {"": first})
+    recs = run(db, recommender(fake_ai), genres=genres, moods=STORY)
+    assert [(r["body"]["genres"], r["body"]["top_k"]) for r in fake_ai.requests] == [([], 100)]
+    assert genre_count(db, recs, genres) == Counter(expected)
+
+
+@pytest.mark.parametrize("extra", [{"query": "비 오는 날"}, {"topics": ["MB02"]}, {"moods": STORY}])
+def test_문장_스토리_소재_중_하나만_있어도_호출_1번(db, fake_ai, extra):
+    b = Books(db)
+    genres = [FANTASY_SF, ROMANCE]
+    by_genre(fake_ai, {"": many(b, FANTASY_SF, 5) | many(b, ROMANCE, 5, base=0.7)})
+    run(db, recommender(fake_ai), genres=genres, **extra)
+    assert sent_genres(fake_ai) == [[]]
+
+
+def test_한_장르만_모자라면_그_장르만_보충(db, fake_ai):
+    b = Books(db)
+    genres = [FANTASY_SF, ROMANCE, MYSTERY]
+    first = many(b, FANTASY_SF, 6) | many(b, ROMANCE, 6, base=0.70)  # 추리는 첫 호출에 없음
+    by_genre(fake_ai, {"": first, MYSTERY: many(b, MYSTERY, 3, base=0.60)})
+    recs = run(db, recommender(fake_ai), genres=genres, moods=STORY)
+    assert [(r["body"]["genres"], r["body"]["top_k"]) for r in fake_ai.requests] == [([], 100), ([MYSTERY], 50)]
+    assert genre_count(db, recs, genres) == Counter({FANTASY_SF: 3, ROMANCE: 1, MYSTERY: 1})
+
+
+def test_보충은_순위_순으로_차례로_최대_2번(db, fake_ai):
+    """세 장르가 모두 모자라도 1 · 2순위만, 한 번에 하나씩 (동시에 부르면 약 0.3초)"""
+    genres = [FANTASY_SF, ROMANCE, MYSTERY]
+    by_genre(fake_ai, {}, delays={g: 0.3 for g in genres})
+    started = time.perf_counter()
+    run(db, recommender(fake_ai), genres=genres, moods=STORY)
+    assert sent_genres(fake_ai) == [[], [FANTASY_SF], [ROMANCE]]
+    assert time.perf_counter() - started >= 0.6
+
+
+def test_보충할_때마다_다시_세서_채워진_장르는_부르지_않음(db, fake_ai):
+    """AI 는 장르로 거르지 않음 → 판타지 보충에 로맨스 책이 섞여 와서 로맨스 몫이 차면 로맨스는 부르지 않음"""
+    b = Books(db)
+    by_genre(fake_ai, {FANTASY_SF: many(b, FANTASY_SF, 3) | many(b, ROMANCE, 2, base=0.70)})
+    run(db, recommender(fake_ai), genres=[FANTASY_SF, ROMANCE], moods=STORY)
+    assert sent_genres(fake_ai) == [[], [FANTASY_SF]]
+
+
+def test_남은_시간이_모자라면_보충하지_않고_있는_만큼(db, fake_ai):
+    """전체 2초 중 첫 호출에 0.6초 → 남은 1.4초 < 1.5초 → 보충 안 함 (실패 아님)"""
+    b = Books(db)
+    sf = many(b, FANTASY_SF, 2)
+    by_genre(fake_ai, {"": sf, FANTASY_SF: many(b, FANTASY_SF, 5, base=0.6)}, delays={"": 0.6})
+    recs = run(db, recommender(fake_ai, total_timeout=2.0, min_supplement=1.5), genres=[FANTASY_SF], moods=STORY)
+    assert sent_genres(fake_ai) == [[]]
+    assert [r.isbn13 for r in recs] == list(sf)
+
+
+def test_보충_뒤에도_모자라면_있는_만큼만(db, fake_ai):
+    b = Books(db)
+    first = many(b, FANTASY_SF, 1)
+    more = many(b, FANTASY_SF, 1, base=0.60)
+    by_genre(fake_ai, {"": first, FANTASY_SF: more})  # 로맨스는 어디에도 없음
+    recs = run(db, recommender(fake_ai), genres=[FANTASY_SF, ROMANCE], moods=STORY)
+    assert sent_genres(fake_ai) == [[], [FANTASY_SF], [ROMANCE]]
+    assert {r.isbn13 for r in recs} == set(first) | set(more)  # 무관한 책으로 채우지 않음
+
+
+def test_같은_책이_보충에도_오면_첫_호출_점수를_남김(db, fake_ai):
+    """첫 호출: f1 0.9 · f2 0.8 · x 0.7 → 1 · 0.5 · 0 / 로맨스 보충: x 0.95 · r2 0.5 → 1 · 0 (수요는 모두 같음 → 0)
+
+    첫 호출 값을 남기면 x = 0.8×0 = 0, 보충 값을 남기면 x = 0.8×1 = 0.8
+    """
+    b = Books(db)
+    f1, f2 = b.add([FANTASY_SF]), b.add([FANTASY_SF])
+    x, r2 = b.add([ROMANCE]), b.add([ROMANCE])
+    by_genre(fake_ai, {"": {f1: 0.9, f2: 0.8, x: 0.7}, ROMANCE: {x: 0.95, r2: 0.5}})
+    recs = run(db, recommender(fake_ai), genres=[FANTASY_SF, ROMANCE], moods=STORY)
+    assert sent_genres(fake_ai) == [[], [FANTASY_SF], [ROMANCE]]
+    assert {r.isbn13: r.score for r in recs} == {f1: 0.8, f2: 0.4, x: 0.0, r2: 0.0}
+
+
+@pytest.mark.parametrize("statuses, message", [
+    ({"": 401}, "키 틀림"),  # 첫 호출 실패
+    ({ROMANCE: 503}, "모델 준비 안 됨"),  # 보충 호출 실패 (첫 호출은 성공)
+])
+def test_첫_호출이나_보충_호출이_실패하면_전체_실패(db, fake_ai, statuses, message):
+    b = Books(db)
+    by_genre(fake_ai, {"": many(b, FANTASY_SF, 5)}, statuses=statuses)
+    with pytest.raises(TasteApiError, match=message):
+        run(db, recommender(fake_ai), genres=[FANTASY_SF, ROMANCE], moods=STORY)
+
+
+def test_보충_호출이_남은_시간을_넘으면_전체_시간_초과(db, fake_ai):
+    by_genre(fake_ai, {}, delays={FANTASY_SF: 0.8})
+    started = time.perf_counter()
+    with pytest.raises(TasteApiError, match="전체 시간 초과"):
+        run(db, recommender(fake_ai, total_timeout=0.5), genres=[FANTASY_SF], moods=STORY)
+    assert time.perf_counter() - started < 0.75  # 0.8초 보충 응답을 끝까지 기다리지 않음
+
+
+def fake_isbns(n: int) -> dict[str, float]:
+    return {f"97911{i:08d}": 0.5 for i in range(n)}  # DB 에 없는 책 (우리 규칙으로 빠짐)
+
+
+@pytest.mark.parametrize("answers, ok", [
+    ({"": fake_isbns(100)}, True),  # 첫 호출은 100권까지
+    ({"": fake_isbns(101)}, False),
+    ({FANTASY_SF: fake_isbns(50)}, True),  # 보충은 50권까지
+    ({FANTASY_SF: fake_isbns(51)}, False),
+])
+def test_응답_권수_상한은_요청한_top_k(db, fake_ai, answers, ok):
+    by_genre(fake_ai, answers)
+    rec = recommender(fake_ai)
+    if ok:
+        assert run(db, rec, genres=[FANTASY_SF], moods=STORY) == []
+    else:
+        with pytest.raises(TasteOutputError, match="최대 개수"):
+            run(db, rec, genres=[FANTASY_SF], moods=STORY)
 
 
 # ---------- 추천 이유 ----------

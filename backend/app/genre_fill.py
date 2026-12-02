@@ -61,6 +61,55 @@ def _by_score(chosen: list[Candidate]) -> list[Candidate]:
     return sorted(chosen, key=lambda c: (-c[1], c[0]))
 
 
+def _check_selected(selected: Sequence[str]) -> None:
+    if not 1 <= len(selected) <= len(SPLIT_RATIOS) or len(set(selected)) != len(selected):
+        raise ValueError("고른 장르는 서로 다른 1~3개여야 합니다.")
+
+
+def _split_groups(
+    ordered: Sequence[Candidate], book_genres: Mapping[str, Sequence[str]], selected: Sequence[str]
+) -> tuple[list[Candidate], list[list[Candidate]]]:
+    """후보를 "모두 가진 책"과 순위별 무리로 나눈다 (받은 순서 그대로, L9.5 에서 함수로 뺌 — 규칙은 그대로)
+
+    - 규칙 1: 고른 장르가 하나도 없는 책은 어디에도 넣지 않음
+    - 규칙 2: 2개 이상 골랐고 고른 장르를 모두 가진 책 → 모두 가진 책
+    - 나머지: 가진 장르 중 가장 높은 순위 무리에 한 번만
+    """
+    rank_of = {genre: i for i, genre in enumerate(selected)}  # 0 = 1순위
+    all_match: list[Candidate] = []
+    groups: list[list[Candidate]] = [[] for _ in selected]
+    for candidate in ordered:
+        ranks = {rank_of[g] for g in book_genres.get(candidate[0], ()) if g in rank_of}
+        if not ranks:
+            continue
+        if len(selected) >= 2 and len(ranks) == len(selected):
+            all_match.append(candidate)
+        else:
+            groups[min(ranks)].append(candidate)
+    return all_match, groups
+
+
+def short_genres(
+    isbns: Sequence[str],
+    book_genres: Mapping[str, Sequence[str]],
+    selected: Sequence[str],
+    top_k: int,
+) -> list[str]:
+    """후보가 그 장르 몫보다 적은 장르 (순위 순) — L9.5 ai 추천기의 "보충 호출" 판단
+
+    fill_by_genre 와 같은 무리 나누기 + split 몫(모두 가진 책을 먼저 뺀 남은 자리 기준)으로 센다.
+    sequential 설정이어도 같은 몫으로 판단 (결정기록 L9.5 ①). 몫이 0인 장르는 모자라지 않음
+    """
+    _check_selected(selected)
+    unique = [(isbn13, 0.0) for isbn13 in dict.fromkeys(isbns)]  # 같은 책은 한 번만 (점수는 세는 데 안 씀)
+    all_match, groups = _split_groups(unique, book_genres, selected)
+    slots = top_k - len(all_match)
+    if slots <= 0:
+        return []
+    quota = split_quota(slots, len(selected))
+    return [genre for genre, q, group in zip(selected, quota, groups) if len(group) < q]
+
+
 def fill_by_genre(
     candidates: Sequence[Candidate],
     book_genres: Mapping[str, Sequence[str]],
@@ -71,8 +120,7 @@ def fill_by_genre(
     """고른 장르 순위로 top_k 권을 채운다 (위 설명의 규칙)"""
     if mode not in GENRE_FILL_MODES:
         raise ValueError("GENRE_FILL 방식은 split 또는 sequential 이어야 합니다.")
-    if not 1 <= len(selected) <= len(SPLIT_RATIOS) or len(set(selected)) != len(selected):
-        raise ValueError("고른 장르는 서로 다른 1~3개여야 합니다.")
+    _check_selected(selected)
     if top_k <= 0:
         return []
 
@@ -84,18 +132,8 @@ def fill_by_genre(
             seen.add(isbn13)
             ordered.append((isbn13, score))
 
-    # 책마다 고른 장르 중 가진 것의 순위 (0 = 1순위)
-    rank_of = {genre: i for i, genre in enumerate(selected)}
-    all_match: list[Candidate] = []
-    groups: list[list[Candidate]] = [[] for _ in selected]
-    for candidate in ordered:
-        ranks = {rank_of[g] for g in book_genres.get(candidate[0], ()) if g in rank_of}
-        if not ranks:
-            continue  # 규칙 1: 고른 장르가 하나도 없는 책은 넣지 않음
-        if len(selected) >= 2 and len(ranks) == len(selected):
-            all_match.append(candidate)  # 규칙 2: 모두 가진 책
-        else:
-            groups[min(ranks)].append(candidate)  # 가장 높은 순위 무리에 한 번만
+    # 규칙 1 · 2 + 가장 높은 순위 무리에 한 번만
+    all_match, groups = _split_groups(ordered, book_genres, selected)
 
     picked = all_match[:top_k]
     slots = top_k - len(picked)

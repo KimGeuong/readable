@@ -3,12 +3,13 @@
 실데이터처럼 **장르가 1개인 책이 대부분**인 후보를 쓴다. (함수만 시험 — 추천 흐름에는 아직 연결하지 않음)
 """
 import random
+from collections import Counter
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import get_genre_fill
-from app.genre_fill import fill_by_genre, split_quota
+from app.genre_fill import fill_by_genre, short_genres, split_quota
 from app.main import app
 from tests.conftest import _client_with, _make_session_factory
 
@@ -321,3 +322,52 @@ def test_GENRE_FILL은_기본_mock_추천기_결과를_바꾸지_않음(monkeypa
             next(gen, None)
     assert results["split"] == results["sequential"]
     assert results["split"][0]["books"]
+
+
+# ---------- L9.5: 모자란 장르 (ai 추천기의 보충 호출 판단) ----------
+
+
+def books_of(*groups) -> tuple[list[str], dict[str, list[str]]]:
+    """(장르 목록, 권수) 묶음 → isbn 목록 · 책별 장르"""
+    isbns, genres, n = [], {}, 0
+    for book_genres, count in groups:
+        for _ in range(count):
+            n += 1
+            isbns.append(isbn(n))
+            genres[isbn(n)] = list(book_genres)
+    return isbns, genres
+
+
+@pytest.mark.parametrize("groups, selected, top_k, expected", [
+    ([([R], 6), ([T], 1)], [R, F, T], 5, [F]),  # 몫 3·1·1 → 판타지 0권만 모자람
+    ([([R], 2), ([F], 1), ([T], 1)], [R, F, T], 5, [R]),  # 1순위 몫 3 > 2권
+    ([([R], 3), ([F], 2)], [R, F], 5, []),  # 3·2 딱 맞음
+    ([([R], 5)], [R, F], 5, [F]),  # 1순위가 넘쳐도 2순위 몫(2)은 모자람
+    ([], [R, F, T], 5, [R, F, T]),  # 하나도 없으면 모두 (순위 순)
+    ([([R], 1)], [R, F, T], 2, [R]),  # 2자리 → 몫 2·0·0: 몫 0인 판타지 · 스릴러는 모자라지 않음
+])
+def test_short_genres_몫보다_적은_장르를_순위_순으로(groups, selected, top_k, expected):
+    isbns, genres = books_of(*groups)
+    assert short_genres(isbns, genres, selected, top_k) == expected
+
+
+def test_short_genres_모두_가진_책이_먼저_자리를_차지하고_남은_자리로_몫():
+    """두 장르를 모두 가진 책 4권 → 남은 1자리, 몫 1·0 → 로맨스 무리 0권이라 로맨스만 모자람"""
+    isbns, genres = books_of(([R, F], 4))
+    assert short_genres(isbns, genres, [R, F], 5) == [R]
+    isbns, genres = books_of(([R, F], 5))  # 모두 가진 책으로 다 참 → 모자란 장르 없음
+    assert short_genres(isbns, genres, [R, F], 5) == []
+
+
+def test_short_genres_같은_책은_한_번만_고르지_않은_장르_책은_세지_않음():
+    isbns, genres = books_of(([R], 1), ([G], 9))
+    assert short_genres(isbns * 5, genres, [R], 5) == [R]  # 로맨스 1권을 5번 받아도 1권
+
+
+def test_short_genres_결과가_fill_by_genre와_맞음():
+    """모자란 장르가 없으면 fill_by_genre 가 몫대로 채운다 (같은 무리 나누기를 쓰는지)"""
+    candidates, genres = data()
+    selected = [R, F, T]
+    assert short_genres([i for i, _ in candidates], genres, selected, 5) == []
+    picked = fill_by_genre(candidates, genres, selected, 5)
+    assert Counter(next(g for g in selected if g in genres[i]) for i, _ in picked) == Counter({R: 3, F: 1, T: 1})

@@ -1,15 +1,23 @@
-"""진짜 취향 AI 추천기 AiRecommender (RECOMMENDER=ai, L9.2 3단계)
+"""진짜 취향 AI 추천기 AiRecommender (RECOMMENDER=ai, L9.2 3단계 → L9.5 한 번 부르기)
 
-ml_mock(MlMockRecommender)의 흐름을 그대로 쓰고 세 부분만 바꾼다 (작업지시서 1)
-  흐름: 장르 버튼마다 요청 → 응답 검사 → 합침(앞 장르 우선) → 소장 · 인기 · HIGH 규칙 → 수요 없는 책 빼기
+ml_mock(MlMockRecommender)의 흐름을 그대로 쓰고 몇 부분만 바꾼다 (작업지시서 1)
+  흐름: AI 부르기 → 응답 검사 → 합침(먼저 부른 쪽 우선) → 소장 · 인기 · HIGH 규칙 → 수요 없는 책 빼기
         → 최종 점수 → 장르 채우기(fill_by_genre) / 점수 순 → (router) 해시태그 · 표지
   바꾸는 것
-    1) 취향 점수: 가짜 모델 대신 진짜 AI 호출 (ai_taste.AiTasteClient). 장르 버튼이 여러 개면 **동시에(병렬)** 부른다
+    1) 취향 점수: 가짜 모델 대신 진짜 AI 호출 (ai_taste.AiTasteClient)
+       L9.5 (결정기록 L9.5 ① · ②) — 장르를 골랐을 때
+       - 문장 · 스토리 · 소재 중 하나라도 있으면: **1번만** 부른다 (genres=[], top_k=100)
+           받은 후보를 우리 규칙으로 거른 뒤 장르 무리로 나눠, 몫보다 적은 장르만 **보충 호출**
+           (genres=[그 장르], top_k=50, 순위 높은 장르부터 차례로, 최대 2번, 남은 시간이 1.5초 미만이면 보충 안 함)
+           이유: VM(CPU 2개)에서 AI 계산이 겹치면 느려져서 동시 호출 효과가 없었음 (3번 동시 6.6초 · 503)
+       - 장르만 있고 나머지가 모두 비면: 예전처럼 **장르마다 동시에** 부른다 (L9.2)
+           장르를 빼면 AI 에 보낼 내용이 비고, 그때 AI 가 어떻게 답하는지 모르기 때문
+       장르를 안 골랐으면 예전처럼 한 번 (top_k 50)
        - 표준 concurrent.futures 의 스레드 (새 패키지 없음). AI 호출은 DB 를 쓰지 않아서 스레드에서 불러도 안전
-       - 전체 제한 시간 8초: 그 안에 다 안 끝나면 503. 하나라도 실패하면 기다리지 않고 바로 503
+       - 전체 제한 시간 8초: 그 안에 다 안 끝나면 503. 하나라도 실패하면 기다리지 않고 바로 503 (보충 호출도 같음)
     2) 최종 점수: 취향 · 수요를 각각 0~1로 맞춘 뒤(최소-최대) TASTE_WEIGHT : DEMAND_WEIGHT (결정기록 L9.2 ①)
-       - 취향: **AI 응답(장르 요청) 하나 안에서** 맞춘 뒤 합친다. AI 문서: 다른 요청의 점수는 직접 비교하지 말 것
-         (결정기록 L9.2 ⑨. 3단계 처음에는 합친 뒤 맞췄음 → 4단계 전에 고침)
+       - 취향: **AI 응답(요청) 하나 안에서** 맞춘 뒤 합친다. AI 문서: 다른 요청의 점수는 직접 비교하지 말 것
+         (결정기록 L9.2 ⑨. 3단계 처음에는 합친 뒤 맞췄음 → 4단계 전에 고침). 보충 호출도 같음 (L9.5 ③)
        - 수요: 모든 책이 같은 기준(월간 대출량 예측)이라 합친 후보 안에서 맞춘다
        - AI 취향 점수가 0.70~0.80에 몰려 있어서, 그냥 섞으면 수요가 순위를 정해 버리기 때문 (실데이터 숫자는 결정기록)
        - 소수 넷째 자리 (둘째 자리로 자르면 0~1 안에서 동점이 많아져 취향 순서가 isbn 순서로 바뀜)
@@ -17,7 +25,7 @@ ml_mock(MlMockRecommender)의 흐름을 그대로 쓰고 세 부분만 바꾼다
        ai 는 의미 검색이라 semantic_reason = True → 입력 문장이 있고 다른 근거가 없으면 R09 (결정기록 L9.3 ④)
   AI 가 실패해도 ml_mock(가짜)으로 바꾸지 않는다 → 503
 
-⚠️ 로그에는 호출 수 · 권수 · 걸린 시간 · 오류 종류만 (검색 문장 · 키 · AI 응답 내용 없음)
+⚠️ 로그에는 호출 수 · 권수 · 걸린 시간 · 오류 종류 · 보충한 장르의 "순위"만 (검색 문장 · 고른 버튼 · 키 · AI 응답 내용 없음)
 """
 import logging
 import time
@@ -26,14 +34,19 @@ from dataclasses import replace
 
 from sqlalchemy.orm import Session
 
-from app.ai_taste import TOTAL_TIMEOUT_SECONDS, AiTasteClient, TasteApiError
-from app.genre_fill import DEFAULT_GENRE_FILL
-from app.ml_mock_recommender import MlMockRecommender
-from app.taste_model import TasteRequest, TasteResponse
+from app.ai_taste import AI_MAX_TOP_K, TOTAL_TIMEOUT_SECONDS, AiTasteClient, TasteApiError, ai_request_json
+from app.genre_fill import DEFAULT_GENRE_FILL, short_genres
+from app.ml_mock_recommender import MlMockRecommender, merge_candidates
+from app.recommender import filter_candidates
+from app.taste_model import MAX_CANDIDATES, TasteRequest, TasteResponse
 
 logger = logging.getLogger(__name__)
 
 SCORE_DIGITS = 4  # 최종 점수 소수 자리
+FIRST_TOP_K = AI_MAX_TOP_K  # L9.5: 장르를 골랐을 때 첫 호출(genres=[])은 100권
+SUPPLEMENT_TOP_K = MAX_CANDIDATES  # 보충 호출(genres=[그 장르])은 50권
+MAX_SUPPLEMENTS = 2  # 보충 호출 최대 횟수 (김경 결정 12/02)
+MIN_SUPPLEMENT_SECONDS = 1.5  # 보충을 시작하려면 전체 시간이 이만큼은 남아 있어야 함 (아니면 보충 안 함)
 
 
 def min_max(values: dict[str, float]) -> dict[str, float]:
@@ -52,11 +65,20 @@ def min_max(values: dict[str, float]) -> dict[str, float]:
 def normalize_taste(response: TasteResponse) -> TasteResponse:
     """AI 응답 하나 안에서 취향 점수를 0~1로 맞춘 복사본 (결정기록 L9.2 ⑨)
 
-    AI 문서: 점수는 같은 요청 안에서만 비교할 것 → 장르별 요청을 합치기 **전에** 요청마다 따로 맞춘다.
+    AI 문서: 점수는 같은 요청 안에서만 비교할 것 → 요청들을 합치기 **전에** 요청마다 따로 맞춘다.
     응답에 온 책 전부(우리 규칙으로 거르기 전) 안에서 맞춘다 = AI 가 그 요청에서 매긴 순위를 0~1로 옮긴 것
     """
     scaled = min_max({c.isbn13: c.preference_score for c in response.candidates})
     return replace(response, candidates=[replace(c, preference_score=scaled[c.isbn13]) for c in response.candidates])
+
+
+def has_content(request: TasteRequest) -> bool:
+    """AI 에 보낼 값 중 장르 말고도 근거가 있는지: 문장(공백 아닌 글자) · 스토리 · 소재 중 하나라도 (L9.5 ②)
+
+    AI 에 실제로 보내는 값(ai_request_json) 기준으로 본다
+    """
+    body = ai_request_json(request)
+    return bool(body["query"].strip() or body["moods"] or body["topics"])
 
 
 class AiRecommender(MlMockRecommender):
@@ -67,29 +89,74 @@ class AiRecommender(MlMockRecommender):
     semantic_reason = True
 
     def __init__(self, client: AiTasteClient, taste_weight: float, demand_weight: float,
-                 genre_fill: str = DEFAULT_GENRE_FILL, total_timeout: float = TOTAL_TIMEOUT_SECONDS):
+                 genre_fill: str = DEFAULT_GENRE_FILL, total_timeout: float = TOTAL_TIMEOUT_SECONDS,
+                 min_supplement: float = MIN_SUPPLEMENT_SECONDS):
         super().__init__(taste_model=None, taste_weight=taste_weight, demand_weight=demand_weight,
                          genre_fill=genre_fill)
         self.client = client
         self.total_timeout = total_timeout
+        self.min_supplement = min_supplement
+
+    def _gather_responses(self, db: Session, request: TasteRequest, genre, lib_codes, top_k: int):
+        """L9.5: 장르를 골랐고 다른 근거도 있으면 "1번 + 필요할 때만 보충", 아니면 예전 방식 (위 설명 1)"""
+        if not request.genres or not has_content(request):
+            return super()._gather_responses(db, request, genre, lib_codes, top_k)
+
+        deadline = time.perf_counter() + self.total_timeout
+        first = replace(request, genres=[], top_k=FIRST_TOP_K)
+        responses = [normalize_taste(self._ask_parallel([first], self.total_timeout)[0])]
+
+        asked: list[str] = []  # 이미 보충한 장르 (같은 장르를 두 번 부르지 않음)
+        while len(asked) < MAX_SUPPLEMENTS:
+            # 보충할 때마다 다시 센다: 한 장르를 보충하면 다른 장르 책도 섞여 올 수 있으므로 (AI 는 장르로 거르지 않음)
+            short = [g for g in self._short_genres(db, responses, request.genres, genre, lib_codes, top_k)
+                     if g not in asked]
+            if not short:
+                break
+            remaining = deadline - time.perf_counter()
+            if remaining < self.min_supplement:
+                logger.info("ai 추천: 남은 시간이 모자라 보충하지 않음 (모자란 장르 %d개)", len(short))
+                break
+            target = short[0]  # 순위가 가장 높은 모자란 장르
+            asked.append(target)
+            logger.info("ai 추천: 보충 호출 (%d순위 장르)", request.genres.index(target) + 1)
+            supplement = replace(request, genres=[target], top_k=SUPPLEMENT_TOP_K)
+            responses.append(normalize_taste(self._ask_parallel([supplement], remaining)[0]))
+        return responses
+
+    def _short_genres(self, db: Session, responses, selected: list[str], genre, lib_codes, top_k: int) -> list[str]:
+        """지금까지 받은 후보로 몫을 못 채우는 장르 (순위 순)
+
+        recommend() 와 같은 규칙으로 센다: 합침 → 우리 규칙(filter_candidates) → 수요 점수가 있는 책만 → 장르 무리
+        """
+        isbns = [c.isbn13 for c in merge_candidates(responses)]
+        allowed = set(filter_candidates(db, isbns, genre, lib_codes))
+        demand, genres_of, _ = self._demand_scores(db, [i for i in isbns if i in allowed])
+        usable = [i for i in isbns if i in allowed and demand.get(i) is not None]
+        return short_genres(usable, genres_of, selected, top_k)
 
     def _ask_all(self, db: Session, requests: list[TasteRequest]):
         """장르별 요청을 동시에 보내고, 모두 성공하면 요청 순서(= 장르 순위)대로 돌려준다
 
+        L9.5: 장르만 있고 다른 근거가 없을 때 · 장르를 안 골랐을 때만 쓴다 (예전 방식)
         - 하나라도 실패하면 그 오류를 바로 낸다 (나머지를 기다리지 않음) → router 가 503
         - 전체 제한 시간 안에 다 안 끝나면 "전체 시간 초과" → 503
         - db 는 넘기지 않는다 (스레드에서 DB 세션을 같이 쓰면 안 되므로)
         - 받은 응답마다 따로 취향 점수를 0~1로 맞춘 뒤 돌려준다 (합치기 전, 결정기록 L9.2 ⑨)
         """
-        return [normalize_taste(response) for response in self._ask_parallel(requests)]
+        return [normalize_taste(response) for response in self._ask_parallel(requests, self.total_timeout)]
 
-    def _ask_parallel(self, requests: list[TasteRequest]) -> list[TasteResponse]:
-        """장르별 요청을 동시에 보내고 검사를 통과한 응답을 요청 순서대로 (점수는 AI 가 준 그대로)"""
+    def _ask_parallel(self, requests: list[TasteRequest], timeout: float) -> list[TasteResponse]:
+        """요청들을 동시에 보내고 검사를 통과한 응답을 요청 순서대로 (점수는 AI 가 준 그대로)
+
+        timeout: 이 호출들이 다 끝나야 하는 시간(초). 넘으면 기다리지 않고 "전체 시간 초과"
+        (L9.5: 첫 호출 · 보충 호출은 요청 1개씩, 보충은 전체 8초 중 남은 시간을 넘김)
+        """
         started = time.perf_counter()
         pool = ThreadPoolExecutor(max_workers=len(requests), thread_name_prefix="taste-ai")
         try:
             futures = [pool.submit(self.client.ask, r) for r in requests]
-            done, not_done = wait(futures, timeout=self.total_timeout, return_when=FIRST_EXCEPTION)
+            done, not_done = wait(futures, timeout=timeout, return_when=FIRST_EXCEPTION)
             for future in futures:  # 실패한 것이 있으면 (요청 순서로 첫 번째) 그 오류를 그대로
                 if future in done and future.exception() is not None:
                     raise future.exception()

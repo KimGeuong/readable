@@ -4,7 +4,8 @@ AI팀과 합의한 규격 (12/01, 작업지시서 0)
   POST {IREAD_TASTE_API_URL}/recommend, 헤더 X-API-Key: {IREAD_API_KEY}
   요청: {"query": "…", "genres": [] 또는 ["GB0x"], "moods": [SB…] 0~3, "topics": [MB…] 0~3,
          "exclude_isbns": [], "top_k": 50}
-  응답: {"results": [{"isbn13": "…", "taste_score": 0.93}, …]}  (점수 0~1, ISBN 중복 없음, 최대 50권, 없으면 [])
+  응답: {"results": [{"isbn13": "…", "taste_score": 0.93}, …]}  (점수 0~1, ISBN 중복 없음, 최대 top_k 권, 없으면 [])
+  L9.5: top_k 는 1~100 (장르를 골랐을 때 첫 호출만 100, 나머지는 50)
   오류: 401 키 틀림 · 422 요청 값 오류 · 503 모델 준비 안 됨
 
 이 파일이 하는 일
@@ -42,6 +43,9 @@ CALL_TIMEOUT_SECONDS = 7.0  # 한 번 호출 제한 시간 (연결 · 읽기 각
 TOTAL_TIMEOUT_SECONDS = 8.0  # 장르별 호출 전체 제한 시간 (3단계 병렬 호출에서 씀, 화면 제한 10초 안)
 MAX_RESPONSE_BYTES = 64 * 1024  # 응답 크기 상한 (50권이면 약 3KB라서 넉넉함)
 MAX_BUTTONS = 3  # AI 가 받는 moods · topics 최대 개수 (규격 0~3개)
+# AI 규격의 top_k 최대 (1~100). L9.5: 장르를 골랐을 때 첫 호출은 100권 → 응답 검사 상한도 100
+#   (taste_model.MAX_CANDIDATES 50 은 ml_mock · 가짜 모델용이라 그대로)
+AI_MAX_TOP_K = 100
 AI_VERSION_LABEL = "ai"  # AI 응답에는 버전 칸이 없어서, 로그용으로 이 이름을 씀
 
 
@@ -202,7 +206,7 @@ class AiTasteClient:
         started = time.perf_counter()
         try:
             raw = post_recommend(self.settings, ai_request_json(request), self.call_timeout)
-            response = check_ai_output(raw, limit=min(max(request.top_k, 0), MAX_CANDIDATES))
+            response = check_ai_output(raw, limit=min(max(request.top_k, 0), AI_MAX_TOP_K))
         except TasteOutputError as error:
             # 오류 종류(검사 이름)만 남긴다. 문장 · 키 · 응답 내용은 남기지 않음
             logger.warning("취향 AI 호출 실패 (%s), %dms", error, int((time.perf_counter() - started) * 1000))

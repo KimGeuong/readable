@@ -62,6 +62,17 @@ def make_ml_reason(keywords: list[str], label: str = SAMPLE_REASON_LABEL) -> str
     return f"{label} 취향 키워드 '{' · '.join(shown)}'이 책 소개와 겹쳐요 (인기 목록 밖의 소장 도서)"
 
 
+def merge_candidates(responses) -> list:
+    """여러 응답의 후보를 합친다: 같은 isbn 은 한 번만 — 먼저 부른 응답 쪽 값을 남김 (L9.5 에서 함수로 뺌, 규칙 그대로)"""
+    candidates, seen = [], set()
+    for response in responses:
+        for c in response.candidates:
+            if c.isbn13 not in seen:
+                seen.add(c.isbn13)
+                candidates.append(c)
+    return candidates
+
+
 def assigned_genre(book_genres: list[str], selected: list[str]) -> str | None:
     """책이 결과에서 맡는 장르: 고른 장르(순위 순) 중 그 책이 가진 첫 번째. 하나도 없으면 None (결정기록 L6 ⑨-1)
 
@@ -121,16 +132,12 @@ class MlMockRecommender:
 
         # 1) · 2) · 3) 취향 모델 → 응답 검사 (걸린 시간은 백엔드가 직접 잰다)
         request = build_taste_request(ctx.query, ctx.answers, ctx.preferences)
-        responses = self._ask_all(db, self._requests_per_genre(request))
+        responses = self._gather_responses(db, request, genre, lib_codes, top_k)
         model_ms = int((time.perf_counter() - started) * 1000)
 
         # 장르마다 받은 후보를 합친다: 같은 isbn 은 한 번만 — 먼저 부른(= 더 높은 순위) 장르 쪽 값을 남김
-        candidates, seen = [], set()
-        for response in responses:
-            for c in response.candidates:
-                if c.isbn13 not in seen:
-                    seen.add(c.isbn13)
-                    candidates.append(c)
+        candidates = merge_candidates(responses)
+        seen = {c.isbn13 for c in candidates}
         model_count = sum(r.candidate_count for r in responses)
 
         # 4) 우리 규칙으로 한 번 더 (진짜 모델이 인기 책 · HIGH · 미소장 책 · 장르 · 도서관 밖 책을 줘도 빠지게)
@@ -167,6 +174,14 @@ class MlMockRecommender:
     log_name = "ml_mock"  # 로그 앞머리
     # L9.3: 이유에 R09(의미 검색 문장)를 쓸 수 있는지. ml_mock 은 단어 겹침이라 의미 검색이 아님 → False (결정기록 L9.3 ④)
     semantic_reason = False
+
+    def _gather_responses(self, db: Session, request: TasteRequest, genre, lib_codes, top_k: int):
+        """취향 모델 응답 목록 (부른 순서). 기본 = 장르마다 한 번씩 (L6 ⑰)
+
+        L9.5: ai 추천기가 이 메서드를 덮어써서 "1번 + 필요할 때만 보충"으로 부른다.
+        genre · lib_codes · top_k 는 ai 쪽이 "모자란 장르"를 셀 때 쓴다 (여기서는 안 씀 → ml_mock 동작 그대로)
+        """
+        return self._ask_all(db, self._requests_per_genre(request))
 
     def _ask_all(self, db: Session, requests: list[TasteRequest]):
         """장르별 요청을 차례로 부르고 검사 (ml_mock: 가짜 모델이라 순서대로)"""
