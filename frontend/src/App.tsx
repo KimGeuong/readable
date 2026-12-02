@@ -40,6 +40,10 @@
 //     홈 → 검색 홈 · 나의 취향 → 취향 모달 · 추천도서 → 마지막 추천 결과(lastResultsRequest, 없으면 홈) · 나만의 도서관 → 내 서재
 //     머리말의 "취향으로 찾기"는 탭 "나의 취향"으로 옮김. 화면 글자 "내 책장" → "내 서재" (코드 이름 bookshelf 는 그대로)
 //
+//   L11.3 최근 본 책 (utils/recentBooks.ts, 브라우저 localStorage 에 최대 5권)
+//     기록: 상세가 책 정보를 받았을 때 (결과 · 내 서재 어디서 열었든. 없는 책은 기록 안 됨)
+//     지움: 로그아웃 성공 · 탈퇴 성공 · 세션 끝남(401) — 같은 PC 를 여러 사람이 쓰는 경우 (김경 결정 12/03)
+//
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 // 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → 메뉴 탭(SiteTabs) → [알림] → 본문(main) → 꼬리말(SiteFooter)
 // 로그인하지 않아도 검색 → 결과 → 상세는 전과 똑같이 동작한다.
@@ -81,6 +85,7 @@ import {
   type GoogleReturn,
 } from './utils/googleReturn.ts'
 import { togglePreference } from './utils/preferenceRules.ts'
+import { addRecentBook, clearRecentBooks } from './utils/recentBooks.ts'
 
 /** 로그인·회원가입이 아닌 화면 (로그인에 성공하면 돌아갈 곳) */
 type MainScreen =
@@ -275,10 +280,18 @@ function App() {
     getGoogleEnabled().then(setGoogleEnabled, () => setGoogleEnabled(false))
   }, [])
 
-  /** 서버가 "로그인이 필요해요"(401)라고 함: 로그인이 끝난 것으로 처리 */
+  /** 서버가 "로그인이 필요해요"(401)라고 함: 로그인이 끝난 것으로 처리
+   *  L11.3: 최근 본 책도 지운다 (로그아웃과 같은 목적, 김경 결정 12/03).
+   *    401 은 회원 전용 요청(내 서재 · ♡ · 반응 · 내 정보)에서만 오므로 비회원 목록은 지워지지 않음 */
   const handleSessionExpired = useCallback(() => {
     setUser(null)
     setShelfIsbns(null)
+    clearRecentBooks()
+  }, [])
+
+  /** L11.3: 상세가 책 정보를 받음 → 최근 본 책 맨 앞에 */
+  const handleViewed = useCallback((book: { isbn13: string; title: string; cover_url?: string | null }) => {
+    addRecentBook(book)
   }, [])
 
   const handleShelfLoaded = useCallback((books: BookshelfBook[]) => {
@@ -419,6 +432,7 @@ function App() {
       authChangedRef.current = true
       setUser(null)
       setShelfIsbns(null)
+      clearRecentBooks() // L11.3: 로그아웃에 성공했을 때만 (실패하면 로그인 상태 그대로라 남겨 둠)
       setNotice(null)
       setSavePrompt(null)
       setReactionPrompt(false)
@@ -440,6 +454,7 @@ function App() {
     setUser(null)
     setShelfIsbns(null)
     setSavePrompt(null)
+    clearRecentBooks() // L11.3: 탈퇴하면 최근 본 책도 지움
     go({ name: 'search' })
     setNotice({ text: '탈퇴했어요. 그동안 읽어볼래를 이용해 주셔서 고마워요.', tone: 'info' })
   }
@@ -643,6 +658,7 @@ function App() {
             onReactionLoginRequired={showReactionPrompt}
             onSessionExpired={handleSessionExpired}
             onReactionNotice={handleReactionNotice}
+            onViewed={handleViewed}
           />
         )}
 

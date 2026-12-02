@@ -16,7 +16,11 @@
 // L11.2 추천 반응: ♡ 바로 옆에 별로예요 · 보통이에요 · 좋아요 (components/ReactionButtons.tsx)
 //   - ♡ 와 반응 버튼을 한 줄(.detail-actions)로 묶는다. 좁은 화면에서 자리가 모자라면 다음 줄로 내려감
 //   - 결과에서 연 상세만 순위(rank 1~5)를 함께 보낸다 (내 서재에서 열면 null)
-import { useCallback, type ReactNode } from 'react'
+//
+// L11.3 최근 본 책: 책 정보를 "받았을 때"(성공) onViewed 로 알린다 → 앱이 최근 본 목록에 넣음
+//   - 없는 책(404) · 연결 실패는 알리지 않음 → 기록되지 않음 (다시 시도해서 성공하면 그때 알림)
+//   - 결과 · 내 서재 어디서 열었든 같다 (제목 · 표지는 상세 응답의 값)
+import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { getBook, getLibraries } from '../api/index.ts'
 import { BookCover } from '../components/BookCover.tsx'
 import { HomepageLink } from '../components/HomepageLink.tsx'
@@ -52,6 +56,8 @@ interface Props {
   onSessionExpired: () => void
   /** L11.2: 반응 저장 · 취소 실패 알림 (null = 지우기) */
   onReactionNotice: (text: string | null) => void
+  /** L11.3: 책 정보를 받았을 때 (최근 본 책에 기록) */
+  onViewed?: (book: BookDetail) => void
 }
 
 interface DetailData {
@@ -84,10 +90,22 @@ export function BookDetailPage({
   onReactionLoginRequired,
   onSessionExpired,
   onReactionNotice,
+  onViewed,
 }: Props) {
   // isbn13 이 바뀔 때만 새 요청 함수를 만든다 (useCallback)
   const load = useCallback(() => loadDetail(isbn13), [isbn13])
   const { state, retry } = useApi(load)
+
+  // L11.3: 가장 최근 onViewed 를 들고 있는 손잡이 (함수가 바뀔 때마다 다시 기록하지 않게)
+  const onViewedRef = useRef(onViewed)
+  useEffect(() => {
+    onViewedRef.current = onViewed
+  })
+  // L11.3: 책 정보가 도착한 순간 한 번 → 최근 본 책에 기록 (실패 · 로딩 중에는 기록 안 함)
+  const viewedBook = state.status === 'success' ? state.data.book : null
+  useEffect(() => {
+    if (viewedBook) onViewedRef.current?.(viewedBook)
+  }, [viewedBook])
   // 들어온 곳에 맞춘 글자 (결과 화면에서 왔을 때의 글자는 기존 그대로)
   // D1: 화면 글자 "내 책장" → "내 서재" (김경 결정 12/02)
   const backPlace = from === 'bookshelf' ? '내 서재' : '추천 결과'

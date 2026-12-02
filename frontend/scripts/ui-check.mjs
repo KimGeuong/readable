@@ -2660,6 +2660,206 @@ try {
   eventHandlers.splice(eventHandlers.indexOf(fakeFeedback), 1)
 
   // =====================================================================
+  // L11.3 최근 본 책 — 2단계: 저장 규칙 + 기록 (새로 추가. 위의 기존 점검은 그대로)
+  //   - 브라우저 localStorage 의 'readable_recent_books' 값을 직접 읽어 확인 (화면 버튼 · 팝업은 3단계)
+  //   - 가짜(mock) 개발 서버와 실제 개발 서버는 포트가 달라 저장소도 따로 → 서로 영향 없음
+  //   - 시작할 때마다 저장 값을 지우고 시작 (앞 점검에서 본 책이 쌓여 있으므로)
+  // =====================================================================
+  const RECENT_KEY = 'readable_recent_books'
+  const recentRaw = () => ev(`localStorage.getItem(${JSON.stringify(RECENT_KEY)})`)
+  /** 저장된 책 번호 목록 (최근순). 값이 없으면 [] , JSON 이 아니면 null */
+  const recentIsbns = async () => {
+    const raw = await recentRaw()
+    if (raw === null) return []
+    try {
+      return JSON.parse(raw).items.map((b) => b.isbn13)
+    } catch {
+      return null
+    }
+  }
+  const setRecent = (value) => ev(`localStorage.setItem(${JSON.stringify(RECENT_KEY)}, ${JSON.stringify(typeof value === 'string' ? value : JSON.stringify(value))}), true`)
+  const clearRecent = () => ev(`localStorage.removeItem(${JSON.stringify(RECENT_KEY)}), true`)
+  const detailIsbn = async () => ((await texts('.detail-meta'))[0] ?? '').match(/ISBN (\d{13})/)?.[1] ?? null
+  /** 결과 화면에서 index 번째 카드의 상세를 열고, 책 정보가 뜰 때까지 기다림 → 그 책 번호
+   *  기록은 화면을 그린 "직후"(useEffect)라서, recorded 면 그 책이 목록 맨 앞에 저장될 때까지도 기다린다 (저장소를 막은 점검은 false) */
+  async function openCard(index, { recorded = true } = {}) {
+    await waitFor(`document.querySelectorAll('.card').length === 3`)
+    await ev(`document.querySelectorAll('.card')[${index}].click(), true`)
+    await waitFor(`!!document.querySelector('.detail-title')`)
+    const isbn = await detailIsbn()
+    if (recorded) await waitFor(`JSON.parse(localStorage.getItem(${JSON.stringify(RECENT_KEY)}) ?? '{"items":[]}').items[0]?.isbn13 === ${JSON.stringify(isbn)}`, 3000)
+    return isbn
+  }
+  const backToCards = async () => {
+    await clickText('.link-button', '결과로 돌아가기')
+    await waitFor(`document.querySelectorAll('.card').length === 3`)
+  }
+  /** 가짜 책 n권 (최근순: 9780000000005 → …001), 모두 규칙에 맞는 값 */
+  const fakeRecent = (n) =>
+    Array.from({ length: n }, (_, i) => ({ isbn13: `978000000000${n - i}`, title: `[점검] 가짜 책 ${n - i}`, cover_url: null, viewed_at: 1_700_000_000_000 + (n - i) * 1000 }))
+
+  // ----- 기록 · 중복 · 5권 자르기 (mock, 비회원) -----
+  await viewport(1280)
+  await go(MOCK)
+  await clearRecent()
+  await search('모험', 'question')
+  const recentA = await openCard(0)
+  const firstSaved = await recentRaw()
+  const detailTitle = (await texts('.detail-title'))[0]
+  let firstOk = false
+  try {
+    const v = JSON.parse(firstSaved)
+    firstOk = JSON.stringify(Object.keys(v).sort()) === '["items","v"]' && v.v === 1 && v.items.length === 1
+      && JSON.stringify(Object.keys(v.items[0]).sort()) === '["cover_url","isbn13","title","viewed_at"]'
+      && v.items[0].isbn13 === recentA && v.items[0].title === detailTitle && Math.abs(Date.now() - v.items[0].viewed_at) < 60_000
+  } catch {
+    /* firstOk = false */
+  }
+  ok('[L11.3] 결과 → 상세: 책 정보를 받으면 {v:1, items:[{isbn13 · title · cover_url · viewed_at}]} 4칸만 저장 (제목은 상세 제목 그대로)', firstOk, String(firstSaved))
+  ok('[L11.3] 저장 값에 검색 문장 · 아이디 · 닉네임이 없음', !/모험|sample01|독자|login_id|nickname|query/.test(firstSaved ?? ''), String(firstSaved))
+  await backToCards()
+  const recentB = await openCard(1)
+  ok('[L11.3] 다른 책 상세 → 맨 앞에 추가 (최근순 2권)', JSON.stringify(await recentIsbns()) === JSON.stringify([recentB, recentA]))
+  await backToCards()
+  await openCard(0)
+  ok('[L11.3] 이미 본 책을 다시 → 중복 없이 맨 앞으로 (여전히 2권)', JSON.stringify(await recentIsbns()) === JSON.stringify([recentA, recentB]))
+  await setRecent({ v: 1, items: fakeRecent(5) })
+  await backToCards()
+  await openCard(0)
+  ok(
+    '[L11.3] 5권이 차 있을 때 새 책 → 6권째가 되며 가장 오래된 것이 빠짐 (5권 유지)',
+    JSON.stringify(await recentIsbns()) === JSON.stringify([recentA, '9780000000005', '9780000000004', '9780000000003', '9780000000002']),
+    JSON.stringify(await recentIsbns()),
+  )
+
+  // ----- 이상한 저장 값 → 통째로 버림 + 화면 오류 없음 -----
+  const validItem = { isbn13: '9780000000009', title: '[점검] 정상 책', cover_url: null, viewed_at: 1_700_000_000_000 }
+  const BAD_RECENT = [
+    ['모양 깨짐(JSON 아님)', '{"v":1,"items":['],
+    ['14자리 ISBN', { v: 1, items: [{ ...validItem, isbn13: '97800000000091' }] }],
+    ['javascript: 표지', { v: 1, items: [{ ...validItem, cover_url: 'javascript:alert(1)' }] }],
+    ['아주 긴 제목(201자)', { v: 1, items: [{ ...validItem, title: '가'.repeat(201) }] }],
+    ['6권', { v: 1, items: fakeRecent(6) }],
+    ['다른 칸(query)이 끼어 있음', { v: 1, items: [{ ...validItem, query: '모험' }] }],
+    ['같은 책 두 번', { v: 1, items: [validItem, { ...validItem, viewed_at: 1_700_000_000_001 }] }],
+    ['모르는 버전(v:2)', { v: 2, items: [validItem] }],
+  ]
+  for (const [name, value] of BAD_RECENT) {
+    await setRecent(value)
+    await backToCards()
+    await openCard(0)
+    ok(
+      `[L11.3] 이상한 저장 값(${name}) → 통째로 버리고 지금 본 책 1권만, 상세는 정상 (오류 화면 없음)`,
+      JSON.stringify(await recentIsbns()) === JSON.stringify([recentA]) && (await ev(`!document.querySelector('.status-error') && !!document.querySelector('.detail-title')`)),
+      String(await recentRaw()),
+    )
+  }
+
+  // ----- 없는 책(404)은 기록하지 않음 -----
+  await go(MOCK + '?mock_fail=not_found')
+  await clearRecent()
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  await ev(`document.querySelectorAll('.card')[0].click(), true`)
+  ok('[L11.3] 상세가 404(?mock_fail=not_found) → 기록하지 않음', (await waitFor(`!!document.querySelector('.status-error')`)) && (await recentRaw()) === null)
+
+  // ----- 비회원 목록은 로그인해도 그대로 · 내 서재 → 상세도 기록 · 로그아웃하면 지움 -----
+  await go(MOCK)
+  await clearRecent()
+  await search('모험', 'question')
+  await openCard(1)
+  await mockLogin()
+  await waitFor(userButtonIs('[샘플] 독자'))
+  ok('[L11.3] 비회원 때 본 목록은 로그인해도 그대로 (1권)', JSON.stringify(await recentIsbns()) === JSON.stringify([recentB]))
+  await waitFor(`!!document.querySelector('.detail-save')`)
+  await ev(`document.querySelector('.detail-save').click(), true`)
+  await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 서재에 담김'`)
+  await clearRecent()
+  await clickText('.site-header button', '내 서재')
+  await waitFor(`document.querySelectorAll('.shelf-row').length === 1`)
+  await clickText('.shelf-row button', '상세 보기')
+  await waitFor(`!!document.querySelector('.detail-title')`)
+  ok('[L11.3] 내 서재 → 상세도 기록', JSON.stringify(await recentIsbns()) === JSON.stringify([recentB]))
+  await clickText('.site-header button', '로그아웃')
+  ok('[L11.3] 로그아웃 성공 → 최근 본 책 지움', (await waitFor(headerIs(LOGGED_OUT))) && (await recentRaw()) === null)
+
+  // ----- 탈퇴하면 지움 -----
+  //   로그아웃해도 화면은 상세 그대로 → 여기서 로그인하면 그 상세로 돌아와 다시 열림 → 다시 기록됨 (1권)
+  await mockLogin()
+  await waitFor(`${userButtonIs('[샘플] 독자')} && !!document.querySelector('.detail-title')`)
+  const beforeWithdraw = (await recentIsbns())?.length ?? 0
+  await clickText('.site-header button', '[샘플] 독자님')
+  await waitFor(`!!document.querySelector('#myinfo-withdraw-input')`)
+  await setInput('#myinfo-withdraw-input', 'sample1234')
+  await submitIn('.myinfo-withdraw-form')
+  ok(
+    '[L11.3] 탈퇴 성공 → 최근 본 책 지움',
+    beforeWithdraw >= 1 && (await waitFor(`document.querySelector('.app-notice[role=status]')?.textContent?.startsWith('탈퇴했어요')`)) && (await recentRaw()) === null,
+    `탈퇴 전 ${beforeWithdraw}권`,
+  )
+
+  // ----- localStorage 를 못 쓰는 브라우저 흉내 (읽기 · 쓰기 · 지우기 모두 오류) -----
+  await go(MOCK)
+  await ev(`(() => {
+    window.__recentErrors = []
+    addEventListener('error', (e) => window.__recentErrors.push(String(e.message)))
+    addEventListener('unhandledrejection', (e) => window.__recentErrors.push(String(e.reason)))
+    const blocked = () => { throw new DOMException('blocked', 'SecurityError') }
+    Storage.prototype.getItem = blocked
+    Storage.prototype.setItem = blocked
+    Storage.prototype.removeItem = blocked
+    return true
+  })()`)
+  await search('모험', 'question')
+  await openCard(0, { recorded: false })
+  await mockLogin()
+  await waitFor(userButtonIs('[샘플] 독자'))
+  await clickText('.site-header button', '로그아웃')
+  ok(
+    '[L11.3] localStorage 가 막혀도 결과 → 상세 → 로그인 → 로그아웃 정상 (오류 화면 · 화면 오류 없음)',
+    (await waitFor(headerIs(LOGGED_OUT))) && (await ev(`!!document.querySelector('.detail-title') && !document.querySelector('.status-error') && window.__recentErrors.length === 0`)),
+    String(await ev(`JSON.stringify(window.__recentErrors)`)),
+  )
+
+  // ----- 세션이 저절로 끝남(401) → 지움 (real, 김경 결정 12/03) -----
+  //   로그인 확인 · 내 서재 목록 · 내 반응은 가짜 회원으로 바꿔치기, 담기(POST)는 401 로 바꿔치기 → DB 에 쓰지 않음
+  //   (반응 불러오기를 바꿔치기하지 않으면 진짜 서버가 401 → 상세가 뜨자마자 지워져서 "401 전 1권"을 확인할 수 없음)
+  const fakeExpired = async (m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const { requestId, request } = m.params
+    const path = new URL(request.url).pathname
+    const reply = (code, data) =>
+      send('Fetch.fulfillRequest', { requestId, responseCode: code, responseHeaders: JSON_HEADERS, body: Buffer.from(JSON.stringify(data), 'utf8').toString('base64') })
+    if (path === '/api/auth/me') return reply(200, { user: { login_id: 'uicheck01', nickname: '점검회원' } })
+    if (path === '/api/bookshelf' && request.method === 'GET') return reply(200, { books: [] })
+    if (path === '/api/bookshelf' && request.method === 'POST') return reply(401, { detail: '로그인이 필요해요' })
+    if (path.startsWith('/api/feedback/') && request.method === 'GET') {
+      return reply(200, { isbn13: decodeURIComponent(path.slice('/api/feedback/'.length)), reaction: null, displayed_rank: null })
+    }
+    return send('Fetch.continueRequest', { requestId })
+  }
+  eventHandlers.push(fakeExpired)
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/auth/me' }, { urlPattern: '*/api/bookshelf' }, { urlPattern: '*/api/feedback/*' }] })
+  await go(REAL)
+  await clearRecent()
+  await waitFor(userButtonIs('점검회원'))
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length >= 1`, 15000)
+  await ev(`document.querySelectorAll('.card')[0].click(), true`)
+  await waitFor(`!!document.querySelector('.detail-title')`, 10000)
+  // 기록은 화면을 그린 "직후"(useEffect)에 되므로 저장될 때까지 기다린다
+  await waitFor(`JSON.parse(localStorage.getItem(${JSON.stringify(RECENT_KEY)}) ?? '{"items":[]}').items.length === 1`)
+  const realRecent = (await recentIsbns())?.length ?? 0
+  await ev(`document.querySelector('.detail-save').click(), true`)
+  ok(
+    '[L11.3][real] 회원으로 본 책 1권 → 담기에서 401(세션 끝남) → 로그인 안내 + 최근 본 책 지움',
+    realRecent === 1 && (await waitFor(`!!document.querySelector('.login-required')`)) && (await recentRaw()) === null,
+    `401 전 ${realRecent}권`,
+  )
+  await send('Fetch.disable')
+  eventHandlers.splice(eventHandlers.indexOf(fakeExpired), 1)
+
+  // =====================================================================
   // 구글 로그인 L2 (5단계에서 새로 추가. 위의 기존 점검은 그대로)
   //   - 가짜(mock)에서는 구글 사용 여부가 항상 false → 버튼 없음
   //   - 구글에서 돌아온 뒤의 처리(?google=ok|failed)는 주소만 바꿔서 확인 (진짜 구글에 가지 않음)
