@@ -405,6 +405,71 @@ def test_보충_호출이_남은_시간을_넘으면_전체_시간_초과(db, fa
     assert time.perf_counter() - started < 0.75  # 0.8초 보충 응답을 끝까지 기다리지 않음
 
 
+# ---------- L9.6: 보충은 "시간이 될 때만" (가짜 시계) ----------
+
+class FakeClock:
+    """진짜로 몇 초씩 기다리지 않도록, 가짜 AI 가 답할 때 시계만 앞으로 돌린다"""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def perf_counter(self) -> float:
+        return self.now
+
+
+def by_genre_clock(monkeypatch, fake_ai, answers: dict, seconds: dict, statuses: dict | None = None):
+    """by_genre 와 같지만 지연은 가짜 시계로: 장르 칸(없으면 "")마다 seconds 초가 걸린 것처럼"""
+    clock = FakeClock()
+    monkeypatch.setattr("app.ai_recommender.time", clock)  # 추천기가 보는 시계만 바꿈
+
+    def route(body):
+        key = body["genres"][0] if body["genres"] else ""
+        clock.now += seconds.get(key, 0.0)
+        return (statuses or {}).get(key, 200), ai_results(answers.get(key, {})), 0.0
+    fake_ai.route = route
+
+
+@pytest.mark.parametrize("first_seconds, supplemented", [
+    (4.0, False),  # 전체 8초 - 4초 = 남은 4초 < 4초 × 1.2 = 4.8초 → 보충 안 함
+    (1.0, True),  # 남은 7초 ≥ 1.2초 → 보충
+])
+def test_첫_호출이_오래_걸리면_보충하지_않음(db, fake_ai, monkeypatch, first_seconds, supplemented):
+    b = Books(db)
+    genres = [FANTASY_SF, ROMANCE]
+    by_genre_clock(monkeypatch, fake_ai, {"": many(b, FANTASY_SF, 6), ROMANCE: many(b, ROMANCE, 2, base=0.6)},
+                   seconds={"": first_seconds})
+    rec = AiRecommender(client_for(fake_ai.url), 0.8, 0.2, total_timeout=8.0)  # 진짜 값: 8초 · 1.5초
+    recs = run(db, rec, genres=genres, moods=STORY)
+    if supplemented:
+        assert sent_genres(fake_ai) == [[], [ROMANCE]]
+        assert genre_count(db, recs, genres) == Counter({FANTASY_SF: 3, ROMANCE: 2})
+    else:
+        assert sent_genres(fake_ai) == [[]]
+        # 실패가 아님: 로맨스 빈자리는 지금 규칙대로 판타지 다음 책으로 채워 5권
+        assert genre_count(db, recs, genres) == Counter({FANTASY_SF: 5})
+
+
+@pytest.mark.parametrize("supplement_seconds, sent", [
+    (3.5, [[], [FANTASY_SF]]),  # 8 - 1 - 3.5 = 남은 3.5초 < 3.5 × 1.2 = 4.2초 → 2번째 보충 안 함
+    (2.0, [[], [FANTASY_SF], [ROMANCE]]),  # 남은 5초 ≥ 2.4초 → 2번째 보충
+])
+def test_보충_1번_뒤_시간이_모자라면_2번째_보충_안_함(db, fake_ai, monkeypatch, supplement_seconds, sent):
+    """두 번째 판단은 첫 호출이 아니라 "직전"(1번째 보충) 호출 시간으로"""
+    by_genre_clock(monkeypatch, fake_ai, {}, seconds={"": 1.0, FANTASY_SF: supplement_seconds})
+    rec = AiRecommender(client_for(fake_ai.url), 0.8, 0.2, total_timeout=8.0)
+    run(db, rec, genres=[FANTASY_SF, ROMANCE, MYSTERY], moods=STORY)
+    assert sent_genres(fake_ai) == sent
+
+
+def test_시간_검사를_통과한_보충이_실패하면_그대로_전체_실패(db, fake_ai, monkeypatch):
+    b = Books(db)
+    by_genre_clock(monkeypatch, fake_ai, {"": many(b, FANTASY_SF, 5)}, seconds={"": 1.0},
+                   statuses={ROMANCE: 503})
+    rec = AiRecommender(client_for(fake_ai.url), 0.8, 0.2, total_timeout=8.0)
+    with pytest.raises(TasteApiError, match="모델 준비 안 됨"):
+        run(db, rec, genres=[FANTASY_SF, ROMANCE], moods=STORY)
+
+
 def fake_isbns(n: int) -> dict[str, float]:
     return {f"97911{i:08d}": 0.5 for i in range(n)}  # DB 에 없는 책 (우리 규칙으로 빠짐)
 

@@ -9,6 +9,7 @@ ml_mock(MlMockRecommender)의 흐름을 그대로 쓰고 몇 부분만 바꾼다
        - 문장 · 스토리 · 소재 중 하나라도 있으면: **1번만** 부른다 (genres=[], top_k=100)
            받은 후보를 우리 규칙으로 거른 뒤 장르 무리로 나눠, 몫보다 적은 장르만 **보충 호출**
            (genres=[그 장르], top_k=50, 순위 높은 장르부터 차례로, 최대 2번, 남은 시간이 1.5초 미만이면 보충 안 함)
+           L9.6: 남은 시간이 "직전 AI 호출에 걸린 시간 × 1.2" 보다 적어도 보충 안 함 (스토리 · 소재가 많으면 느려서)
            이유: VM(CPU 2개)에서 AI 계산이 겹치면 느려져서 동시 호출 효과가 없었음 (3번 동시 6.6초 · 503)
        - 장르만 있고 나머지가 모두 비면: 예전처럼 **장르마다 동시에** 부른다 (L9.2)
            장르를 빼면 AI 에 보낼 내용이 비고, 그때 AI 가 어떻게 답하는지 모르기 때문
@@ -47,6 +48,9 @@ FIRST_TOP_K = AI_MAX_TOP_K  # L9.5: 장르를 골랐을 때 첫 호출(genres=[]
 SUPPLEMENT_TOP_K = MAX_CANDIDATES  # 보충 호출(genres=[그 장르])은 50권
 MAX_SUPPLEMENTS = 2  # 보충 호출 최대 횟수 (김경 결정 12/02)
 MIN_SUPPLEMENT_SECONDS = 1.5  # 보충을 시작하려면 전체 시간이 이만큼은 남아 있어야 함 (아니면 보충 안 함)
+# L9.6: 남은 시간이 "직전 AI 호출에 실제로 걸린 시간 × 이 값" 이상일 때만 보충 (위 1.5초와 둘 다 만족해야 함)
+# VM 실측: AI 시간은 스토리 · 소재 개수에 비례 → 직전 호출만큼은 또 걸린다고 보고 20% 여유를 둠 (결정기록 L9.6)
+SUPPLEMENT_TIME_MARGIN = 1.2
 
 
 def min_max(values: dict[str, float]) -> dict[str, float]:
@@ -102,9 +106,11 @@ class AiRecommender(MlMockRecommender):
         if not request.genres or not has_content(request):
             return super()._gather_responses(db, request, genre, lib_codes, top_k)
 
-        deadline = time.perf_counter() + self.total_timeout
+        started = time.perf_counter()
+        deadline = started + self.total_timeout
         first = replace(request, genres=[], top_k=FIRST_TOP_K)
         responses = [normalize_taste(self._ask_parallel([first], self.total_timeout)[0])]
+        last_call = time.perf_counter() - started  # 직전 AI 호출에 실제로 걸린 시간 (L9.6)
 
         asked: list[str] = []  # 이미 보충한 장르 (같은 장르를 두 번 부르지 않음)
         while len(asked) < MAX_SUPPLEMENTS:
@@ -113,15 +119,20 @@ class AiRecommender(MlMockRecommender):
                      if g not in asked]
             if not short:
                 break
-            remaining = deadline - time.perf_counter()
-            if remaining < self.min_supplement:
-                logger.info("ai 추천: 남은 시간이 모자라 보충하지 않음 (모자란 장르 %d개)", len(short))
+            call_started = time.perf_counter()
+            remaining = deadline - call_started
+            # 두 조건을 모두 만족해야 보충: ① 1.5초 이상 남음 ② 직전 호출 × 1.2 이상 남음 (L9.6)
+            # 아니면 실패가 아니라 지금 후보로 진행 (장르 채우기가 빈자리를 다른 순위 책으로 채움)
+            if remaining < self.min_supplement or remaining < last_call * SUPPLEMENT_TIME_MARGIN:
+                logger.info("ai 추천: 남은 시간이 모자라 보충하지 않음 (모자란 장르 %d개, 남은 %dms, 직전 호출 %dms)",
+                            len(short), int(remaining * 1000), int(last_call * 1000))
                 break
             target = short[0]  # 순위가 가장 높은 모자란 장르
             asked.append(target)
             logger.info("ai 추천: 보충 호출 (%d순위 장르)", request.genres.index(target) + 1)
             supplement = replace(request, genres=[target], top_k=SUPPLEMENT_TOP_K)
             responses.append(normalize_taste(self._ask_parallel([supplement], remaining)[0]))
+            last_call = time.perf_counter() - call_started
         return responses
 
     def _short_genres(self, db: Session, responses, selected: list[str], genre, lib_codes, top_k: int) -> list[str]:
