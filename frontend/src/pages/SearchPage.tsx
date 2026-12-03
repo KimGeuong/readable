@@ -2,6 +2,7 @@
 // 디자인 v2: 가운데 큰 제목 → 둥근 검색 상자 → 예시 문장 칩 → "이렇게 이용해요" 3단계
 // D2 (PM 12/03): 작은 그림 = PM 새 아이콘 SVG, 소개는 한 줄만
 // D1 (시안 v12 홈): 작은 책 그림 → "어떤 책을 읽어볼래?" → 한 줄 소개 → 예시 칩(검색 상자 "위"로) → 파란 테두리 검색 상자
+// D3 (PM 12/03 "변경되길 원하는 메인 화면"): 예시 칩을 다시 검색 상자 "아래"로 → 아이콘 → 제목 → 소개 → 검색 상자 → 예시 칩
 //   입력칸(500자) · 취향 태그 · "취향 선택" · "책 추천받기" · 3단계 안내는 그대로 (시안의 한 줄 입력칸 · 보내기 아이콘은 안 씀)
 //
 // 바뀌면 안 되는 동작 (작업지시서 2장)
@@ -93,18 +94,6 @@ export function SearchPage({ initial, onSearch, preferences, onRemovePreference,
         {/* D2 (PM 12/03): 소개는 이 한 줄만 (두 번째 줄 "책 제목을 몰라도 괜찮아요…"는 뺌) */}
         <p className="home-slogan">잠들어 있던 책에 새로운 독자를 연결하다.</p>
 
-        {/* 예시 문장 칩: type="button" 이라 눌러도 검색(제출)되지 않는다. D1: 시안처럼 검색 상자 위로 옮김 */}
-        <div className="example-chips" role="group" aria-labelledby="example-chips-label">
-          <span id="example-chips-label" className="example-chips-label">
-            이렇게 검색해 보세요
-          </span>
-          {EXAMPLE_QUERIES.map((example) => (
-            <button key={example} type="button" className="chip" onClick={() => fillExample(example)}>
-              {example}
-            </button>
-          ))}
-        </div>
-
         <form className="search-form" onSubmit={handleSubmit}>
           {/* 둥근 검색 상자: [아이콘 + 입력칸] / [취향 선택 · 책 추천받기] (L6-2: 버튼 줄을 입력칸 아래로) */}
           <div className="searchbox">
@@ -144,8 +133,20 @@ export function SearchPage({ initial, onSearch, preferences, onRemovePreference,
               </button>
             </div>
           </div>
-
         </form>
+
+        {/* 예시 문장 칩: type="button" 이라 눌러도 검색(제출)되지 않는다
+            D1: 시안처럼 검색 상자 위로 옮겼다가 → D3 (PM 12/03 그림): 다시 검색 상자 "아래"로 (form 밖이라 칩이 제출 버튼 역할을 할 일도 없음) */}
+        <div className="example-chips" role="group" aria-labelledby="example-chips-label">
+          <span id="example-chips-label" className="example-chips-label">
+            이렇게 검색해 보세요
+          </span>
+          {EXAMPLE_QUERIES.map((example) => (
+            <button key={example} type="button" className="chip" onClick={() => fillExample(example)}>
+              {example}
+            </button>
+          ))}
+        </div>
       </div>
 
       <section className="home-steps" aria-labelledby="home-steps-title">

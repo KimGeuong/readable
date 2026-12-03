@@ -392,11 +392,12 @@ try {
   )
   // D3 허락분(12/03, 표 B1 · A4): 탭 "추천도서"와 "아직 추천받은 책이 없어요…" 안내가 없어져 그 점검 2개(안내 · 안내 사라짐)를 지움
   // D1 3단계 새 점검: 시안 홈 — 제목 · 예시 칩 묶음은 1개이고 검색 상자 "위" (김경 확인 12/02: 지우지 않고 자리만 옮김)
+  // D3 허락분(12/03, 표 A5): PM 그림대로 칩이 검색 상자 "아래" → 화면 위치 · 읽는 순서 비교 방향만 뒤집음 (제목 · 묶음 1개 · 칩 3개 · 칩이 form 밖 확인은 그대로 + form 밖)
   ok(
-    '[D1] 홈: 제목 "어떤 책을 읽어볼래?" · 예시 칩 묶음 1개(3개)가 검색 상자 위',
+    '[D3] 홈: 제목 "어떤 책을 읽어볼래?" · 예시 칩 묶음 1개(3개)가 검색 상자 아래 (화면 위치 · 읽는 순서 둘 다, form 밖)',
     await ev(`(() => { const g = document.querySelectorAll('.example-chips'); const form = document.querySelector('.search-form')
       return document.querySelector('.home-title')?.textContent === '어떤 책을 읽어볼래?' && g.length === 1 && g[0].querySelectorAll('button.chip').length === 3
-        && g[0].getBoundingClientRect().bottom <= form.getBoundingClientRect().top && !!(g[0].compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING) })()`),
+        && form.getBoundingClientRect().bottom <= g[0].getBoundingClientRect().top && !!(form.compareDocumentPosition(g[0]) & Node.DOCUMENT_POSITION_FOLLOWING) && !form.contains(g[0]) })()`),
   )
   // L3 1단계 허락(11/25): "장르 선택지 11개" → 장르 드롭다운이 없어지고 그 자리에 설문 버튼 (11/25 회의: 장르는 설문으로)
   // L6-2 허락분(11/30, 표 #1): 옛 설문 버튼 → 검색 상자 안 "취향 선택" (취향을 고르는 입구가 있는지 확인하는 뜻은 그대로)
@@ -552,6 +553,12 @@ try {
     await ev(`(() => { const t = [...document.querySelectorAll('.site-tab')].map(b => b.getBoundingClientRect()); const l = document.querySelector('.site-header .brand').getBoundingClientRect(); const n = document.querySelector('.site-header .site-nav').getBoundingClientRect()
       return t.length === 2 && Math.abs(t[0].top - t[1].top) < 1 && t.every(r => r.top >= Math.max(l.bottom, n.bottom) - 0.5 && r.left >= -0.5 && r.right <= 375.5)
         && Math.abs((l.top + l.bottom) / 2 - (n.top + n.bottom) / 2) < 4 && l.right <= n.left && Math.round(document.querySelector('.brand img').getBoundingClientRect().height) === 32 })()`),
+  )
+  // D3 3단계 새 점검 (375px): 예시 칩 묶음도 검색 상자 아래, 칩 3개 모두 화면 안 · 검색 상자와 겹치지 않음
+  ok(
+    '[D3] 375px: 예시 칩 묶음이 검색 상자 아래 · 칩 3개 모두 화면 안',
+    await ev(`(() => { const f = document.querySelector('.search-form').getBoundingClientRect(); const c = [...document.querySelectorAll('.example-chips button.chip')].map(b => b.getBoundingClientRect())
+      return c.length === 3 && c.every(r => r.top >= f.bottom - 0.5 && r.left >= -0.5 && r.right <= 375.5) })()`),
   )
   // D2 2단계 새 점검 (375px): 새 아이콘 높이 46px 그대로 · 헤더 로고와 메뉴가 겹치지 않고 화면 안
   //   (550px 이하에서는 원래 메뉴가 로고 "아래 줄"로 내려가는 디자인 → 옆/아래 어느 쪽이든 두 상자가 겹치지만 않으면 됨)

@@ -320,9 +320,10 @@ a {
   line-height: 1.7;
 }
 
+/* D3: 예시 칩이 검색 상자 아래로 가서, 소개 문장 바로 다음이 검색 상자 → 그 사이를 띄움 (예전 칩 위 간격 30px 를 옮김) */
 .search-form {
   width: min(735px, 100%);
-  margin-top: 18px;
+  margin-top: 30px;
 }
 
 /* 둥근 검색 상자: [아이콘 + 입력칸] 줄 + [취향 선택 · 책 추천받기] 줄 (L6-2: 버튼 줄을 입력칸 아래로)
@@ -450,8 +451,7 @@ a {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin-top: 30px; /* D1: 검색 상자 위로 옮겨, 소개 문장과 칩 사이를 띄움 */
-}
+  margin-top: 18px; /* D3: 검색 상자 아래로 → 검색 상자와 칩 사이 (예전 검색 상자 위 간격 18px 를 옮김) */}
 
 .example-chips-label {
   color: var(--muted);
