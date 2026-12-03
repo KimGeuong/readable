@@ -2238,6 +2238,12 @@ try {
 
   // ----- 닉네임 -----
   const submitIn = (form) => ev(`document.querySelector('${form} button[type=submit]').click(), true`)
+  // L7.1 허락분(12/03): [회원 탈퇴]를 누르면 확인 창이 먼저 뜬다 → 창의 [탈퇴하기]를 누르는 한 단계 (기존 탈퇴 점검 4곳에 끼워 넣음, 점검 뜻은 그대로)
+  const withdrawDialogOpen = `!!document.querySelector('dialog.withdraw-confirm')?.open`
+  const confirmWithdraw = async () => {
+    await waitFor(withdrawDialogOpen)
+    await ev(`document.querySelector('.withdraw-confirm-ok')?.click(), true`) // 창이 없으면 멈추지 않고 넘어감 (뒤 점검이 FAIL 로 알려 줌)
+  }
   await setInput('#myinfo-nickname-input', '책')
   await submitIn('.myinfo-nickname-form')
   ok(
@@ -2305,6 +2311,7 @@ try {
   await setInput('#myinfo-withdraw-input', 'wrong-pass-2')
   const withdrawEnabled = await ev(`document.querySelector('button.myinfo-withdraw').disabled === false`)
   await submitIn('.myinfo-withdraw-form')
+  await confirmWithdraw() // L7.1 허락분(12/03, 표 #1)
   ok(
     '[L7] 탈퇴: 비밀번호를 넣으면 버튼이 켜지고, 틀리면 "현재 비밀번호가 틀렸어요" + 칸 비움 · 버튼 다시 막힘, 계정 그대로',
     withdrawEnabled &&
@@ -2313,6 +2320,7 @@ try {
   )
   await setInput('#myinfo-withdraw-input', 'new-pass-77')
   await submitIn('.myinfo-withdraw-form')
+  await confirmWithdraw() // L7.1 허락분(12/03, 표 #2)
   ok(
     '[L7] 탈퇴 성공 → 홈(검색창) + "탈퇴했어요. 그동안 읽어볼래를 이용해 주셔서 고마워요."(role=status) + 로그인 전 헤더',
     (await waitFor(`!!document.querySelector('#query') && document.querySelector('.app-notice[role=status]')?.textContent === '탈퇴했어요. 그동안 읽어볼래를 이용해 주셔서 고마워요.'`)) &&
@@ -2331,6 +2339,126 @@ try {
   await waitFor(`!!document.querySelector('.myinfo-withdraw-form')`)
   await noHScroll('[L7] 내 정보 (닉네임 · 비밀번호 · 탈퇴)', 375)
   await shot('52_myinfo_l7_375')
+  await viewport(1280)
+
+  // ===== L7.1 탈퇴 확인 창 (mock, 새로 추가. 위의 L7 점검은 [탈퇴하기] 한 줄만 끼움) =====
+  //   mock 에는 진짜 네트워크 요청이 없어서 요청 수는 real 에서 직접 센다 (아래 [L7.1][real]).
+  //   여기서는 "틀린 비밀번호로 창을 닫으면 오류 문장이 안 뜬다 · 계정 그대로" 로 요청이 없었음을 간접 확인
+  const withdrawDialogGone = `!document.querySelector('dialog.withdraw-confirm')`
+  async function openMyInfoForWithdraw(url = MOCK) {
+    await go(url) // 페이지를 다시 열면 가짜 계정이 처음으로 돌아옴 (위에서 sample01 을 탈퇴시켰어도)
+    await mockLogin()
+    await waitFor(userButtonIs('[샘플] 독자'), 15000)
+    await clickText('.site-header button', '[샘플] 독자님')
+    await waitFor(`!!document.querySelector('#myinfo-withdraw-input')`)
+  }
+  /** 화면 낭독기가 받는 창(dialog)의 이름 · 설명 (크롬 접근성 나무 그대로) */
+  async function axDialogs() {
+    await send('Accessibility.enable')
+    const r = await send('Accessibility.getFullAXTree')
+    await send('Accessibility.disable')
+    return (r.result?.nodes ?? [])
+      .filter((n) => !n.ignored && n.role?.value === 'dialog')
+      .map((n) => ({ name: n.name?.value ?? '', description: n.description?.value ?? '' }))
+  }
+  /** 진짜 마우스로 누르기 (CDP. 사람이 누른 것과 같아서 브라우저가 "사용자가 움직였다"로 봄) */
+  async function realClick(sel) {
+    const p = await ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null })()`)
+    if (!p) return // 없으면 누르지 않음 (뒤 점검이 FAIL 로 알려 줌)
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1 })
+    await sleep(60)
+  }
+  const WITHDRAW_TEXT = '탈퇴하면 계정과 내 서재, 추천 반응, 저장한 취향이 모두 지워지고 되돌릴 수 없어요.'
+
+  await openMyInfoForWithdraw()
+  await setInput('#myinfo-withdraw-input', 'wrong-pass-9') // 틀린 비밀번호: 요청이 갔다면 오류 문장이 뜬다
+  await submitIn('.myinfo-withdraw-form')
+  ok(
+    '[L7.1] [회원 탈퇴] → 바로 보내지 않고 확인 창: 제목 "정말 탈퇴하시겠어요?" · 본문(되돌릴 수 없음) · 버튼 [취소] [탈퇴하기] · 처음 포커스 [취소]',
+    (await waitFor(withdrawDialogOpen)) &&
+      (await ev(`(() => { const d = document.querySelector('dialog.withdraw-confirm')
+        return document.getElementById(d.getAttribute('aria-labelledby'))?.textContent === '정말 탈퇴하시겠어요?'
+          && document.getElementById(d.getAttribute('aria-describedby'))?.textContent === ${JSON.stringify(WITHDRAW_TEXT)}
+          && JSON.stringify([...d.querySelectorAll('.withdraw-confirm-buttons button')].map(b => b.textContent)) === '["취소","탈퇴하기"]'
+          && document.activeElement === d.querySelector('.withdraw-confirm-cancel')
+          && document.body.classList.contains('modal-open') })()`)),
+  )
+  const dialogsAx = await axDialogs()
+  ok(
+    '[L7.1] 낭독기: 창 이름 = "정말 탈퇴하시겠어요?" · 설명 = 본문 (aria-labelledby · aria-describedby)',
+    dialogsAx.length === 1 && dialogsAx[0].name === '정말 탈퇴하시겠어요?' && dialogsAx[0].description === WITHDRAW_TEXT,
+    JSON.stringify(dialogsAx),
+  )
+  await shot('53_withdraw_confirm_1280')
+
+  // 닫는 4가지: 창만 닫힘 · 입력값 그대로 · 포커스 [회원 탈퇴] · 오류 문장 없음(요청 없음) · 로그인 그대로
+  const closeWays = {
+    '[취소]': () => ev(`document.querySelector('.withdraw-confirm-cancel')?.click(), true`),
+    Esc: () => press('Escape'),
+    '×': () => ev(`document.querySelector('.withdraw-confirm-close')?.click(), true`),
+    '바깥 클릭': () => clickBackdrop(),
+  }
+  for (const [how, doClose] of Object.entries(closeWays)) {
+    if (!(await ev(withdrawDialogOpen))) {
+      await submitIn('.myinfo-withdraw-form')
+      await waitFor(withdrawDialogOpen)
+    }
+    await doClose()
+    const closed = await waitFor(`${withdrawDialogGone} && document.activeElement === document.querySelector('button.myinfo-withdraw')`)
+    await sleep(800) // 가짜 응답 시간(400ms)보다 넉넉히: 요청이 갔다면 이 사이에 오류 문장이 뜬다
+    ok(
+      `[L7.1] ${how} → 창만 닫힘 · 입력값 그대로 · 포커스는 [회원 탈퇴] · 오류 문장 없음(요청 안 감) · 로그인 그대로`,
+      closed &&
+        (await ev(`document.querySelector('#myinfo-withdraw-input').value === 'wrong-pass-9' && !document.querySelector('.myinfo-withdraw-form .auth-error')
+          && !document.body.classList.contains('modal-open') && ${userButtonIs('[샘플] 독자')}`)),
+    )
+  }
+
+  // [탈퇴하기]에서만 보냄: 틀린 비밀번호 → 창 닫히고 L7 그대로(안내 · 칸 비움) + 포커스는 입력 칸
+  await submitIn('.myinfo-withdraw-form')
+  await waitFor(withdrawDialogOpen)
+  await ev(`document.querySelector('.withdraw-confirm-ok')?.click(), true`)
+  ok(
+    '[L7.1] [탈퇴하기] → 틀린 비밀번호: 창 닫히고 "현재 비밀번호가 틀렸어요" + 칸 비움 + 포커스는 입력 칸, 로그인 그대로',
+    await waitFor(`${withdrawDialogGone} && document.querySelector('.myinfo-withdraw-form .auth-error[role=alert]')?.textContent === '현재 비밀번호가 틀렸어요'
+      && document.querySelector('#myinfo-withdraw-input').value === '' && document.activeElement?.id === 'myinfo-withdraw-input' && ${userButtonIs('[샘플] 독자')}`),
+  )
+
+  // 보내는 동안 잠금 (가짜 응답 2초): [탈퇴하기] "탈퇴하는 중…" · [취소] · × 막힘 · Esc 두 번에도 창 그대로
+  await openMyInfoForWithdraw(MOCK + '?mock_delay=2000')
+  await setInput('#myinfo-withdraw-input', 'wrong-pass-9')
+  await submitIn('.myinfo-withdraw-form')
+  await waitFor(withdrawDialogOpen)
+  await realClick('.withdraw-confirm-ok')
+  const lockedWhileSending = await waitFor(`(() => { const ok = document.querySelector('.withdraw-confirm-ok')
+    return ok?.disabled && ok.textContent === '탈퇴하는 중…' && document.querySelector('.withdraw-confirm-cancel').disabled && document.querySelector('.withdraw-confirm-close').disabled })()`, 1500)
+  await press('Escape')
+  await press('Escape')
+  const stillOpen = await ev(withdrawDialogOpen)
+  ok('[L7.1] 보내는 동안: [탈퇴하기] "탈퇴하는 중…"으로 막힘 · [취소] · × 막힘 · Esc 를 두 번 눌러도 창 그대로', lockedWhileSending && stillOpen === true)
+  ok(
+    '[L7.1] 보낸 뒤 결과(틀린 비밀번호)가 오면 창 닫히고 안내',
+    await waitFor(`${withdrawDialogGone} && document.querySelector('.myinfo-withdraw-form .auth-error[role=alert]')?.textContent === '현재 비밀번호가 틀렸어요'`, 6000),
+  )
+
+  // 375px: 가운데 창 · 넘침 없음 · 버튼 한 줄 반반
+  await openMyInfoForWithdraw()
+  await viewport(375, 812)
+  await setInput('#myinfo-withdraw-input', 'wrong-pass-9')
+  await submitIn('.myinfo-withdraw-form')
+  await waitFor(withdrawDialogOpen)
+  await noHScroll('[L7.1] 탈퇴 확인 창', 375)
+  ok(
+    '[L7.1] 375px: 창이 화면 안(양옆 여백) · [취소] [탈퇴하기] 한 줄에 같은 폭',
+    await ev(`(() => { const d = document.querySelector('dialog.withdraw-confirm')?.getBoundingClientRect()
+      const [c, o] = [...document.querySelectorAll('.withdraw-confirm-buttons button')].map(b => b.getBoundingClientRect())
+      if (!d || !c || !o) return false
+      return d.left >= 8 && d.right <= 375 - 8 && Math.abs(c.top - o.top) < 1 && Math.abs(c.width - o.width) < 2 })()`),
+    await ev(`JSON.stringify(document.querySelector('dialog.withdraw-confirm')?.getBoundingClientRect() ?? '창 없음')`),
+  )
+  await shot('54_withdraw_confirm_375')
+  await press('Escape')
+  await waitFor(withdrawDialogGone)
   await viewport(1280)
 
   // ----- 회원가입 -----
@@ -2794,6 +2922,7 @@ try {
   await waitFor(`!!document.querySelector('#myinfo-withdraw-input')`)
   await setInput('#myinfo-withdraw-input', 'sample1234')
   await submitIn('.myinfo-withdraw-form')
+  await confirmWithdraw() // L7.1 허락분(12/03, 표 #3)
   ok(
     '[L11.3] 탈퇴 성공 → 최근 본 책 지움',
     beforeWithdraw >= 1 && (await waitFor(`document.querySelector('.app-notice[role=status]')?.textContent?.startsWith('탈퇴했어요')`)) && (await recentRaw()) === null,
@@ -3553,14 +3682,54 @@ try {
     (await waitFor(`document.querySelector('.myinfo-password-form .myinfo-done')?.textContent === '비밀번호를 바꿨어요. 다른 기기에서는 모두 로그아웃됐어요.'`)) &&
       (await ev(`${serverMe}.then(u => u?.login_id === ${JSON.stringify(l7Id)})`)) && !(await ev(`document.cookie.includes('readable_session')`)),
   )
+  // ----- L7.1 (real, 새로 추가): 확인 창 → 화면이 보낸 탈퇴 요청 수를 옆에서 세기만 함 (위 · 아래 기존 점검은 그대로) -----
+  const withdrawPosts = []
+  const countWithdraw = (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && m.params.request.url.endsWith('/api/auth/withdraw')) withdrawPosts.push(m.params.request.url)
+  }
+  eventHandlers.push(countWithdraw)
+  await setInput('#myinfo-withdraw-input', l7Pw[1])
+  let l71Opened = 0
+  for (const how of ['취소', 'Esc', '×']) {
+    await submitIn('.myinfo-withdraw-form')
+    if (await waitFor(withdrawDialogOpen)) l71Opened++
+    if (how === '취소') await ev(`document.querySelector('.withdraw-confirm-cancel')?.click(), true`)
+    if (how === 'Esc') await press('Escape')
+    if (how === '×') await ev(`document.querySelector('.withdraw-confirm-close')?.click(), true`)
+    await waitFor(`!document.querySelector('dialog.withdraw-confirm')`)
+  }
+  await sleep(500)
+  ok(
+    '[L7.1][real] 확인 창을 [취소] · Esc · × 로 닫으면 탈퇴 요청 0번 · 입력값 그대로 · 서버의 계정 그대로',
+    l71Opened === 3 && withdrawPosts.length === 0 &&
+      (await ev(`document.querySelector('#myinfo-withdraw-input').value === ${JSON.stringify(l7Pw[1])}`)) &&
+      (await ev(`${serverMe}.then(u => u?.login_id === ${JSON.stringify(l7Id)})`)),
+    `창 ${l71Opened}번 열림, 요청 ${withdrawPosts.length}번`,
+  )
+  // 같은 순간 두 번 누르기: 틀린 비밀번호로 (서버 400 → 계정은 남음. 실패 1번 더해도 잠금 5번에 못 미침)
+  await setInput('#myinfo-withdraw-input', 'wrong-pass-3')
+  await submitIn('.myinfo-withdraw-form')
+  await waitFor(withdrawDialogOpen)
+  await ev(`(() => { const b = document.querySelector('.withdraw-confirm-ok'); b?.click(); b?.click(); return true })()`)
+  const l71WrongShown = await waitFor(`document.querySelector('.myinfo-withdraw-form .auth-error[role=alert]')?.textContent === '현재 비밀번호가 틀렸어요' && !document.querySelector('dialog.withdraw-confirm')`)
+  await sleep(500)
+  ok(
+    '[L7.1][real] [탈퇴하기]를 같은 순간 두 번 눌러도 탈퇴 요청 1번 (틀린 비밀번호 → 서버 400 → 창 닫히고 "현재 비밀번호가 틀렸어요", 계정 그대로)',
+    l71WrongShown && withdrawPosts.length === 1 && (await ev(`${serverMe}.then(u => u?.login_id === ${JSON.stringify(l7Id)})`)),
+    `요청 ${withdrawPosts.length}번`,
+  )
+  withdrawPosts.length = 0
   await setInput('#myinfo-withdraw-input', l7Pw[1])
   await submitIn('.myinfo-withdraw-form')
+  await confirmWithdraw() // L7.1 허락분(12/03, 표 #4)
   const withdrawnShown = (await waitFor(`!!document.querySelector('#query') && document.querySelector('.app-notice[role=status]')?.textContent === '탈퇴했어요. 그동안 읽어볼래를 이용해 주셔서 고마워요.'`)) && (await waitFor(headerIs(LOGGED_OUT)))
   ok(
     '[L7][real] 탈퇴 → 홈 + "탈퇴했어요…" + 로그인 전 헤더, 서버의 내 정보는 null, 그 아이디 · 새 비밀번호로 로그인하면 401',
     withdrawnShown && (await ev(`${serverMe}.then(u => u === null)`)) &&
       (await ev(`fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login_id: ${JSON.stringify(l7Id)}, password: ${JSON.stringify(l7Pw[1])} }) }).then(r => r.status === 401)`)),
   )
+  ok('[L7.1][real] 확인 창의 [탈퇴하기]를 한 번 누르면 탈퇴 요청 1번', withdrawPosts.length === 1, `요청 ${withdrawPosts.length}번`)
+  eventHandlers.splice(eventHandlers.indexOf(countWithdraw), 1)
   // 정리: 위 점검이 중간에 멈췄어도 이 점검의 계정만 지운다 (이미 탈퇴했으면 401 로 아무 일도 없음). 그다음 로그아웃
   await ev(`(async () => {
     for (const password of ${JSON.stringify(l7Pw)}) {
@@ -3657,6 +3826,24 @@ try {
   ok(
     '[L7][real] 구글 회원 탈퇴 버튼: 입력 전 · "탈 퇴"는 막힘, "탈퇴"(앞뒤 공백은 무시)를 입력하면 켜짐',
     googleWithdrawOff === true && googleTypoOff === true && (await ev(`document.querySelector('button.myinfo-withdraw').disabled === false`)),
+  )
+  // L7.1 새로: 구글 회원도 [회원 탈퇴] → 확인 창 (구글 연결 문장까지). [탈퇴하기]는 누르지 않고 [취소] (가짜 로그인이라서)
+  const googleWithdrawPosts = []
+  const countGoogleWithdraw = (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.url.endsWith('/api/auth/withdraw')) googleWithdrawPosts.push(m.params.request.url)
+  }
+  eventHandlers.push(countGoogleWithdraw)
+  await submitIn('.myinfo-withdraw-form')
+  const googleDialogOk = (await waitFor(withdrawDialogOpen)) &&
+    (await ev(`document.querySelector('#withdraw-confirm-desc')?.textContent === '탈퇴하면 계정과 내 서재, 추천 반응, 저장한 취향이 모두 지워지고 되돌릴 수 없어요. 구글 계정 연결도 함께 지워져요.'`))
+  await ev(`document.querySelector('.withdraw-confirm-cancel')?.click(), true`)
+  await waitFor(`!document.querySelector('dialog.withdraw-confirm')`)
+  await sleep(300)
+  eventHandlers.splice(eventHandlers.indexOf(countGoogleWithdraw), 1)
+  ok(
+    '[L7.1][real] 구글 회원: [회원 탈퇴] → 확인 창 본문에 "구글 계정 연결도 함께 지워져요" · [취소] → 요청 0번 · 입력값 그대로',
+    googleDialogOk && googleWithdrawPosts.length === 0 && (await ev(`document.querySelector('#myinfo-withdraw-input').value === ' 탈퇴 '`)),
+    `요청 ${googleWithdrawPosts.length}번`,
   )
   // L5 허락분(11/26): 저장 값을 새 3묶음으로, [샘플] 1권(한국문학 거르기) → 3권(거르지 않음)
   // L6 허락분(11/29): 설문 결과는 문장이 없음 → query '취향 선택: 로맨스' → null

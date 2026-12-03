@@ -6,7 +6,7 @@
 //   ⚠️ 비밀번호·세션 값은 서버가 주지도 않고 화면에도 없다 (UserOut 은 login_id · nickname 뿐).
 //      비밀번호 칸은 모두 type="password", 실패 · 성공하면 비밀번호 칸을 비운다.
 //   ⚠️ 서버가 보낸 문장은 쓰지 않고, 오류 종류만 보고 utils/authMessage.ts 에서 문장을 고른다.
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent } from 'react'
 import { ApiError, changeNickname, changePassword, withdraw } from '../api/index.ts'
 import { LoginRequired } from '../components/LoginRequired.tsx'
 import type { User } from '../types/api.ts'
@@ -295,6 +295,12 @@ function PasswordForm({ onSessionExpired }: Pick<Props, 'onSessionExpired'>) {
 // ③ 회원 탈퇴 (한 번 더 확인: 아이디 회원 = 비밀번호, 구글 회원 = "탈퇴" 입력)
 // ---------------------------------------------------------------------------
 
+// L7.1: [회원 탈퇴]를 누르면 바로 보내지 않고 "정말 탈퇴하시겠어요?" 창을 먼저 띄운다 (PM 요청 12/03)
+//   창에서 [탈퇴하기]를 눌렀을 때만 POST /api/auth/withdraw. 그 뒤(성공 · 400 · 401 · 잠금)는 L7 그대로
+//   [취소] · × · Esc · 바깥 클릭 → 창만 닫힘 (요청 0번, 입력값 그대로, 포커스는 [회원 탈퇴] 버튼)
+const WITHDRAW_WARNING = '탈퇴하면 계정과 내 서재, 추천 반응, 저장한 취향이 모두 지워지고 되돌릴 수 없어요.'
+const GOOGLE_WITHDRAW_WARNING = ' 구글 계정 연결도 함께 지워져요.'
+
 function WithdrawForm({
   isGoogleMember,
   onSessionExpired,
@@ -303,35 +309,53 @@ function WithdrawForm({
   const [value, setValue] = useState('') // 아이디 회원: 비밀번호 / 구글 회원: 확인 글자
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false) // L7.1: 확인 창이 열려 있는지
   const inputRef = useRef<HTMLInputElement>(null)
+  const withdrawButtonRef = useRef<HTMLButtonElement>(null)
+  // L7.1: 보내는 중인지 바로 아는 표시. state 는 다음 그림에서야 바뀌어서, 같은 순간 두 번 누르면 둘 다 통과할 수 있음 → ref 로 막음
+  const sendingRef = useRef(false)
+  // L7.1: 창이 닫힐 때 포커스를 돌려줄 곳 (기본 = [회원 탈퇴] 버튼, 실패 = 입력 칸). 한 곳에서만 포커스를 옮겨 서로 덮어쓰지 않게
+  const focusAfterCloseRef = useRef<'button' | 'input'>('button')
 
   // 확인 입력이 없으면 버튼을 막는다 (실수 · 공용 PC 탈퇴 방지. 서버도 다시 검사)
   const confirmed = isGoogleMember ? value.trim() === WITHDRAW_CONFIRM_TEXT : value !== ''
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  // [회원 탈퇴] (폼 제출): 입력 검사는 그대로, 통과하면 요청 대신 확인 창만 연다
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (submitting || !confirmed) return
+    focusAfterCloseRef.current = 'button'
+    setConfirmOpen(true)
+  }
+
+  // 확인 창의 [탈퇴하기]: 여기서만 탈퇴 요청을 보낸다 (L7 의 보내는 코드를 그대로 옮김)
+  async function sendWithdraw() {
+    if (sendingRef.current) return // 두 번 눌러도 요청 1번
+    sendingRef.current = true
     setSubmitting(true)
     setError(null)
     try {
       await withdraw(isGoogleMember ? { confirm_text: value.trim() } : { password: value })
       onWithdrawn() // 이 화면은 사라지므로 상태를 더 바꾸지 않음
     } catch (err) {
+      sendingRef.current = false
       setSubmitting(false)
       if (isUnauthorized(err)) return onSessionExpired()
       setError(withdrawErrorMessage(err, isGoogleMember))
       if (!isGoogleMember) setValue('') // 틀린 비밀번호를 남겨 두지 않음
-      inputRef.current?.focus()
+      focusAfterCloseRef.current = 'input' // 창이 닫히면서 입력 칸으로 포커스
+      setConfirmOpen(false)
     }
   }
 
   return (
+    <>
     <form className="myinfo-section myinfo-withdraw-form" onSubmit={handleSubmit} noValidate aria-labelledby="myinfo-withdraw-title">
       <h2 id="myinfo-withdraw-title">회원 탈퇴</h2>
       {/* L11.4: 탈퇴하면 함께 지워지는 것을 사실대로 (L11.2 추천 반응 · L11.4 저장한 취향도 CASCADE 로 지워짐, 결정기록 L11.4 ⑥) */}
       <p className="myinfo-warning" id="myinfo-withdraw-warning">
-        탈퇴하면 계정과 내 서재, 추천 반응, 저장한 취향이 모두 지워지고 되돌릴 수 없어요.
-        {isGoogleMember ? ' 구글 계정 연결도 함께 지워져요.' : ''}
+        {WITHDRAW_WARNING}
+        {isGoogleMember ? GOOGLE_WITHDRAW_WARNING : ''}
       </p>
       <div className="field">
         <label htmlFor="myinfo-withdraw-input">
@@ -349,7 +373,7 @@ function WithdrawForm({
           aria-describedby="myinfo-withdraw-warning"
         />
       </div>
-      <button type="submit" className="danger myinfo-withdraw" disabled={!confirmed || submitting}>
+      <button ref={withdrawButtonRef} type="submit" className="danger myinfo-withdraw" disabled={!confirmed || submitting}>
         {submitting ? '탈퇴하는 중…' : '회원 탈퇴'}
       </button>
       {error && (
@@ -358,5 +382,115 @@ function WithdrawForm({
         </p>
       )}
     </form>
+    {/* L7.1: 확인 창은 열 때만 그린다 (닫혀 있을 때는 화면에 없음 → 기존 화면 · 점검에 영향 없음) */}
+    {confirmOpen && (
+      <WithdrawConfirmDialog
+        isGoogleMember={isGoogleMember}
+        submitting={submitting}
+        onConfirm={sendWithdraw}
+        onClose={() => setConfirmOpen(false)}
+        returnFocus={() => (focusAfterCloseRef.current === 'input' ? inputRef.current : withdrawButtonRef.current)}
+      />
+    )}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// ③-1 L7.1 탈퇴 확인 창: "정말 탈퇴하시겠어요?" [취소] [탈퇴하기]
+//   최근 본 책 · 취향 창과 같은 HTML 기본 <dialog> + showModal()
+//   - 처음 포커스는 [취소] (Enter 를 습관처럼 눌러도 탈퇴되지 않게)
+//   - Esc · × · [취소] · 바깥(어두운 배경) 클릭 → 닫힘. 보내는 동안에는 닫히지 않음 (이미 보낸 요청을 취소한 것처럼 보이지 않게)
+//   - 낭독기: 창 이름 = 제목(aria-labelledby), 설명 = 본문(aria-describedby)
+// ---------------------------------------------------------------------------
+
+function WithdrawConfirmDialog({
+  isGoogleMember,
+  submitting,
+  onConfirm,
+  onClose,
+  returnFocus,
+}: {
+  isGoogleMember: boolean
+  submitting: boolean
+  onConfirm: () => void
+  onClose: () => void
+  returnFocus: () => HTMLElement | null
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  // 가장 최근 returnFocus 를 들고 있는 손잡이 (닫힐 때 부름. 실패하면 입력 칸으로 바뀌어 있음)
+  const returnFocusRef = useRef(returnFocus)
+  useEffect(() => {
+    returnFocusRef.current = returnFocus
+  })
+  // 바깥에서 누르기 시작했는지 (안에서 끌다가 밖에서 떼면 닫지 않으려고, 최근 본 책 창과 같음)
+  const backdropDownRef = useRef(false)
+
+  // 열기: 모달로 띄우고, 뒤 화면 스크롤을 막고, [취소]에 포커스
+  //   닫힐 때(컴포넌트가 사라질 때): 스크롤을 풀고 돌려줄 곳(버튼 또는 입력 칸)으로 포커스
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (!dialog.open) dialog.showModal()
+    document.body.classList.add('modal-open')
+    cancelRef.current?.focus()
+    return () => {
+      document.body.classList.remove('modal-open')
+      returnFocusRef.current()?.focus()
+    }
+  }, [])
+
+  const close = () => {
+    if (!submitting) dialogRef.current?.close()
+  }
+
+  function isBackdrop(e: MouseEvent<HTMLDialogElement> | PointerEvent<HTMLDialogElement>) {
+    if (e.target !== e.currentTarget) return false
+    const r = e.currentTarget.getBoundingClientRect()
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="withdraw-confirm"
+      aria-labelledby="withdraw-confirm-title"
+      aria-describedby="withdraw-confirm-desc"
+      onClose={() => {
+        // 보내는 동안 브라우저가 억지로 닫은 경우(크롬은 Esc 를 연달아 누르면 막기를 무시하고 닫음) → 다시 띄워 결과를 기다림
+        if (submitting) dialogRef.current?.showModal()
+        else onClose()
+      }}
+      onCancel={(e) => {
+        if (submitting) e.preventDefault() // 보내는 동안 Esc 로 닫히지 않게
+      }}
+      onPointerDown={(e) => {
+        backdropDownRef.current = isBackdrop(e)
+      }}
+      onClick={(e) => {
+        if (backdropDownRef.current && isBackdrop(e)) close()
+        backdropDownRef.current = false
+      }}
+    >
+      <div className="withdraw-confirm-head">
+        <h2 id="withdraw-confirm-title">정말 탈퇴하시겠어요?</h2>
+        <button type="button" className="withdraw-confirm-close" aria-label="탈퇴 확인 닫기" onClick={close} disabled={submitting}>
+          <span aria-hidden="true">×</span>
+        </button>
+      </div>
+      <p id="withdraw-confirm-desc" className="withdraw-confirm-desc">
+        {WITHDRAW_WARNING}
+        {isGoogleMember ? GOOGLE_WITHDRAW_WARNING : ''}
+      </p>
+      <div className="withdraw-confirm-buttons">
+        <button ref={cancelRef} type="button" className="secondary withdraw-confirm-cancel" onClick={close} disabled={submitting}>
+          취소
+        </button>
+        <button type="button" className="danger withdraw-confirm-ok" onClick={onConfirm} disabled={submitting}>
+          {submitting ? '탈퇴하는 중…' : '탈퇴하기'}
+        </button>
+      </div>
+    </dialog>
   )
 }
