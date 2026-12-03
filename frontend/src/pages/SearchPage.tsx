@@ -1,5 +1,6 @@
 // 화면 1: 검색 (읽고 싶은 책 설명)
 // 디자인 v2: 가운데 큰 제목 → 둥근 검색 상자 → 예시 문장 칩 → "이렇게 이용해요" 3단계
+// D2 (PM 12/03): 작은 그림 = PM 새 아이콘 SVG, 소개는 한 줄만
 // D1 (시안 v12 홈): 작은 책 그림 → "어떤 책을 읽어볼래?" → 한 줄 소개 → 예시 칩(검색 상자 "위"로) → 파란 테두리 검색 상자
 //   입력칸(500자) · 취향 태그 · "취향 선택" · "책 추천받기" · 3단계 안내는 그대로 (시안의 한 줄 입력칸 · 보내기 아이콘은 안 씀)
 //
@@ -86,22 +87,11 @@ export function SearchPage({ initial, onSearch, preferences, onRemovePreference,
   return (
     <section className="home">
       <div className="home-hero">
-        {/* D1: 시안의 작은 책 그림 (꾸밈이라 화면 낭독기에서 숨김. 그림 파일이 아니라 코드로 그린 SVG) */}
-        <svg className="home-emblem" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-          <defs>
-            <linearGradient id="home-emblem-fill" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0" stopColor="#00aeff" />
-              <stop offset="1" stopColor="#0068c3" />
-            </linearGradient>
-          </defs>
-          <path d="M6 30c0-8 6-13 14-13 5 0 8 2 12 2s7-2 12-2c8 0 14 5 14 13 0 12-12 22-26 22S6 42 6 30z" fill="url(#home-emblem-fill)" />
-          <path d="M45 3c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10z" fill="#0a325c" />
-        </svg>
+        {/* D2 (PM 12/03): 제목 위 아이콘 = PM 새 아이콘 SVG 파일. 꾸밈이라 alt="" + 화면 낭독기에서 숨김 */}
+        <img className="home-emblem" src="/readable_icon.svg" alt="" aria-hidden="true" width={393} height={266} />
         <h1 className="home-title">어떤 책을 읽어볼래?</h1>
+        {/* D2 (PM 12/03): 소개는 이 한 줄만 (두 번째 줄 "책 제목을 몰라도 괜찮아요…"는 뺌) */}
         <p className="home-slogan">잠들어 있던 책에 새로운 독자를 연결하다.</p>
-        <p className="home-desc">
-          책 제목을 몰라도 괜찮아요. 분위기나 마음을 적으면 도서관의 <strong>숨은 책</strong>을 최대 5권 찾아 드려요.
-        </p>
 
         {/* 예시 문장 칩: type="button" 이라 눌러도 검색(제출)되지 않는다. D1: 시안처럼 검색 상자 위로 옮김 */}
         <div className="example-chips" role="group" aria-labelledby="example-chips-label">

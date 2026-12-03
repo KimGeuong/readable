@@ -323,7 +323,8 @@ try {
   // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"가 생겨 기대 목록에 추가 (동작하지 않는 버튼이 없는지 확인하는 뜻은 그대로)
   // D1 허락분(12/02, 표 #1): 시안 v12 헤더 — 로고 글자(낭독기용) · "취향으로 찾기"는 탭으로 · "♡ 내 책장" → "내 서재" (뜻은 그대로)
   ok('헤더(로그인 전): 로고 + 책 찾기 · 내 서재 · 로그인 · 회원가입', JSON.stringify(headerButtons) === JSON.stringify(['읽어볼래', '책 찾기', '내 서재', '로그인', '회원가입']), JSON.stringify(headerButtons))
-  ok('푸터 문구', (await texts('.site-footer'))[0] === '© 읽어볼래 · 취향으로 발견하는 도서 추천')
+  // D2 허락분(12/03, 김경): 꼬리말이 두 줄(출처 표기 추가)이 되어 꼬리말 전체 글자 → 첫 줄(p)만 비교 (기대 문장은 그대로)
+  ok('푸터 문구', (await texts('.site-footer p'))[0] === '© 읽어볼래 · 취향으로 발견하는 도서 추천')
   // ----- D1 (디자인 시안 v12) 2단계에서 새로 추가: 메뉴 탭 · 로고 · 푸터 · 파비콘 (위의 기존 점검은 허락분 말고 그대로) -----
   ok(
     '[D1] 메뉴 탭 4개(홈 · 나의 취향 · 추천도서 · 나만의 도서관)는 머리말 밖 nav, 홈에 aria-current · "나의 취향"은 aria-haspopup=dialog',
@@ -336,7 +337,7 @@ try {
   ok(
     '[D1] 로고 = "읽어볼래?" 이미지(꾸밈 alt="") + 낭독기 글자, 마포 로고 · 도서관 링크 · 주소 없음',
     await ev(`(() => { const img = document.querySelector('.site-header .brand img'); const chrome = [...document.querySelectorAll('.site-header, .site-tabs, .site-footer')]
-      return !!img && img.getAttribute('src') === '/logo-wordmark.png' && img.getAttribute('alt') === '' && img.complete && img.naturalWidth === 466
+      return !!img && img.getAttribute('src') === '/readable_logo.svg' && img.getAttribute('alt') === '' && img.complete && img.naturalWidth > 0 // D2 허락분(12/03): 새 로고 SVG 경로 · SVG 는 고정 픽셀 폭이 없어 "불러와짐(폭 > 0)"만
         && document.querySelector('.site-header .brand').getAttribute('aria-label') === '읽어볼래 처음 화면으로'
         && document.querySelectorAll('.site-header img').length === 1 && ![...document.images].some(i => /mapo|마포/i.test(i.alt + i.src))
         && chrome.every(el => el.querySelectorAll('a').length === 0) && !chrome.some(el => /mapo|마포|전화|성산로/i.test(el.textContent)) })()`),
@@ -344,6 +345,34 @@ try {
   ok(
     '[D1] 파비콘 = 시안의 파란 책 아이콘 PNG (Vite 기본 로고 favicon.svg 없음)',
     await ev(`(() => { const h = [...document.querySelectorAll('link[rel~=icon], link[rel=apple-touch-icon]')].map(l => l.getAttribute('href')); return h.includes('/favicon-32.png') && h.includes('/apple-touch-icon.png') && !h.some(x => x.endsWith('.svg')) })()`),
+  )
+  // ----- D2 (PM 요청 12/03) 2단계 새 점검: 새 로고 · 새 아이콘 · 소개 한 줄 · 폰트 출처 -----
+  /** img 가 실제로 불러와졌는지 + 화면 높이(반올림 px) */
+  const imgInfo = (sel) =>
+    ev(`(() => { const i = document.querySelector(${JSON.stringify(sel)}); if (!i) return null; return { src: i.getAttribute('src'), alt: i.getAttribute('alt'), hidden: i.getAttribute('aria-hidden'), loaded: i.complete && i.naturalWidth > 0, h: Math.round(i.getBoundingClientRect().height) } })()`)
+  const logo1280 = await imgInfo('.site-header .brand img')
+  ok(
+    '[D2] 1280px: 헤더 로고 = /readable_logo.svg (꾸밈 alt="", 불러와짐), 높이 43px 그대로',
+    !!logo1280 && logo1280.src === '/readable_logo.svg' && logo1280.alt === '' && logo1280.loaded && logo1280.h === 43,
+    JSON.stringify(logo1280),
+  )
+  const icon1280 = await imgInfo('.home-hero .home-emblem')
+  ok(
+    '[D2] 1280px: 홈 제목 위 아이콘 = /readable_icon.svg 그림 파일 (alt="" · aria-hidden, 불러와짐), 높이 58px 그대로, 옛 코드 그림(svg) 없음',
+    !!icon1280 && icon1280.src === '/readable_icon.svg' && icon1280.alt === '' && icon1280.hidden === 'true' && icon1280.loaded && icon1280.h === 58 &&
+      !(await ev(`!!document.querySelector('.home-hero svg.home-emblem')`)),
+    JSON.stringify(icon1280),
+  )
+  ok(
+    '[D2] 홈 소개: 첫 줄 "잠들어 있던 책에 새로운 독자를 연결하다." 그대로 · 두 번째 줄("책 제목을 몰라도 괜찮아요… 최대 5권") 없음',
+    await ev(`(() => { const hero = document.querySelector('.home-hero'); const s = [...hero.querySelectorAll('.home-slogan')]
+      return s.length === 1 && s[0].textContent === '잠들어 있던 책에 새로운 독자를 연결하다.' && !hero.querySelector('.home-desc') && !/책 제목을 몰라도|최대 5권/.test(hero.textContent) })()`),
+  )
+  ok(
+    '[D2] 꼬리말 둘째 줄 = 폰트 출처 표기 문장 (PM 요청)',
+    JSON.stringify(await texts('.site-footer p')) ===
+      JSON.stringify(['© 읽어볼래 · 취향으로 발견하는 도서 추천', "본 서비스에는 ㈜여기어때컴퍼니가 제공한 '여기어때 잘난체 2'이 적용되어 있습니다."]),
+    JSON.stringify(await texts('.site-footer p')),
   )
   await clickText('.site-tab', '추천도서')
   await sleep(300)
@@ -514,6 +543,16 @@ try {
     '[D1] 375px: 메뉴 탭 4개가 한 줄로 화면 안에, 로고는 32px 높이',
     await ev(`(() => { const t = [...document.querySelectorAll('.site-tab')].map(b => b.getBoundingClientRect()); return t.length === 4 && t.every(r => Math.abs(r.top - t[0].top) < 1 && r.right <= 375) && Math.round(document.querySelector('.brand img').getBoundingClientRect().height) === 32 })()`),
   )
+  // D2 2단계 새 점검 (375px): 새 아이콘 높이 46px 그대로 · 헤더 로고와 메뉴가 겹치지 않고 화면 안
+  //   (550px 이하에서는 원래 메뉴가 로고 "아래 줄"로 내려가는 디자인 → 옆/아래 어느 쪽이든 두 상자가 겹치지만 않으면 됨)
+  const icon375 = await imgInfo('.home-hero .home-emblem')
+  ok('[D2] 375px: 홈 아이콘 높이 46px 그대로 (불러와짐)', !!icon375 && icon375.loaded && icon375.h === 46, JSON.stringify(icon375))
+  const headerFit = () =>
+    ev(`(() => { const l = document.querySelector('.site-header .brand').getBoundingClientRect(); const n = document.querySelector('.site-header .site-nav').getBoundingClientRect()
+      const apart = l.right <= n.left + 0.5 || l.bottom <= n.top + 0.5
+      return JSON.stringify({ logo: [Math.round(l.left), Math.round(l.right), Math.round(l.top), Math.round(l.bottom)], nav: [Math.round(n.left), Math.round(n.right), Math.round(n.top), Math.round(n.bottom)], ok: apart && l.left >= 0 && l.right <= 375.5 && n.left >= 0 && n.right <= 375.5 }) })()`)
+  const fitOut = await headerFit()
+  ok('[D2] 375px (로그인 전): 헤더 새 로고와 메뉴가 겹치지 않고 둘 다 화면 안', JSON.parse(fitOut).ok, fitOut)
   await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await noHScroll('결과', 375)
@@ -2154,8 +2193,11 @@ try {
   ok(
     '[D1] 로그인 카드: 위에 "읽어볼래?" 로고(꾸밈 alt="") · 이름표 "아이디" · "비밀번호"는 화면에 보임',
     await ev(`(() => { const img = document.querySelector('.auth-card .auth-logo'); const labels = [...document.querySelectorAll('.auth-card label[for]')].filter(l => l.offsetHeight > 0).map(l => l.textContent)
-      return !!img && img.getAttribute('alt') === '' && img.getAttribute('src') === '/logo-wordmark.png' && labels.includes('아이디') && labels.includes('비밀번호') })()`),
+      return !!img && img.getAttribute('alt') === '' && img.getAttribute('src') === '/readable_logo.svg' && labels.includes('아이디') && labels.includes('비밀번호') })()`),
   )
+  // D2 2단계 새 점검: 로그인 카드 새 로고가 실제로 불러와지고 높이 40px 그대로
+  const authLogo1280 = await imgInfo('.auth-card .auth-logo')
+  ok('[D2] 1280px 로그인 카드: 새 로고 불러와짐, 높이 40px 그대로', !!authLogo1280 && authLogo1280.loaded && authLogo1280.h === 40, JSON.stringify(authLogo1280))
   await setInput('#login-id', 'sample01')
   await setInput('#login-password', 'wrong-pass')
   await ev(`document.querySelector('.auth-submit').click(), true`)
@@ -2560,6 +2602,8 @@ try {
   await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await noHScroll('[로그인] 로그인 후 헤더 + 결과 카드 ♡', 375)
+  const fitIn = await headerFit()
+  ok('[D2] 375px (로그인 후): 헤더 새 로고와 메뉴(○○님 · 로그아웃 포함)가 겹치지 않고 둘 다 화면 안', JSON.parse(fitIn).ok, fitIn)
   ok('[♡] 375px: 카드 ♡는 하트만 보이고(글자는 낭독기용), 제목과 겹치지 않음', await ev(`(() => { const b = document.querySelector('.card-save').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(document.querySelector('.card-title')); return b.width < 50 && document.querySelector('.card-save').textContent === '♡ 내 서재에 담기' && [...r.getClientRects()].every(x => x.right <= b.left + 1 || x.top >= b.bottom - 1) })()`))
   await shot('24_results_logged_in_375')
   const ax375 = await axButtons('내 서재에 담')
@@ -2573,6 +2617,14 @@ try {
   await clickText('.site-header button', '회원가입')
   await waitFor(`document.querySelector('h1')?.textContent === '회원가입'`)
   await noHScroll('[회원가입] 화면', 375)
+  // D2 2단계 새 점검: 375px 회원가입 · 로그인 카드 로고 (높이 40px 그대로, 카드 밖으로 넘치지 않음) + 사진
+  const authFits = `(() => { const i = document.querySelector('.auth-card .auth-logo').getBoundingClientRect(); const c = document.querySelector('.auth-card').getBoundingClientRect(); return Math.round(i.height) === 40 && i.left >= c.left && i.right <= c.right })()`
+  ok('[D2] 375px 회원가입 카드: 새 로고 높이 40px, 카드 안', await ev(authFits))
+  await clickText('.site-header button', '로그인')
+  await waitFor(`document.querySelector('h1')?.textContent === '로그인'`)
+  await noHScroll('[D2] 로그인 화면 (새 로고)', 375)
+  ok('[D2] 375px 로그인 카드: 새 로고 높이 40px, 카드 안', await ev(authFits))
+  await shot('D2_login_375')
   await viewport(1280)
 
   // ----- 로그인 확인이 실패해도 검색은 그대로 -----
@@ -3014,8 +3066,11 @@ try {
       const els = [...document.querySelectorAll('main button, main a, .loan-note, .site-header button')]
       const bad = els.filter(e => hit(e.getBoundingClientRect())).map(e => e.className || e.tagName)
       const range = document.createRange()
-      range.selectNodeContents(document.querySelector('.site-footer p'))
-      if ([...range.getClientRects()].some(hit)) bad.push('꼬리말 글자')
+      // D2 허락분(12/03): 꼬리말이 두 줄이 되어 첫 줄만 → 모든 줄(p)을 확인
+      for (const p of document.querySelectorAll('.site-footer p')) {
+        range.selectNodeContents(p)
+        if ([...range.getClientRects()].some(hit)) { bad.push('꼬리말 글자'); break }
+      }
       return JSON.stringify(bad)
     })()`)
 

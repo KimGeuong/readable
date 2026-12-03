@@ -114,7 +114,7 @@ a {
   background: none;
 }
 
-/* D1: "읽어볼래?" 손글씨 로고 이미지 (466×171 → 높이 43px) */
+/* D1: "읽어볼래?" 로고 이미지 높이 43px. D2: PM 새 로고 SVG(가로:세로 약 4.15:1) — 높이는 그대로, 폭은 비율대로 */
 .brand-wordmark {
   display: block;
   width: auto;
@@ -217,6 +217,20 @@ a {
   text-align: center;
 }
 
+/* D2: 두 줄일 때 줄 사이 여백이 두 배가 되지 않게 (첫 줄 아래 · 둘째 줄 위 여백을 줄임) */
+.site-footer p:not(:last-child) {
+  padding-bottom: 6px;
+}
+
+.site-footer p + p {
+  padding-top: 0;
+}
+
+/* D2: 폰트 출처 표기 줄 (조금 작은 글씨. 색은 같은 #bdbdbd 라 어두운 띠 위 대비 7:1 이상 그대로) */
+.site-footer .site-footer-font {
+  font-size: 0.78rem;
+}
+
 .muted {
   color: var(--muted);
   font-size: 0.92rem;
@@ -264,10 +278,10 @@ a {
     #ffffff;
 }
 
-/* D1: 제목 위 작은 책 그림 (꾸밈) */
+/* D1: 제목 위 작은 그림 (꾸밈). D2: PM 새 아이콘 SVG(가로:세로 약 1.48:1) — 높이 58px 그대로, 폭은 비율대로 */
 .home-emblem {
   display: block;
-  width: 58px;
+  width: auto;
   height: 58px;
   margin-bottom: 22px;
 }
@@ -287,13 +301,6 @@ a {
   color: #4a5a70;
   font-size: 0.95rem;
   line-height: 1.7;
-}
-
-.home-desc {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 0.85rem;
-  line-height: 1.8;
 }
 
 .search-form {
@@ -2091,7 +2098,7 @@ button.danger:disabled {
   }
 
   .home-emblem {
-    width: 46px;
+    width: auto;
     height: 46px;
     margin-bottom: 16px;
   }
@@ -2859,8 +2866,8 @@ button.primary.auth-submit {
 
 /* 페이지 끝까지 내렸을 때 둥근 버튼이 꼬리말 글자를 가리지 않게: 꼬리말 아래에 버튼 높이만큼 여백
    (둥근 버튼이 있을 때만. 버튼은 꼬리말 바로 앞에 있음) */
-.recent-fab ~ .site-footer p {
-  padding-bottom: 96px;
+.recent-fab ~ .site-footer p:last-child {
+  padding-bottom: 96px; /* D2: 꼬리말이 두 줄이 되어 마지막 줄에만 */
 }
 
 /* 팝업 (취향 모달과 같은 틀: 가운데 상자 + 어두운 배경) */
@@ -3026,8 +3033,8 @@ button.primary.auth-submit {
     height: 48px;
   }
 
-  .recent-fab ~ .site-footer p {
-    padding-bottom: 76px;
+  .recent-fab ~ .site-footer p:last-child {
+    padding-bottom: 76px; /* D2: 마지막 줄에만 */
   }
 
   .recent-modal {

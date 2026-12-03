@@ -1,6 +1,7 @@
 // 모든 화면 위에 보이는 머리말(헤더)
 // - 왼쪽: 로고 → 누르면 검색 화면으로
-//     D1 (시안 v12): "읽어볼래?" 손글씨 로고 이미지(public/logo-wordmark.png). 마포 로고는 쓰지 않음(김경 결정 12/02)
+//     D1 (시안 v12): "읽어볼래?" 로고 이미지. 마포 로고는 쓰지 않음(김경 결정 12/02)
+//     D2 (PM 12/03): 로고를 PM 이 준 SVG(public/readable_logo.svg, 글자가 그림으로 바뀐 파일이라 폰트 없이 보임)로 교체
 //     이미지는 꾸밈(alt="")이고, 화면 낭독기 · 점검용 글자 "읽어볼래"를 숨겨 둔다 (aria-label 은 그대로)
 // - 오른쪽 (로그인 L1)
 //     로그인 전: 책 찾기 · 내 서재 · 로그인 · 회원가입
@@ -49,7 +50,7 @@ export function SiteHeader({
       <div className="site-header-inner">
         {/* 페이지 주소가 바뀌는 앱이 아니라서 <a> 대신 <button>을 쓴다 (키보드 Enter·Space로도 누를 수 있음) */}
         <button type="button" className="brand" onClick={onGoSearch} aria-label="읽어볼래 처음 화면으로">
-          <img className="brand-wordmark" src="/logo-wordmark.png" alt="" width={466} height={171} />
+          <img className="brand-wordmark" src="/readable_logo.svg" alt="" width={307} height={74} />
           <span className="visually-hidden">읽어볼래</span>
         </button>
 
