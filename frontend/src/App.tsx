@@ -27,7 +27,8 @@
 //     검색 화면의 "책 추천받기" → 추가 질문 화면(서버가 질문할지 판단) → 질문이 없거나 끝나면 결과 화면
 //     첫 질문에서 "이전" → 검색 화면 (문장 유지). 답은 결과 요청(answers)에만 쓰고 저장하지 않는다
 //   취향 모달 L6-2 (작업지시서 0-1 · 0-2 · 0-3): L3 의 설문 화면(survey) 대신 홈 위 취향 모달 (components/PreferenceModal.tsx)
-//     여는 곳: 검색 상자 안 "취향 선택" · 메뉴 탭 "나의 취향"(D1, 예전 머리말 "취향으로 찾기") · 결과의 "취향 다시 고르기" (홈이 아니면 홈으로 온 뒤 열기)
+//     여는 곳: 검색 상자 안 "취향 선택" · 결과의 "취향 다시 고르기" (홈이 아니면 홈으로 온 뒤 열기)
+//       (D1 의 메뉴 탭 "나의 취향"은 D3 에서 없앰 — 같은 모달을 검색 상자 버튼으로 연다)
 //     "취향 적용하기"를 눌러야 appliedPrefs 가 바뀐다 (× · Esc · 바깥 클릭은 취소). 검색 상자 안 태그 × 로 하나씩 빼기
 //     고른 것(appliedPrefs)은 앱이 켜져 있는 동안만 기억 (새로고침하면 사라짐, 저장하지 않음)
 //     "책 추천받기" (3단계, 김경 결정 11/30: 요청 규칙까지 3단계에서)
@@ -36,9 +37,10 @@
 //       문장 + 취향 → 질문 없이 바로 결과 (둘 다 보냄)
 //     마지막으로 보낸 요청(lastRequest)으로 검색 상자 문장을 다시 채운다 → 문장 없이 보냈으면 빈 칸 (결정기록 L6-2 ⑧)
 //
-//   D1 (디자인 시안 v12): 머리말 아래 메뉴 탭 (components/SiteTabs.tsx)
-//     홈 → 검색 홈 · 나의 취향 → 취향 모달 · 추천도서 → 마지막 추천 결과(lastResultsRequest, 없으면 홈) · 나만의 도서관 → 내 서재
-//     머리말의 "취향으로 찾기"는 탭 "나의 취향"으로 옮김. 화면 글자 "내 책장" → "내 서재" (코드 이름 bookshelf 는 그대로)
+//   D1 (디자인 시안 v12): 메뉴 탭 (components/SiteTabs.tsx). 화면 글자 "내 책장" → "내 서재" (코드 이름 bookshelf 는 그대로)
+//   D3 (PM 12/03): 탭 4개 → 2개, 머리말 가운데로 (로고 · 탭 · 회원 메뉴가 한 줄)
+//     책 찾기 → 검색 홈 · 나만의 도서관 (+ 권수 배지) → 내 서재
+//     "나의 취향" · "추천도서" 탭은 없앰 (김경 결정 12/03). 마지막 결과 다시 보기는 결과 → 상세 → "결과로 돌아가기"로만
 //
 //   L11.3 최근 본 책 (utils/recentBooks.ts, 브라우저 localStorage 에 최대 5권)
 //     기록: 상세가 책 정보를 받았을 때 (결과 · 내 서재 어디서 열었든. 없는 책은 기록 안 됨)
@@ -48,7 +50,7 @@
 //       다른 탭에서 바뀌면(storage 이벤트) 권수도 맞춘다
 //
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
-// 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader) → 메뉴 탭(SiteTabs) → [알림] → 본문(main) → 꼬리말(SiteFooter)
+// 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader: 로고 · 메뉴 탭 · 회원 메뉴) → [알림] → 본문(main) → 꼬리말(SiteFooter)
 // 로그인하지 않아도 검색 → 결과 → 상세는 전과 똑같이 동작한다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { countSelected, emptyPreferences } from './constants/preferences.ts'
@@ -65,7 +67,7 @@ import { LoginRequired } from './components/LoginRequired.tsx'
 import { PreferenceModal } from './components/PreferenceModal.tsx'
 import { SiteFooter } from './components/SiteFooter.tsx'
 import { SiteHeader, type HeaderPlace } from './components/SiteHeader.tsx'
-import { SiteTabs, type TabPlace } from './components/SiteTabs.tsx'
+import type { TabPlace } from './components/SiteTabs.tsx'
 import { API_MODE } from './config.ts'
 import { BookDetailPage } from './pages/BookDetailPage.tsx'
 import { BookshelfPage } from './pages/BookshelfPage.tsx'
@@ -148,9 +150,6 @@ const isUnauthorized = (error: unknown) => error instanceof ApiError && error.ki
 // ---------- 구글 로그인 L2 ----------
 const GOOGLE_FAILED_NOTICE: Notice = { text: '구글 로그인에 실패했어요. 다시 시도해 주세요.', tone: 'error' }
 
-/** D1 3단계: 추천받은 적 없이 탭 "추천도서"를 눌렀을 때 안내 (김경 요청 12/02, 문장 그대로) */
-const NO_RESULTS_YET_NOTICE = '아직 추천받은 책이 없어요. 먼저 검색해 보세요.'
-
 /**
  * 구글에서 돌아왔을 때 갈 화면
  *   L3 (7단계): 결과·상세에서 갔으면(검색 내용이 있음) 결과 화면 → 다시 추천 요청 (상세였어도 결과로: 상세의 추천 이유를 다시 만들 수 없어서)
@@ -189,13 +188,6 @@ function App() {
   //   L3: 구글에서 돌아와 결과 화면을 다시 만들면, 그 검색 문장도 채워 둔다
   //   L6-2: 취향만 보낸 요청도 그대로 기억한다 (문장이 없으면 빈 칸, 결정기록 L6-2 ⑧)
   const [lastRequest, setLastRequest] = useState<RecommendRequest | null>(() => {
-    const saved = googleArrival.saved?.request
-    return saved ? toRecommendRequest(saved) : null
-  })
-  // D1: 마지막으로 "결과 화면"을 연 요청 (메뉴 탭 "추천도서"가 여기로 감, 없으면 홈)
-  //   lastRequest 와 따로 둔다: 추가 질문 화면으로 간 요청은 아직 결과가 아니라서 여기에 넣지 않음
-  //   구글에서 돌아와 결과 화면을 다시 만들 요청이 있으면 그것으로 시작
-  const [lastResultsRequest, setLastResultsRequest] = useState<RecommendRequest | null>(() => {
     const saved = googleArrival.saved?.request
     return saved ? toRecommendRequest(saved) : null
   })
@@ -504,26 +496,10 @@ function App() {
   function goResults(request: RecommendRequest) {
     // L6-2: 어떤 요청이든 마지막 요청으로 기억 (L3 에서는 설문 결과만 덮어쓰지 않았음 → 이제 문장 없이 보냈으면 빈 칸)
     setLastRequest(request)
-    setLastResultsRequest(request) // D1: 탭 "추천도서"가 돌아올 결과
     setSearchId((n) => n + 1)
     go({ name: 'results', request })
   }
-
-  /**
-   * D1: 탭 "추천도서" → 마지막 추천 결과 (없으면 홈)
-   *   searchId 를 올리지 않는다: 이미 결과 화면이면 같은 요청이라 다시 부르지 않고,
-   *   다른 화면에서 오면 결과 화면이 새로 그려지며 다시 불러온다 (상세의 "결과로 돌아가기"와 같음)
-   *   D1 3단계 (김경 요청 12/02): 아직 추천받은 적이 없으면 홈 + 안내 (지금 있는 화면 위 알림, role=status)
-   *     go() 가 알림을 지운 "뒤에" 새 알림을 넣는다. 다른 화면으로 가면 다른 알림처럼 사라진다
-   */
-  function goLastResults() {
-    if (lastResultsRequest) {
-      go({ name: 'results', request: lastResultsRequest })
-      return
-    }
-    go({ name: 'search' })
-    setNotice({ text: NO_RESULTS_YET_NOTICE, tone: 'info' })
-  }
+  // (D1 의 탭 "추천도서" = 마지막 추천 결과로 가기 goLastResults 는 D3 에서 탭과 함께 없앰, 김경 결정 12/03)
 
   /** L3: 머리말 "○○님" → 내 정보 */
   const goMyInfo = () => go({ name: 'myinfo' })
@@ -583,18 +559,12 @@ function App() {
     go({ name: 'detail', request: null, isbn13, reason: '', back })
   }
 
+  // 회원 메뉴 중 지금 화면 (D3: 검색 · 내 서재는 탭이 표시하므로 여기서 뺌)
   const place: HeaderPlace =
-    screen.name === 'search' ||
-    screen.name === 'myinfo' ||
-    screen.name === 'bookshelf' ||
-    screen.name === 'login' ||
-    screen.name === 'signup'
-      ? screen.name
-      : 'other'
+    screen.name === 'myinfo' || screen.name === 'login' || screen.name === 'signup' ? screen.name : 'other'
 
-  // D1: 메뉴 탭 중 지금 화면 (상세 · 추가 질문 · 로그인 등은 해당 탭 없음)
-  const tab: TabPlace =
-    screen.name === 'search' ? 'home' : screen.name === 'results' ? 'results' : screen.name === 'bookshelf' ? 'library' : null
+  // 메뉴 탭 중 지금 화면 (D3: 결과 · 상세 · 추가 질문 · 로그인 등은 해당 탭 없음, 김경 결정 12/03)
+  const tab: TabPlace = screen.name === 'search' ? 'home' : screen.name === 'bookshelf' ? 'library' : null
 
   return (
     <div className="app">
@@ -609,20 +579,13 @@ function App() {
         user={user}
         shelfCount={user && shelfIsbns ? shelfIsbns.length : null}
         current={place}
+        tab={tab}
         onGoSearch={goSearch}
         onGoMyInfo={goMyInfo}
         onGoBookshelf={goBookshelf}
         onGoLogin={goLogin}
         onGoSignup={goSignup}
         onLogout={handleLogout}
-      />
-
-      <SiteTabs
-        current={tab}
-        onGoHome={goSearch}
-        onOpenPreferences={openPreferences}
-        onGoResults={goLastResults}
-        onGoLibrary={goBookshelf}
       />
 
       {notice && (

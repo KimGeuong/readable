@@ -264,10 +264,12 @@ async function openPrefs() {
   return waitFor(modalOpen)
 }
 /** 머리말 "취향으로 찾기"로 모달 열기 (다른 화면이면 홈으로 온 뒤 열림)
- *  D1 허락분(12/02, 표 #3): 머리말 "취향으로 찾기"가 메뉴 탭 "나의 취향"으로 옮겨져 누르는 곳만 바꿈 (같은 동작) */
+ *  D1 허락분(12/02, 표 #3): 머리말 "취향으로 찾기"가 메뉴 탭 "나의 취향"으로 옮겨져 누르는 곳만 바꿈 (같은 동작)
+ *  D3 허락분(12/03, 표 A8): 탭 "나의 취향"이 없어져 → 탭 "책 찾기"로 홈에 온 뒤 검색 상자 "취향 선택/수정" (다른 화면이면 홈으로 온 뒤 연다는 뜻 그대로) */
 async function openPrefsFromHeader() {
-  await clickText('.site-tab', '나의 취향')
-  return waitFor(modalOpen)
+  await clickText('.site-tab', '책 찾기')
+  await waitFor(`!!document.querySelector('.searchbox .prefs-open')`)
+  return openPrefs()
 }
 const modalTabs = () =>
   ev(`[...document.querySelectorAll('${MODAL} [role=tab]')].map(t => ({ name: t.querySelector('.pref-tab-name').textContent, count: t.querySelector('.pref-tab-count')?.textContent.trim() ?? '', selected: t.getAttribute('aria-selected'), tabIndex: t.tabIndex }))`)
@@ -322,17 +324,31 @@ try {
   // 로그인 L1 9단계: 기대값만 새 헤더(로그인 전)로 바꿈 (사용자 허락 11/25). 구글 버튼 등 동작하지 않는 버튼이 없는지도 계속 확인
   // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"가 생겨 기대 목록에 추가 (동작하지 않는 버튼이 없는지 확인하는 뜻은 그대로)
   // D1 허락분(12/02, 표 #1): 시안 v12 헤더 — 로고 글자(낭독기용) · "취향으로 찾기"는 탭으로 · "♡ 내 책장" → "내 서재" (뜻은 그대로)
-  ok('헤더(로그인 전): 로고 + 책 찾기 · 내 서재 · 로그인 · 회원가입', JSON.stringify(headerButtons) === JSON.stringify(['읽어볼래', '책 찾기', '내 서재', '로그인', '회원가입']), JSON.stringify(headerButtons))
+  // D3 허락분(12/03, 표 A1): 탭이 머리말 안으로 들어오고 오른쪽 "책 찾기 · 내 서재"는 없어짐 → 로고 · 탭 2개 · 로그인 · 회원가입 (헤더 버튼 순서 확인 뜻 그대로)
+  ok('헤더(로그인 전): 로고 + 탭 책 찾기 · 나만의 도서관 + 로그인 · 회원가입', JSON.stringify(headerButtons) === JSON.stringify(['읽어볼래', '책 찾기', '나만의 도서관', '로그인', '회원가입']), JSON.stringify(headerButtons))
   // D2 허락분(12/03, 김경): 꼬리말이 두 줄(출처 표기 추가)이 되어 꼬리말 전체 글자 → 첫 줄(p)만 비교 (기대 문장은 그대로)
   ok('푸터 문구', (await texts('.site-footer p'))[0] === '© 읽어볼래 · 취향으로 발견하는 도서 추천')
   // ----- D1 (디자인 시안 v12) 2단계에서 새로 추가: 메뉴 탭 · 로고 · 푸터 · 파비콘 (위의 기존 점검은 허락분 말고 그대로) -----
+  // D3 허락분(12/03, 표 A3): 탭 4개 · 머리말 밖 → 탭 2개 · 머리말 "안" (nav 이름 · 버튼 · aria-current 확인 뜻 그대로, "나의 취향" haspopup 은 탭과 함께 없어짐)
   ok(
-    '[D1] 메뉴 탭 4개(홈 · 나의 취향 · 추천도서 · 나만의 도서관)는 머리말 밖 nav, 홈에 aria-current · "나의 취향"은 aria-haspopup=dialog',
-    await ev(`(() => { const nav = document.querySelector('nav.site-tabs'); const t = [...document.querySelectorAll('.site-tab')]; return !!nav && !nav.closest('.site-header') && nav.getAttribute('aria-label') === '주요 메뉴'
-      && JSON.stringify(t.map(b => b.textContent)) === JSON.stringify(['홈', '나의 취향', '추천도서', '나만의 도서관'])
-      && t.every(b => b.tagName === 'BUTTON' && b.type === 'button') && t[0].getAttribute('aria-current') === 'page' && t.slice(1).every(b => !b.hasAttribute('aria-current'))
-      && t[1].getAttribute('aria-haspopup') === 'dialog' })()`),
+    '[D3] 메뉴 탭 2개(책 찾기 · 나만의 도서관)는 머리말 안 nav "주요 메뉴", 책 찾기에 aria-current',
+    await ev(`(() => { const nav = document.querySelector('nav.site-tabs'); const t = [...document.querySelectorAll('.site-tab')]; return !!nav && !!nav.closest('.site-header') && nav.getAttribute('aria-label') === '주요 메뉴'
+      && JSON.stringify(t.map(b => b.textContent)) === JSON.stringify(['책 찾기', '나만의 도서관'])
+      && t.every(b => b.tagName === 'BUTTON' && b.type === 'button') && t[0].getAttribute('aria-current') === 'page' && !t[1].hasAttribute('aria-current') })()`),
     JSON.stringify(await texts('.site-tab')),
+  )
+  // ----- D3 2단계 새 점검: 머리말 한 줄 (로고 · 탭 · 회원 메뉴) -----
+  ok(
+    '[D3] 1280px: 로고(왼) · 탭(가운데) · 회원 메뉴(오른)가 한 줄, 탭은 머리말 가운데, 머리말 밖 탭 줄 없음, 회원 메뉴 nav 이름 "회원 메뉴"',
+    await ev(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const h = r('.site-header-inner'), l = r('.site-header .brand'), t = r('.site-header .site-tabs'), n = r('.site-header .site-nav')
+      const mid = (x) => (x.top + x.bottom) / 2; const oneRow = Math.abs(mid(l) - mid(t)) < 4 && Math.abs(mid(t) - mid(n)) < 4
+      const centered = Math.abs((t.left + t.right) / 2 - (h.left + h.right) / 2) < 2
+      return oneRow && centered && l.right <= t.left && t.right <= n.left && document.querySelectorAll('nav.site-tabs').length === 1
+        && document.querySelector('.site-header .site-nav').getAttribute('aria-label') === '회원 메뉴' })()`),
+  )
+  ok(
+    '[D3] 로그인 전: 탭 "나만의 도서관"에 권수 배지 없음 · 회원 메뉴에 "책 찾기" · "내 서재" 버튼 없음',
+    await ev(`!document.querySelector('.site-tab .site-count') && JSON.stringify([...document.querySelectorAll('.site-nav button')].map(b => b.textContent)) === JSON.stringify(['로그인', '회원가입'])`),
   )
   ok(
     '[D1] 로고 = "읽어볼래?" 이미지(꾸밈 alt="") + 낭독기 글자, 마포 로고 · 도서관 링크 · 주소 없음',
@@ -374,17 +390,7 @@ try {
       JSON.stringify(['© 읽어볼래 · 취향으로 발견하는 도서 추천', "본 서비스에는 ㈜여기어때컴퍼니가 제공한 '여기어때 잘난체 2'이 적용되어 있습니다."]),
     JSON.stringify(await texts('.site-footer p')),
   )
-  await clickText('.site-tab', '추천도서')
-  await sleep(300)
-  // D1 3단계 (김경 요청 12/02): 홈 그대로 + 안내 문장 "아직 추천받은 책이 없어요. 먼저 검색해 보세요." (지금 있는 화면 위 알림, role=status)
-  ok(
-    '[D1] 탭 "추천도서": 아직 추천 결과가 없으면 홈 그대로 (요청 안 보냄) + 안내 "아직 추천받은 책이 없어요. 먼저 검색해 보세요."(role=status)',
-    await ev(`!!document.querySelector('.home-hero') && !document.querySelector('.results-intro') && document.querySelector('.site-tab[aria-current=page]')?.textContent === '홈'
-      && document.querySelector('.app-notice')?.textContent === '아직 추천받은 책이 없어요. 먼저 검색해 보세요.' && document.querySelector('.app-notice').getAttribute('role') === 'status'`),
-    String(await ev(`document.querySelector('.app-notice')?.textContent ?? null`)),
-  )
-  await clickText('.site-tab', '홈')
-  ok('[D1] 그 안내는 다른 알림처럼 화면을 옮기면 사라짐 (탭 "홈")', await waitFor(`!document.querySelector('.app-notice') && !!document.querySelector('.home-hero')`))
+  // D3 허락분(12/03, 표 B1 · A4): 탭 "추천도서"와 "아직 추천받은 책이 없어요…" 안내가 없어져 그 점검 2개(안내 · 안내 사라짐)를 지움
   // D1 3단계 새 점검: 시안 홈 — 제목 · 예시 칩 묶음은 1개이고 검색 상자 "위" (김경 확인 12/02: 지우지 않고 자리만 옮김)
   ok(
     '[D1] 홈: 제목 "어떤 책을 읽어볼래?" · 예시 칩 묶음 1개(3개)가 검색 상자 위',
@@ -439,17 +445,9 @@ try {
   ok('검색 문장 앞뒤 공백 제거되어 표시', (await texts('.results-query strong'))[0] === '모험')
   ok('"자세히 보기"는 버튼이 아님 (카드 안에 버튼 없음)', await ev(`document.querySelectorAll('.card button').length === 0 && !!document.querySelector('.card .card-more')`))
   await shot('02_results_1280')
-  // D1 새 점검: 탭 "나만의 도서관" → 내 서재, 탭 "추천도서" → 마지막 추천 결과(같은 문장 "모험"), 지금 탭에 aria-current
-  const tabNow = `document.querySelector('.site-tab[aria-current=page]')?.textContent`
+  // D1 새 점검(탭 순회)은 D3 허락분(12/03, 표 A6 · B2)으로 아래 "← 다시 검색" 뒤로 옮김 ("추천도서"로 결과에 돌아오는 부분은 탭과 함께 지움)
+  const tabNow = `(document.querySelector('.site-tab[aria-current=page]')?.textContent ?? null)` // 괄호: && 와 ?? 를 섞으면 문법 오류라서
   const resultsTab = await ev(tabNow)
-  await clickText('.site-tab', '나만의 도서관')
-  const libraryOk = await waitFor(`document.querySelector('h1')?.textContent === '내 서재' && ${tabNow} === '나만의 도서관'`)
-  await clickText('.site-tab', '추천도서')
-  ok(
-    '[D1] 탭: 결과 화면은 "추천도서" 표시 → "나만의 도서관" = 내 서재 → "추천도서" = 마지막 추천 결과(같은 문장 · 카드 3장)',
-    resultsTab === '추천도서' && libraryOk && (await waitFor(`document.querySelectorAll('.card').length === 3 && document.querySelector('.results-query strong')?.textContent === '모험' && ${tabNow} === '추천도서'`)),
-    String(resultsTab),
-  )
   // D1 3단계 새 점검: "현재 검색 조건" 칸 (김경 결정 12/02) — 1280px 에서는 카드 오른쪽, 처음 요청 · 버튼이 칸 안에, 같은 줄이 두 번 나오지 않음
   ok(
     '[D1] 1280px: "현재 검색 조건" 칸(aside)이 카드 오른쪽 · 안에 "처음 요청: “모험”" + "다른 문장으로 검색", 요약 줄은 칸 안에만',
@@ -477,6 +475,15 @@ try {
   ok('"← 결과로 돌아가기" → 결과 화면', await waitFor(`document.querySelectorAll('.card').length === 3`))
   await clickText('.link-button', '다시 검색')
   ok('"← 다시 검색" → 검색 화면, 문장 유지', await waitFor(`document.querySelector('#query')?.value === '모험'`))
+  // D3 허락분(12/03, 표 A6): 결과 화면은 탭 표시 없음 (김경 결정 ④) → "나만의 도서관" = 내 서재 + aria-current → "책 찾기" = 홈 (문장 유지) + aria-current
+  await clickText('.site-tab', '나만의 도서관')
+  const libraryOk = await waitFor(`document.querySelector('h1')?.textContent === '내 서재' && ${tabNow} === '나만의 도서관'`)
+  await clickText('.site-tab', '책 찾기')
+  ok(
+    '[D3] 탭: 결과 화면은 탭 표시 없음 → "나만의 도서관" = 내 서재(표시) → "책 찾기" = 홈(표시, 문장 "모험" 유지)',
+    resultsTab === null && libraryOk && (await waitFor(`document.querySelector('#query')?.value === '모험' && ${tabNow} === '책 찾기'`)),
+    String(resultsTab),
+  )
 
   // L3 1단계 허락(11/25): 장르 "종교" 대신 설문으로 결과 없음
   // L5 허락분(11/26): 설문이 더는 거르지 않아 [샘플] 데이터로는 결과 없음이 안 나옴 → 이 한 번의 추천 응답만 빈 목록으로 바꿔치기 (백엔드는 그대로)
@@ -511,10 +518,10 @@ try {
   await applyPrefs()
   await submitSearch()
   ok('"취향 다시 고르기" → 홈 + 취향 모달(고른 것 유지 "1순위 · 판타지·SF") → 로맨스로 바꿔 적용 · 추천받기 → 카드 3장', keptSf && (await waitFor(`document.querySelectorAll('.card').length === 3`))) // L5 허락분(11/26) · L6-2 허락분(11/30)
-  await clickText('.site-nav-button', '책 찾기')
+  await clickText('.site-tab', '책 찾기') // D3 허락분(12/03, 표 A7): 머리말 오른쪽 "책 찾기" 버튼 → 탭 "책 찾기" (같은 동작)
   // L6-2 허락분(11/30, 표 #4): 문장 "모험"과 함께 적용한 태그 "1순위 · 로맨스"도 그대로
   ok(
-    '헤더 "책 찾기" → 검색 화면, 문장 "모험" + 태그 "1순위 · 로맨스" 유지',
+    '탭 "책 찾기" → 검색 화면, 문장 "모험" + 태그 "1순위 · 로맨스" 유지',
     (await waitFor(`document.querySelector('#query')?.value === '모험'`)) && JSON.stringify(await homeTags()) === JSON.stringify(['1순위 · 로맨스']),
     JSON.stringify(await homeTags()),
   ) // L3 1단계 허락(11/25): 장르 칸 확인만 뺌
@@ -539,20 +546,27 @@ try {
   ok('375px: 검색 아이콘 숨김', (await ev(`getComputedStyle(document.querySelector('.searchbox-icon')).display`)) === 'none')
   ok('375px: 버튼이 입력칸 아래 (빈 줄 없음)', await ev(`(() => { const t = document.querySelector('#query').getBoundingClientRect(), b = document.querySelector('.searchbox button.primary').getBoundingClientRect(), box = document.querySelector('.searchbox').getBoundingClientRect(); return b.top >= t.bottom - 1 && t.top - box.top < 20 })()`))
   await shot('06_search_375')
+  // D3 허락분(12/03, 표 A12): 탭 4개 한 줄 → 김경 결정 ③ 2줄 배치 (1줄 = 로고 + 회원 메뉴, 2줄 = 탭 2개 반반). 로고 32px 확인은 그대로
   ok(
-    '[D1] 375px: 메뉴 탭 4개가 한 줄로 화면 안에, 로고는 32px 높이',
-    await ev(`(() => { const t = [...document.querySelectorAll('.site-tab')].map(b => b.getBoundingClientRect()); return t.length === 4 && t.every(r => Math.abs(r.top - t[0].top) < 1 && r.right <= 375) && Math.round(document.querySelector('.brand img').getBoundingClientRect().height) === 32 })()`),
+    '[D3] 375px: 1줄 = 로고(왼) + 회원 메뉴(오른), 2줄 = 탭 2개가 같은 줄 · 로고 아래 · 화면 안, 로고는 32px 높이',
+    await ev(`(() => { const t = [...document.querySelectorAll('.site-tab')].map(b => b.getBoundingClientRect()); const l = document.querySelector('.site-header .brand').getBoundingClientRect(); const n = document.querySelector('.site-header .site-nav').getBoundingClientRect()
+      return t.length === 2 && Math.abs(t[0].top - t[1].top) < 1 && t.every(r => r.top >= Math.max(l.bottom, n.bottom) - 0.5 && r.left >= -0.5 && r.right <= 375.5)
+        && Math.abs((l.top + l.bottom) / 2 - (n.top + n.bottom) / 2) < 4 && l.right <= n.left && Math.round(document.querySelector('.brand img').getBoundingClientRect().height) === 32 })()`),
   )
   // D2 2단계 새 점검 (375px): 새 아이콘 높이 46px 그대로 · 헤더 로고와 메뉴가 겹치지 않고 화면 안
   //   (550px 이하에서는 원래 메뉴가 로고 "아래 줄"로 내려가는 디자인 → 옆/아래 어느 쪽이든 두 상자가 겹치지만 않으면 됨)
+  // D3 허락분(12/03, 표 A13): 머리말 상자가 로고 · 탭 · 회원 메뉴 셋이 되어 → 세 상자가 서로 겹치지 않고 모두 화면 안 (폭은 인자로, 기본 375)
   const icon375 = await imgInfo('.home-hero .home-emblem')
   ok('[D2] 375px: 홈 아이콘 높이 46px 그대로 (불러와짐)', !!icon375 && icon375.loaded && icon375.h === 46, JSON.stringify(icon375))
-  const headerFit = () =>
-    ev(`(() => { const l = document.querySelector('.site-header .brand').getBoundingClientRect(); const n = document.querySelector('.site-header .site-nav').getBoundingClientRect()
-      const apart = l.right <= n.left + 0.5 || l.bottom <= n.top + 0.5
-      return JSON.stringify({ logo: [Math.round(l.left), Math.round(l.right), Math.round(l.top), Math.round(l.bottom)], nav: [Math.round(n.left), Math.round(n.right), Math.round(n.top), Math.round(n.bottom)], ok: apart && l.left >= 0 && l.right <= 375.5 && n.left >= 0 && n.right <= 375.5 }) })()`)
+  const headerFit = (width = 375) =>
+    ev(`(() => { const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom] }
+      const b = { logo: box('.site-header .brand'), tabs: box('.site-header .site-tabs'), nav: box('.site-header .site-nav') }
+      const apart = (p, q) => p[1] <= q[0] + 0.5 || q[1] <= p[0] + 0.5 || p[3] <= q[2] + 0.5 || q[3] <= p[2] + 0.5
+      const inside = (p) => p[0] >= -0.5 && p[1] <= ${width} + 0.5
+      const ok = apart(b.logo, b.tabs) && apart(b.logo, b.nav) && apart(b.tabs, b.nav) && Object.values(b).every(inside) && document.documentElement.scrollWidth <= ${width}
+      return JSON.stringify({ ...Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.map(Math.round)])), ok }) })()`)
   const fitOut = await headerFit()
-  ok('[D2] 375px (로그인 전): 헤더 새 로고와 메뉴가 겹치지 않고 둘 다 화면 안', JSON.parse(fitOut).ok, fitOut)
+  ok('[D2] 375px (로그인 전): 헤더 로고 · 탭 · 회원 메뉴가 겹치지 않고 모두 화면 안', JSON.parse(fitOut).ok, fitOut)
   await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await noHScroll('결과', 375)
@@ -950,9 +964,10 @@ try {
   await openPrefs()
   // #5 (옛: 홈 설문 버튼 → 설문 화면 제목 · 설명, 헤더 aria-current)
   // D1 허락분(12/02, 표 #3): 머리말 "취향으로 찾기" → 메뉴 탭 "나의 취향" (aria-haspopup=dialog · aria-current 없음 확인은 그대로)
+  // D3 허락분(12/03, 표 A9): 탭 "나의 취향"이 없어져 → 모달을 여는 검색 상자 "취향 선택"의 aria-haspopup=dialog · aria-current 없음 (모달 본문 확인 그대로)
   ok(
-    '[L6-2] 검색 상자 "취향 선택" → 취향 모달(<dialog>, :modal): 제목 · 설명은 설문 문구 그대로, 탭 "나의 취향"은 aria-haspopup=dialog',
-    await ev(`(() => { const d = document.querySelector('${MODAL}'); const h = [...document.querySelectorAll('.site-tab')].find(b => b.textContent === '나의 취향'); return !!d && d.tagName === 'DIALOG' && d.matches(':modal') && d.querySelector('h2').textContent === '어떤 책을 찾고 있나요?' && d.querySelector('.pref-modal-desc').textContent === '끌리는 것을 골라 주세요. 여러 개 골라도 돼요.' && h?.getAttribute('aria-haspopup') === 'dialog' && !h.hasAttribute('aria-current') })()`),
+    '[L6-2] 검색 상자 "취향 선택" → 취향 모달(<dialog>, :modal): 제목 · 설명은 설문 문구 그대로, "취향 선택"은 aria-haspopup=dialog',
+    await ev(`(() => { const d = document.querySelector('${MODAL}'); const h = document.querySelector('.searchbox .prefs-open'); return !!d && d.tagName === 'DIALOG' && d.matches(':modal') && d.querySelector('h2').textContent === '어떤 책을 찾고 있나요?' && d.querySelector('.pref-modal-desc').textContent === '끌리는 것을 골라 주세요. 여러 개 골라도 돼요.' && h?.getAttribute('aria-haspopup') === 'dialog' && !h.hasAttribute('aria-current') })()`),
   )
   // #6 (옛: 3묶음 fieldset/legend, 체크박스 14·9·16)
   // L8 허락분(11/30): 탭 "장르 · 스토리 · 소재", 체크박스 7 · 11 · 12개, "더보기" 없음 (결정기록 L8 ⑩)
@@ -1087,12 +1102,13 @@ try {
   await pickChip('로맨스')
   await pickChip('판타지·SF')
   await applyPrefs()
-  await clickText('.site-nav-button', '내 서재') // D1 허락분(12/02, 표 #4): "내 책장" → "내 서재"
+  await clickText('.site-tab', '나만의 도서관') // D1 허락분(12/02, 표 #4): "내 책장" → "내 서재". D3 허락분(12/03, 표 A10): 탭 "나만의 도서관"
   await waitFor(`!document.querySelector('.home-hero')`)
   await openPrefsFromHeader()
   ok(
     // D1 허락분(12/02, 표 #3 · #4): 이름만 "내 서재" · 탭 "나의 취향" (확인하는 동작은 그대로)
-    '[L3] 다른 화면에 갔다 와도 고른 것 유지 (앱이 켜져 있는 동안) — L6-2: 내 서재에서 탭 "나의 취향" → 홈 + 모달, 적용한 것 그대로',
+    // D3 허락분(12/03, 표 A10): 여는 길만 탭 "책 찾기" → "취향 선택" (확인하는 동작은 그대로)
+    '[L3] 다른 화면에 갔다 와도 고른 것 유지 (앱이 켜져 있는 동안) — L6-2: 내 서재에서 탭 "책 찾기" → "취향 수정" → 모달, 적용한 것 그대로',
     (await ev(`!!document.querySelector('.home-hero')`)) && JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 로맨스', '2순위 · 판타지·SF']),
     JSON.stringify(await modalSummary()),
   )
@@ -1163,7 +1179,7 @@ try {
   await viewport(375, 812)
   await go(MOCK)
   await openPrefsFromHeader()
-  await noHScroll('[L6-2] 취향 모달 + 탭 "나의 취향"', 375) // D1 허락분(12/02, 표 #3): 여는 곳 이름만
+  await noHScroll('[L6-2] 취향 모달 + 탭 "책 찾기" → "취향 선택"', 375) // D1 허락분(12/02, 표 #3): 여는 곳 이름만. D3 허락분(12/03, 표 A10): 여는 길 이름만
   await shot('19_prefs_modal_header_375')
   await press('Escape')
   await waitFor(modalClosed)
@@ -1246,16 +1262,8 @@ try {
     '[L6-2] 문장이 공백뿐이어도 취향이 있으면 "책 추천받기" 켜짐 → 태그를 모두 지우면 꺼짐 · 태그 줄 없음 · "취향 선택"',
     enabledWithPrefs && (await ev(`document.querySelector('.searchbox button.primary').disabled && !document.querySelector('.searchbox .pref-tags')`)) && (await prefsButton()) === '취향 선택',
   )
-  await clickText('.site-nav-button', '내 서재') // D1 허락분(12/02, 표 #4)
-  await waitFor(`!document.querySelector('.home-hero')`)
-  await openPrefsFromHeader()
-  await press('Escape')
-  ok(
-    // D1 허락분(12/02, 표 #3): 연 곳이 탭 "나의 취향"으로 바뀜 → 포커스도 그 탭으로 돌아오는지 (뜻 그대로)
-    '[L6-2] 다른 화면(내 서재)에서 탭 "나의 취향" → 홈 + 모달, 닫으면 포커스는 탭 "나의 취향"으로',
-    (await waitFor(modalClosed)) && (await ev(`!!document.querySelector('.home-hero') && document.activeElement?.textContent === '나의 취향' && document.activeElement.classList.contains('site-tab')`)),
-    String(await ev(`document.activeElement?.textContent ?? null`)),
-  )
+  // D3 허락분(12/03, 표 B3): "다른 화면(내 서재)에서 탭 '나의 취향'으로 연 모달 → 닫으면 포커스는 그 탭" 점검은 탭과 함께 지움
+  //   (검색 상자 "취향 선택"으로 연 모달의 포커스 복귀 · 결과 "취향 다시 고르기"의 포커스 복귀 점검은 따로 남아 있음)
 
   // ----- L6-2 2단계 새 점검 (위의 기존 점검은 그대로): 취향 모달 (검색 상자 안 "취향 선택") -----
   //   mock 화면. 모달 안 칩은 .choice-chip 이라 pickChip 을 그대로 쓴다. 도우미(MODAL · openPrefs …)는 3단계에서 파일 위쪽으로 옮김
@@ -2173,8 +2181,9 @@ try {
   const headerIs = (list) => `JSON.stringify([...document.querySelectorAll('.site-header button')].map(e => e.textContent.trim())) === ${JSON.stringify(JSON.stringify(list))}`
   // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"
   // D1 허락분(12/02, 표 #1 · #2): 시안 v12 헤더 — 로고 글자 "읽어볼래" · "취향으로 찾기"는 탭으로 · "♡ 내 책장 (n권)" → "내 서재 n권"(숫자 알약 + 낭독기용 "권")
-  const LOGGED_OUT = ['읽어볼래', '책 찾기', '내 서재', '로그인', '회원가입']
-  const loggedIn = (count, name = '[샘플] 독자님') => ['읽어볼래', '책 찾기', `내 서재 ${count}권`, name, '로그아웃']
+  // D3 허락분(12/03, 표 A2): 탭이 머리말 안으로 · "내 서재 n권" 알약 → 탭 "나만의 도서관 n권" 배지 (권수 · 순서 확인 그대로)
+  const LOGGED_OUT = ['읽어볼래', '책 찾기', '나만의 도서관', '로그인', '회원가입']
+  const loggedIn = (count, name = '[샘플] 독자님') => ['읽어볼래', '책 찾기', `나만의 도서관 ${count}권`, name, '로그아웃']
   async function mockLogin(id = 'sample01', pw = 'sample1234') {
     await clickText('.site-header button', '로그인')
     await waitFor(`!!document.querySelector('#login-id')`)
@@ -2236,7 +2245,7 @@ try {
   await setInput('#login-password', 'sample1234')
   await ev(`document.querySelector('.auth-submit').click(), true`)
   ok('[L3] 로그인 안 한 내 정보 → 로그인 → 성공하면 내 정보로', await waitFor(`document.querySelector('.myinfo-method')?.textContent === '아이디 로그인 · 아이디 sample01'`))
-  await clickText('.site-nav-button', '책 찾기')
+  await clickText('.site-tab', '책 찾기') // D3 허락분(12/03, 표 A7): 머리말 오른쪽 "책 찾기" 버튼 → 탭 "책 찾기" (같은 동작)
   await waitFor(`!!document.querySelector('#query')`)
   await clickText('.site-header button', '로그아웃')
   ok('[로그인] 로그아웃 → 로그인 전 헤더', await waitFor(headerIs(LOGGED_OUT)))
@@ -2572,9 +2581,28 @@ try {
   ok('[♡] 상세 ♡ → 담김, 헤더 2권', await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 서재에 담김' && ${headerIs(loggedIn(2))}`)) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
   const axDetail = await axButtons('내 서재에 담')
   ok('[D1] 상세 ♡(이유 상자 아래로 옮김)의 낭독기 이름 = "내 서재에 담김" (눌림)', JSON.stringify(axDetail) === JSON.stringify([{ name: '내 서재에 담김', pressed: 'true' }]), JSON.stringify(axDetail))
+  // ----- D3 2단계 새 점검: 탭 "나만의 도서관" 배지 · 로그인 후 머리말 한 줄 -----
+  //   크롬은 숨김 글자 "권" 앞에 띄어쓰기를 넣어 "나만의 도서관 2 권"으로 넘긴다 (읽는 소리는 같음) → 띄어쓰기를 빼고 비교
+  const axTab = await axButtons('나만의 도서관')
+  ok(
+    '[D3] 로그인 후 탭 배지: 화면 숫자 "2" + 숨김 글자 "권", 낭독기 이름 = "나만의 도서관 2권"(띄어쓰기 무시), 상세 화면은 탭 표시(aria-current) 없음',
+    axTab.length === 1 && axTab[0].name.replace(/\s+/g, '') === '나만의도서관2권' &&
+      (await ev(`(() => { const c = document.querySelector('.site-tab .site-count'); return !!c && c.firstChild?.nodeValue === '2' && c.querySelector('.visually-hidden')?.textContent === '권'
+        && !document.querySelector('.site-tab[aria-current]') })()`)),
+    JSON.stringify(axTab),
+  )
+  const fitIn1280 = await headerFit(1280)
+  ok(
+    '[D3] 1280px (로그인 후): 로고 · 탭 · 회원 메뉴(○○님 · 로그아웃)가 겹치지 않고 한 줄 · 화면 안, 회원 메뉴에 "책 찾기" · "내 서재" 없음',
+    JSON.parse(fitIn1280).ok &&
+      (await ev(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const m = (x) => (x.top + x.bottom) / 2
+        return Math.abs(m(r('.site-header .brand')) - m(r('.site-header .site-nav'))) < 4 && Math.abs(m(r('.site-header .site-tabs')) - m(r('.site-header .site-nav'))) < 4
+          && JSON.stringify([...document.querySelectorAll('.site-nav button')].map(b => b.textContent)) === JSON.stringify(['[샘플] 독자님', '로그아웃']) })()`)),
+    fitIn1280,
+  )
 
   // ----- 내 서재 (D1: 예전 "내 책장") -----
-  await clickText('.site-header button', '내 서재')
+  await clickText('.site-header button', '나만의 도서관') // D3 허락분(12/03, 표 A11): 머리말 "내 서재" → 탭 "나만의 도서관"
   ok('[책장] 목록 2권 (최근에 담은 순)', await waitFor(`document.querySelectorAll('.shelf-row').length === 2`) && (await texts('.shelf-title'))[1] === '[샘플] 바다로 간 고양이', JSON.stringify(await texts('.shelf-title')))
   await clickText('.shelf-row button', '상세 보기')
   await waitFor(`!!document.querySelector('.detail-title')`)
@@ -2603,7 +2631,7 @@ try {
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await noHScroll('[로그인] 로그인 후 헤더 + 결과 카드 ♡', 375)
   const fitIn = await headerFit()
-  ok('[D2] 375px (로그인 후): 헤더 새 로고와 메뉴(○○님 · 로그아웃 포함)가 겹치지 않고 둘 다 화면 안', JSON.parse(fitIn).ok, fitIn)
+  ok('[D2] 375px (로그인 후): 헤더 로고 · 탭 · 회원 메뉴(○○님 · 로그아웃 포함)가 겹치지 않고 모두 화면 안', JSON.parse(fitIn).ok, fitIn) // D3 허락분(12/03, 표 A13): 상자 셋
   ok('[♡] 375px: 카드 ♡는 하트만 보이고(글자는 낭독기용), 제목과 겹치지 않음', await ev(`(() => { const b = document.querySelector('.card-save').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(document.querySelector('.card-title')); return b.width < 50 && document.querySelector('.card-save').textContent === '♡ 내 서재에 담기' && [...r.getClientRects()].every(x => x.right <= b.left + 1 || x.top >= b.bottom - 1) })()`))
   await shot('24_results_logged_in_375')
   const ax375 = await axButtons('내 서재에 담')
@@ -2733,7 +2761,7 @@ try {
     '[L11.2] 반응과 ♡ 는 따로: ♡ → 담김, 반응은 그대로',
     await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 서재에 담김' && ${pressedIs(['false', 'true', 'false'])}`),
   )
-  await clickText('.site-header button', '내 서재')
+  await clickText('.site-header button', '나만의 도서관') // D3 허락분(12/03, 표 A11): 머리말 "내 서재" → 탭 "나만의 도서관"
   await waitFor(`document.querySelectorAll('.shelf-row').length === 1`)
   await clickText('.shelf-row button', '상세 보기')
   ok('[L11.2] 내 서재에서 연 상세에도 같은 반응 버튼 · 내 반응(보통이에요)', await waitFor(`!!document.querySelector('.detail-title') && ${reactionsReady} && ${pressedIs(['false', 'true', 'false'])}`))
@@ -2957,7 +2985,7 @@ try {
   await ev(`document.querySelector('.detail-save').click(), true`)
   await waitFor(`document.querySelector('.detail-save')?.textContent === '♥ 내 서재에 담김'`)
   await clearRecent()
-  await clickText('.site-header button', '내 서재')
+  await clickText('.site-header button', '나만의 도서관') // D3 허락분(12/03, 표 A11): 머리말 "내 서재" → 탭 "나만의 도서관"
   await waitFor(`document.querySelectorAll('.shelf-row').length === 1`)
   await clickText('.shelf-row button', '상세 보기')
   await waitFor(`!!document.querySelector('.detail-title')`)
