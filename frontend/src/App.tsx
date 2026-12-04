@@ -140,6 +140,25 @@ function isAuthScreen(screen: Screen): screen is AuthScreen {
   return screen.name === 'login' || screen.name === 'signup'
 }
 
+/**
+ * D4 (PM 12/04): 화면마다 본문(main)에 붙일 클래스 → CSS 가 이 이름을 보고 화면별 배경을 칠한다
+ *   홈 = 본문 전체 하늘색 · 연보라 그라데이션 / 결과 · 나만의 도서관 = 위쪽만 연하늘 → 흰색
+ *   PM 코드의 :has()(안에 이런 요소가 있는 상자 고르기) 대신 클래스: 화면 안 구조가 바뀌어도 배경이 조용히 깨지지 않게 (김경 결정 12/04)
+ *   결과의 container-wide 는 D1 부터 있던 이름 그대로 (폭 1120)
+ */
+function mainClassOf(screen: Screen): string {
+  switch (screen.name) {
+    case 'search':
+      return 'container container-home'
+    case 'results':
+      return 'container container-wide'
+    case 'bookshelf':
+      return 'container container-shelf'
+    default:
+      return 'container' // 추가 질문 · 상세 · 내 정보 등은 이번 범위 밖 → 지금 그대로
+  }
+}
+
 /** 로그인·회원가입 화면이면 그 전에 있던 화면, 아니면 지금 화면 */
 function mainOf(screen: Screen): MainScreen {
   return isAuthScreen(screen) ? screen.back : screen
@@ -594,8 +613,9 @@ function App() {
         </p>
       )}
 
-      {/* D1: 결과 화면은 오른쪽 "현재 검색 조건" 칸 때문에 본문 폭을 넓힘 (container-wide) */}
-      <main className={screen.name === 'results' ? 'container container-wide' : 'container'}>
+      {/* D1: 결과 화면은 오른쪽 "현재 검색 조건" 칸 때문에 본문 폭을 넓힘 (container-wide)
+          D4: 화면별 배경 클래스도 여기서 (mainClassOf) */}
+      <main className={mainClassOf(screen)}>
         {/* 로그인 전에 ♡를 눌렀을 때: 화면 맨 위에 안내 (닫기 가능, 다른 화면으로 가면 사라짐) */}
         {savePrompt && (
           <LoginRequired

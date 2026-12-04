@@ -24,6 +24,7 @@
   --tint-line: #dceaf4; /* 연파랑 테두리 */
   --focus: #2b7fd8; /* 키보드 초점 테두리 (흰 바탕 대비 3:1 이상) */
   --warm: #f6f2e9; /* 따뜻한 베이지 (시안 --warm) */
+  --top-tint: #f3f8fd; /* D4 (PM 12/04): 결과 · 나만의 도서관 위쪽 연하늘 (아래로 갈수록 흰색) */
   --footer-bg: #333333; /* 푸터 어두운 띠 */
   --footer-text: #bdbdbd; /* 푸터 글자 (#333 위 대비 7:1 이상) */
   --available: #0f7a4b; /* "대출 가능"만 초록 (시안 배지 색. 다른 상태는 회색) */
@@ -281,18 +282,31 @@ a {
 
 /* ---------- 검색 화면 (홈) ---------- */
 /* 위쪽: 가운데 정렬된 큰 제목 영역 */
-/* D1: 시안 홈 — 아래쪽이 옅은 하늘색으로 번지는 흰 바탕 상자 */
+/* D1: 시안 홈 — 아래쪽이 옅은 하늘색으로 번지는 흰 바탕 상자
+   D4 (PM 12/04): 둥근 바탕 상자는 없앰 → 그라데이션은 본문 전체(.container-home)로 옮김. 여백 · 가운데 정렬은 그대로 */
 .home-hero {
   padding: 44px 20px 40px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  border-radius: 24px;
+}
+
+/* D4 (PM 12/04): 홈 = 머리말과 꼬리말 사이 본문 전체에 하늘색 · 연보라 그라데이션
+   본문 상자는 화면 가로 끝까지(max-width: none) 넓히고, 내용(.home)은 예전 폭 928px(960 - 좌우 여백 16 × 2) 그대로 가운데 */
+.container.container-home {
+  max-width: none;
   background:
     radial-gradient(60% 55% at 12% 100%, rgba(0, 174, 255, 0.13) 0, rgba(0, 174, 255, 0) 70%),
     radial-gradient(55% 60% at 92% 105%, rgba(227, 231, 248, 0.95) 0, rgba(227, 231, 248, 0) 72%),
-    #ffffff;
+    radial-gradient(70% 45% at 50% 0, rgba(227, 231, 248, 0.55) 0, rgba(227, 231, 248, 0) 75%),
+    var(--bg);
+}
+
+.container-home > .home {
+  width: 100%;
+  max-width: calc(var(--content-width) - 32px);
+  margin-inline: auto;
 }
 
 /* D1: 제목 위 작은 그림 (꾸밈). D2: PM 새 아이콘 SVG(가로:세로 약 1.48:1) — 높이 58px 그대로, 폭은 비율대로 */
@@ -603,9 +617,23 @@ button.primary:disabled {
 }
 
 /* ---------- 결과 화면 ---------- */
-/* D1: 결과 화면만 본문 폭을 넓힘 (오른쪽 "현재 검색 조건" 칸 자리) */
+/* D1: 결과 화면만 본문 폭을 넓힘 (오른쪽 "현재 검색 조건" 칸 자리)
+   D4 (PM 12/04): 결과 · 나만의 도서관 = 바탕 흰색 + 위쪽 280px 만 연하늘 → 흰색
+     배경은 화면 가로 끝까지 칠해야 해서 본문 상자는 max-width: none.
+     대신 좌우 여백을 "(화면 폭 - 예전 최대 폭) ÷ 2 + 16px" 로 줘서 내용 위치 · 폭은 예전과 같게
+     (결과 1120 → 내용 1088, 나만의 도서관 960 → 내용 928. 화면이 좁으면 여백 16px) */
+.container.container-wide,
+.container.container-shelf {
+  max-width: none;
+  background: linear-gradient(180deg, var(--top-tint) 0, var(--bg) 280px);
+}
+
 .container.container-wide {
-  max-width: 1120px;
+  padding-inline: max(16px, calc((100% - 1120px) / 2 + 16px));
+}
+
+.container.container-shelf {
+  padding-inline: max(16px, calc((100% - var(--content-width)) / 2 + 16px));
 }
 
 /* D1: 좁은 화면 = 위에서 아래로 [제목] [현재 검색 조건] [카드] */
@@ -2116,10 +2144,15 @@ button.danger:disabled {
     padding: 16px 14px;
   }
 
-  /* 검색 홈 (D1: 흰 상자 안 여백만 줄임) */
+  /* D4: 결과 · 나만의 도서관도 휴대폰에서는 다른 화면과 같은 좌우 여백 14px (위 .container 규칙보다 우선하므로 다시 적음) */
+  .container.container-wide,
+  .container.container-shelf {
+    padding-inline: 14px;
+  }
+
+  /* 검색 홈 (D1: 흰 상자 안 여백만 줄임. D4: 상자 모양은 없앰 → 여백만) */
   .home-hero {
     padding: 28px 14px 24px;
-    border-radius: 18px;
   }
 
   .home-emblem {

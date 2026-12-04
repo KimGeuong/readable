@@ -3757,6 +3757,137 @@ try {
   eventHandlers.splice(eventHandlers.indexOf(fakeTasteExpired), 1)
 
   // =====================================================================
+  // D4 2단계: 화면 배경 — 홈 · 추천 결과 · 나만의 도서관 (mock, 새로 추가. 위의 기존 점검은 그대로)
+  //   - 화면마다 main 클래스 (:has() 대신 클래스, 김경 결정 12/04) · 배경 · 화면 가로 끝까지 칠해짐
+  //   - 배경을 넓혀도 내용 폭 · 가운데 위치는 예전 그대로 (홈 928 · 결과 1088 · 서재 928, 375px 은 좌우 14px)
+  //   - 범위 밖 화면(상세 · 내 정보)은 main 클래스 "container" 하나 그대로
+  // =====================================================================
+  /** main 의 클래스 · 배경 · 왼쪽 여백 · 위치 */
+  const d4Main = () =>
+    ev(`(() => { const m = document.querySelector('main'), s = getComputedStyle(m), r = m.getBoundingClientRect()
+      return { cls: m.className, bg: s.backgroundImage, pl: s.paddingLeft, pr: s.paddingRight, left: Math.round(r.left), width: Math.round(r.width), cw: document.documentElement.clientWidth } })()`)
+  /** 내용 상자의 폭 · 가운데인지 (좌우 남는 폭 차이 1px 이하) */
+  const d4Box = (sel) =>
+    ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(), cw = document.documentElement.clientWidth
+      return { width: Math.round(r.width), centered: Math.abs(r.left - (cw - r.right)) <= 1 } })()`)
+  const d4Full = (m) => m.left === 0 && m.width === m.cw // 배경이 화면 가로 끝까지
+  const d4TopTint = (m) => m.bg.startsWith('linear-gradient') && m.bg.includes('rgb(243, 248, 253)') && m.bg.includes('280px') // 위 280px 연하늘 → 흰색
+  const d4HeroPlain = `(() => { const s = getComputedStyle(document.querySelector('.home-hero'))
+    return s.backgroundImage === 'none' && s.backgroundColor === 'rgba(0, 0, 0, 0)' && s.borderRadius === '0px' && s.boxShadow === 'none' && s.borderTopWidth === '0px' })()`
+
+  // --- 홈 ---
+  await viewport(1280)
+  await go(MOCK)
+  await waitFor(`!!document.querySelector('#query')`)
+  const d4Home = await d4Main()
+  ok(
+    '[D4] 1280 홈: main 클래스 "container container-home" · 본문 전체(화면 가로 끝까지)에 그라데이션 3겹',
+    d4Home.cls === 'container container-home' && d4Full(d4Home) && (d4Home.bg.match(/radial-gradient/g) ?? []).length === 3,
+    JSON.stringify(d4Home),
+  )
+  ok('[D4] 1280 홈: 로고 · 제목 · 검색창을 감싼 큰 둥근 바탕 상자 없음 (.home-hero 바탕 · 모서리 · 그림자 · 테두리 없음)', await ev(d4HeroPlain))
+  const d4HomeBox = await d4Box('.home')
+  ok('[D4] 1280 홈: 내용 폭 928px 그대로 · 가운데', d4HomeBox?.width === 928 && d4HomeBox.centered, JSON.stringify(d4HomeBox))
+  await shot('d4_home_1280')
+  await viewport(375)
+  await go(MOCK)
+  await waitFor(`!!document.querySelector('#query')`)
+  const d4Home375 = await d4Main()
+  const d4HomeBox375 = await d4Box('.home')
+  ok(
+    '[D4] 375 홈: 같은 클래스 · 큰 상자 없음 · 좌우 여백 14px (내용 폭 = 화면 - 28)',
+    d4Home375.cls === 'container container-home' && d4Full(d4Home375) && (await ev(d4HeroPlain)) && d4Home375.pl === '14px' && d4HomeBox375?.width === d4Home375.cw - 28,
+    JSON.stringify([d4Home375, d4HomeBox375]),
+  )
+  await noHScroll('[D4] 홈 (배경 정리 뒤)', 375)
+  await shot('d4_home_375')
+
+  // --- 추천 결과 ---
+  await viewport(1280)
+  await go(MOCK)
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  const d4Results = await d4Main()
+  ok(
+    '[D4] 1280 결과: main 클래스 "container container-wide" · 화면 가로 끝까지 흰 바탕 + 위 280px 연하늘 그라데이션',
+    d4Results.cls === 'container container-wide' && d4Full(d4Results) && d4TopTint(d4Results),
+    JSON.stringify(d4Results),
+  )
+  const d4ResultsBox = await d4Box('.results-layout')
+  ok('[D4] 1280 결과: 내용 폭 1088px(1120 - 여백 32) 그대로 · 가운데 · 현재 검색 조건 칸 있음', d4ResultsBox?.width === 1088 && d4ResultsBox.centered && (await ev(`!!document.querySelector('.results-conditions')`)),JSON.stringify(d4ResultsBox))
+  await shot('d4_results_1280')
+  await viewport(375)
+  const d4Results375 = await d4Main()
+  ok('[D4] 375 결과: 좌우 여백 14px 그대로 · 배경 그대로', d4Results375.pl === '14px' && d4Results375.pr === '14px' && d4TopTint(d4Results375), JSON.stringify(d4Results375))
+  await noHScroll('[D4] 결과 (배경 정리 뒤)', 375)
+  await shot('d4_results_375')
+
+  // --- 나만의 도서관: 로그인 전 (안내 상자) ---
+  await viewport(1280)
+  await clickText('.site-header button', '나만의 도서관')
+  await waitFor(`document.querySelector('h1')?.textContent === '내 서재' && !!document.querySelector('main .login-required')`)
+  const d4ShelfOut = await d4Main()
+  const d4ShelfBox = await d4Box('main > section')
+  ok(
+    '[D4] 1280 나만의 도서관(로그인 전): main 클래스 "container container-shelf" · 결과와 같은 배경 · 내용 폭 928px 가운데',
+    d4ShelfOut.cls === 'container container-shelf' && d4Full(d4ShelfOut) && d4TopTint(d4ShelfOut) && d4ShelfBox?.width === 928 && d4ShelfBox.centered,
+    JSON.stringify([d4ShelfOut, d4ShelfBox]),
+  )
+  await shot('d4_shelf_out_1280')
+  await viewport(375)
+  const d4ShelfOut375 = await d4Main()
+  ok('[D4] 375 나만의 도서관(로그인 전): 좌우 여백 14px · 배경 그대로', d4ShelfOut375.pl === '14px' && d4ShelfOut375.pr === '14px' && d4TopTint(d4ShelfOut375), JSON.stringify(d4ShelfOut375))
+  await noHScroll('[D4] 나만의 도서관 로그인 전', 375)
+  await shot('d4_shelf_out_375')
+
+  // --- 나만의 도서관: 로그인 후 (빈 서재 → 목록) ---
+  await viewport(1280)
+  await mockLogin()
+  await waitFor(`!!document.querySelector('.shelf-empty')`)
+  const d4ShelfEmpty = await d4Main()
+  const d4ShelfEmptyBox = await d4Box('main > section')
+  ok(
+    '[D4] 1280 나만의 도서관(빈 서재): 같은 클래스 · 배경 · 내용 폭 928px 가운데',
+    d4ShelfEmpty.cls === 'container container-shelf' && d4TopTint(d4ShelfEmpty) && d4ShelfEmptyBox?.width === 928 && d4ShelfEmptyBox.centered,
+    JSON.stringify([d4ShelfEmpty, d4ShelfEmptyBox]),
+  )
+  await shot('d4_shelf_empty_1280')
+  await viewport(375)
+  await noHScroll('[D4] 나만의 도서관 빈 서재', 375)
+  await shot('d4_shelf_empty_375')
+  await viewport(1280)
+  await clickText('.site-header button', '책 찾기')
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  await ev(`document.querySelectorAll('.card-save')[0].click(), true`)
+  await waitFor(`document.querySelectorAll('.card-save')[0]?.textContent === '♥ 내 서재에 담김'`)
+  await clickText('.site-header button', '나만의 도서관')
+  await waitFor(`document.querySelectorAll('.shelf-row').length === 1`)
+  const d4ShelfList = await d4Main()
+  const d4ShelfListBox = await d4Box('main > section')
+  ok(
+    '[D4] 1280 나만의 도서관(목록 1권): 같은 클래스 · 배경 · 내용 폭 928px 가운데',
+    d4ShelfList.cls === 'container container-shelf' && d4TopTint(d4ShelfList) && d4ShelfListBox?.width === 928 && d4ShelfListBox.centered,
+    JSON.stringify([d4ShelfList, d4ShelfListBox]),
+  )
+  await shot('d4_shelf_list_1280')
+  await viewport(375)
+  await noHScroll('[D4] 나만의 도서관 목록', 375)
+  await shot('d4_shelf_list_375')
+  await viewport(1280)
+
+  // --- 범위 밖 화면은 그대로 (상세 · 내 정보) ---
+  await clickText('.shelf-row button', '상세 보기')
+  await waitFor(`!!document.querySelector('.detail-title')`)
+  const d4DetailCls = await ev(`document.querySelector('main').className`)
+  await clickText('.site-header button', '[샘플] 독자님')
+  await waitFor(`!!document.querySelector('.myinfo')`)
+  const d4MyInfoCls = await ev(`document.querySelector('main').className`)
+  ok('[D4] 범위 밖 화면: 상세 · 내 정보의 main 클래스는 "container" 하나 그대로', d4DetailCls === 'container' && d4MyInfoCls === 'container', JSON.stringify([d4DetailCls, d4MyInfoCls]))
+  await clickText('.site-header button', '로그아웃')
+  await waitFor(headerIs(LOGGED_OUT))
+
+  // =====================================================================
   // 구글 로그인 L2 (5단계에서 새로 추가. 위의 기존 점검은 그대로)
   //   - 가짜(mock)에서는 구글 사용 여부가 항상 false → 버튼 없음
   //   - 구글에서 돌아온 뒤의 처리(?google=ok|failed)는 주소만 바꿔서 확인 (진짜 구글에 가지 않음)
