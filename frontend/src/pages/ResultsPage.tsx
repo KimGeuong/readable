@@ -21,14 +21,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, getAvailability, recommend, recommendMore } from '../api/index.ts'
 import { BookCard } from '../components/BookCard.tsx'
-import { HomepageLink } from '../components/HomepageLink.tsx'
 import { EmptyState } from '../components/status/EmptyState.tsx'
 import { ErrorState } from '../components/status/ErrorState.tsx'
 import { LoadingState } from '../components/status/LoadingState.tsx'
+import { AI_RECOMMEND_NOTE } from '../constants/notices.ts'
 import { countSelected, selectedLabels } from '../constants/preferences.ts'
 import { useApi } from '../hooks/useApi.ts'
 import type { AvailabilityItem, RecommendRequest, RecommendResponse, RecommendedBook } from '../types/api.ts'
-import { LOAN_LIBRARY, LOAN_NOTE } from '../utils/availability.ts'
 import { toUserMessage } from '../utils/errorMessage.ts'
 import { summarizeAnswers } from '../utils/preferenceRules.ts'
 
@@ -304,10 +303,9 @@ export function ResultsPage({
                   />
                 ))}
               </ol>
-              {/* L10: 카드 밖에 한 번만 (카드 전체가 버튼이라 링크를 안에 넣을 수 없음) */}
-              <p className="loan-note">
-                {LOAN_NOTE} <HomepageLink url={LOAN_LIBRARY.homepage} label={LOAN_LIBRARY.name} />
-              </p>
+              {/* L10: 카드 밖에 한 번만 (카드 전체가 버튼이라 링크를 안에 넣을 수 없음)
+                  D4 (PM 12/04): 대출 안내 · 마포중앙도서관 링크는 꼬리말로 옮기고, 이 자리는 AI 추천 안내 (PM 원문 그대로) */}
+              <p className="ai-note">{AI_RECOMMEND_NOTE}</p>
             </>
           )}
 

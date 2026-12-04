@@ -43,6 +43,17 @@ const OUT = join(FRONTEND, 'ui-check-output')
 const REAL = process.env.UI_CHECK_URL ?? 'http://localhost:5173/'
 const MOCK_PORT = Number(process.env.UI_CHECK_MOCK_PORT ?? 5175)
 const MOCK = `http://localhost:${MOCK_PORT}/`
+// D4 4단계: PM 원문 (12/04 16:20 "AI 윤리 안내 문구"). 화면 코드의 상수(constants/notices.ts)를 가져오지 않고 따로 적음
+//   → 화면 쪽 문구가 한 글자라도 바뀌면 점검이 FAIL
+const PM_AI_NOTE =
+  '마포중앙도서관의 저이용 장서를 중심으로, 입력하신 취향에 맞는 책을 AI로 추천합니다. 취향 적합도를 우선하고 예측 수요를 보조적으로 고려하며 추천 결과가 실제 독서 만족도나 미래 대출량을 보장하지는 않습니다.'
+const PM_FOOTER_NOTE =
+  '읽어볼래는 청년취업사관학교 새싹 1차 교육 프로젝트로 제작된 서비스이며, 마포중앙도서관의 공식 서비스가 아닙니다. 대출 가능 여부는 조회 시점에 따라 달라질 수 있으며, 실제 대출 및 예약은 해당 도서관에서 확인해 주세요.'
+const MAPO_HOME = 'https://mplib.mapo.go.kr/mcl/index.do' // 마포중앙도서관 공식 홈페이지 (L10 과 같은 주소)
+/** 꼬리말 가운데 줄 전체 글자 = PM 문장 + 링크 글자(HomepageLink: "○○ 홈페이지" + " ↗" + 낭독기용 " (새 탭에서 열림)") */
+const PM_FOOTER_LINE = `${PM_FOOTER_NOTE} 마포중앙도서관 홈페이지 ↗ (새 탭에서 열림)`
+const FOOTER_FIRST = '© 읽어볼래 · 취향으로 발견하는 도서 추천'
+const FOOTER_FONT = "본 서비스에는 ㈜여기어때컴퍼니가 제공한 '여기어때 잘난체 2'이 적용되어 있습니다."
 const CDP_PORT = Number(process.env.UI_CHECK_CDP_PORT ?? 9333)
 const isWindows = process.platform === 'win32'
 
@@ -350,13 +361,19 @@ try {
     '[D3] 로그인 전: 탭 "나만의 도서관"에 권수 배지 없음 · 회원 메뉴에 "책 찾기" · "내 서재" 버튼 없음',
     await ev(`!document.querySelector('.site-tab .site-count') && JSON.stringify([...document.querySelectorAll('.site-nav button')].map(b => b.textContent)) === JSON.stringify(['로그인', '회원가입'])`),
   )
+  // D4 허락분(12/04, 표 B1 — 뜻 변경, 김경 결정): PM 이 꼬리말에 운영 주체 안내 + 마포중앙도서관 링크를 넣으라고 해서 12/02 결정을 바꿈
+  //   머리말 · 탭: 지금 그대로 링크 · "마포" 없음 / 꼬리말: 링크는 정확히 1개 = 공식 홈페이지 · 전화 · 주소 없음 · "공식 서비스가 아닙니다" 문장 있음
+  //   (원래 목적 "도서관 공식 사이트로 오해하지 않게"는 새 문장이 직접 밝힘)
   ok(
-    '[D1] 로고 = "읽어볼래?" 이미지(꾸밈 alt="") + 낭독기 글자, 마포 로고 · 도서관 링크 · 주소 없음',
-    await ev(`(() => { const img = document.querySelector('.site-header .brand img'); const chrome = [...document.querySelectorAll('.site-header, .site-tabs, .site-footer')]
+    '[D1] 로고 = "읽어볼래?" 이미지(꾸밈 alt="") + 낭독기 글자, 마포 로고 · 주소 없음 · 머리말엔 도서관 링크 없음 (D4: 꼬리말 링크는 공식 홈페이지 1개 + "공식 서비스가 아닙니다")',
+    await ev(`(() => { const img = document.querySelector('.site-header .brand img'); const chrome = [...document.querySelectorAll('.site-header, .site-tabs')]
+      const foot = document.querySelector('.site-footer'), links = [...foot.querySelectorAll('a')]
       return !!img && img.getAttribute('src') === '/readable_logo.svg' && img.getAttribute('alt') === '' && img.complete && img.naturalWidth > 0 // D2 허락분(12/03): 새 로고 SVG 경로 · SVG 는 고정 픽셀 폭이 없어 "불러와짐(폭 > 0)"만
         && document.querySelector('.site-header .brand').getAttribute('aria-label') === '읽어볼래 처음 화면으로'
         && document.querySelectorAll('.site-header img').length === 1 && ![...document.images].some(i => /mapo|마포/i.test(i.alt + i.src))
-        && chrome.every(el => el.querySelectorAll('a').length === 0) && !chrome.some(el => /mapo|마포|전화|성산로/i.test(el.textContent)) })()`),
+        && chrome.every(el => el.querySelectorAll('a').length === 0) && !chrome.some(el => /mapo|마포|전화|성산로/i.test(el.textContent))
+        && links.length === 1 && links[0].getAttribute('href') === ${JSON.stringify(MAPO_HOME)} && !/전화|성산로/.test(foot.textContent)
+        && foot.textContent.includes('마포중앙도서관의 공식 서비스가 아닙니다') })()`),
   )
   ok(
     '[D1] 파비콘 = 시안의 파란 책 아이콘 PNG (Vite 기본 로고 favicon.svg 없음)',
@@ -384,10 +401,10 @@ try {
     await ev(`(() => { const hero = document.querySelector('.home-hero'); const s = [...hero.querySelectorAll('.home-slogan')]
       return s.length === 1 && s[0].textContent === '잠들어 있던 책에 새로운 독자를 연결하다.' && !hero.querySelector('.home-desc') && !/책 제목을 몰라도|최대 5권/.test(hero.textContent) })()`),
   )
+  // D4 허락분(12/04, 표 A6): 꼬리말이 3줄(가운데 운영 주체 안내 추가)이 되어 → 출처 줄은 "마지막 줄"로, 3줄 전체를 글자 그대로 비교 (출처 문장 확인 뜻 그대로)
   ok(
-    '[D2] 꼬리말 둘째 줄 = 폰트 출처 표기 문장 (PM 요청)',
-    JSON.stringify(await texts('.site-footer p')) ===
-      JSON.stringify(['© 읽어볼래 · 취향으로 발견하는 도서 추천', "본 서비스에는 ㈜여기어때컴퍼니가 제공한 '여기어때 잘난체 2'이 적용되어 있습니다."]),
+    '[D2] 꼬리말 마지막 줄 = 폰트 출처 표기 문장 (PM 요청) · D4: 3줄 = 첫 줄 · 운영 주체 안내(PM 원문) + 링크 · 출처',
+    JSON.stringify(await texts('.site-footer p')) === JSON.stringify([FOOTER_FIRST, PM_FOOTER_LINE, FOOTER_FONT]),
     JSON.stringify(await texts('.site-footer p')),
   )
   // D3 허락분(12/03, 표 B1 · A4): 탭 "추천도서"와 "아직 추천받은 책이 없어요…" 안내가 없어져 그 점검 2개(안내 · 안내 사라짐)를 지움
@@ -2042,8 +2059,8 @@ try {
   // ===== L10: 대출 상태 (새로 추가. 위의 기존 점검은 그대로) =====
   //   mock: [샘플] 책마다 고정한 가짜 상태 + ?mock_loan=slow · unknown · stale · fail 로 대출 조회만 바꿔 봄
   //   real: [샘플] 책은 정보나루를 부르지 않아 "상태 확인 불가" + 응답만 바꿔치기해서 4가지 · 실패 확인 (백엔드 · DB 는 그대로)
-  const L10_NOTE = '대출 상태는 정보나루의 전날 기준 자료예요. 실제 대출 가능 여부는 도서관 홈페이지에서 확인해 주세요.'
-  const L10_HOME = 'https://mplib.mapo.go.kr/mcl/index.do'
+  // D4 허락분(12/04, 표 A1 · A2): 카드 아래 대출 안내(L10_NOTE) · 링크 → 그 자리는 AI 추천 안내, 대출 안내 · 링크는 꼬리말 (PM 원문, 맨 위 PM_* 상수)
+  const L10_HOME = MAPO_HOME
   /** 카드마다 {제목, 대출 줄 글자, data-status} */
   const loanCards = () =>
     ev(`[...document.querySelectorAll('.card')].map(c => { const l = c.querySelector('.card-loan'); return { title: c.querySelector('.card-title').textContent, loan: l?.textContent ?? null, status: l?.dataset.status ?? null } })`)
@@ -2068,11 +2085,19 @@ try {
     JSON.stringify(l10Mock),
   )
   ok('[L10] 기존 "소장 도서관 n곳" 글자는 그대로', (await texts('.card-meta')).every((m) => /^소장 도서관 \d+곳$/.test(m)))
-  const l10Note = await ev(`(() => { const p = [...document.querySelectorAll('.loan-note')]; const a = p[0]?.querySelector('a'); return { count: p.length, text: p[0]?.textContent ?? '', href: a?.getAttribute('href'), target: a?.target, rel: a?.rel, inCard: !!document.querySelector('.card .loan-note, .card a') } })()`)
-  ok('[L10] 카드 아래 안내 문구 한 번 (PM 문구 그대로)', l10Note.count === 1 && l10Note.text.includes(L10_NOTE), JSON.stringify(l10Note.text))
+  // D4 허락분(12/04, 표 A1): 카드 아래 안내 = AI 추천 안내 한 번 (PM 원문 그대로) · 대출 안내 문장은 꼬리말 가운데 줄 (옛 .loan-note 없음)
+  // D4 허락분(12/04, 표 A2): 링크 확인(주소 · 새 탭 · rel · 카드 밖)은 그대로, 위치만 꼬리말로
+  const l10Note = await ev(`(() => { const p = [...document.querySelectorAll('main .ai-note')]; const a = [...document.querySelectorAll('.site-footer a')]
+    return { count: p.length, text: p[0]?.textContent ?? '', foot: document.querySelector('.site-footer-notice')?.textContent ?? '', old: !!document.querySelector('.loan-note'),
+      links: a.length, href: a[0]?.getAttribute('href'), target: a[0]?.target, rel: a[0]?.rel, linkText: a[0]?.textContent ?? '', inCard: !!document.querySelector('.card .ai-note, .card a') } })()`)
   ok(
-    '[L10] 도서관 홈페이지 링크: 마포중앙도서관 공식 주소 · 새 탭 · noopener noreferrer · 카드(버튼) 밖',
-    l10Note.href === L10_HOME && l10Note.target === '_blank' && l10Note.rel === 'noopener noreferrer' && l10Note.text.includes('마포중앙도서관 홈페이지') && !l10Note.inCard,
+    '[L10] 카드 아래 안내 문구 한 번 (PM 문구 그대로) — D4: AI 추천 안내 · 대출 안내는 꼬리말',
+    l10Note.count === 1 && l10Note.text === PM_AI_NOTE && l10Note.foot.startsWith(PM_FOOTER_NOTE) && !l10Note.old,
+    JSON.stringify(l10Note),
+  )
+  ok(
+    '[L10] 도서관 홈페이지 링크: 마포중앙도서관 공식 주소 · 새 탭 · noopener noreferrer · 카드(버튼) 밖 — D4: 꼬리말에 1개',
+    l10Note.links === 1 && l10Note.href === L10_HOME && l10Note.target === '_blank' && l10Note.rel === 'noopener noreferrer' && l10Note.linkText.includes('마포중앙도서관 홈페이지') && !l10Note.inCard,
     JSON.stringify(l10Note),
   )
   ok('[L10] 카드 안에는 여전히 버튼 · 링크 없음', await ev(`document.querySelectorAll('.card button, .card a').length === 0`))
@@ -2127,9 +2152,10 @@ try {
   await viewport(375, 812)
   await loanSearch(MOCK)
   await noHScroll('[L10] 대출 줄 · 안내 문구가 있는 결과', 375)
+  // D4 허락분(12/04, 표 A3): 안내 문구 선택자 .loan-note → main .ai-note (화면 안 확인 그대로)
   ok(
     '[L10] 375px: 대출 줄은 카드 안, 안내 문구는 화면 안',
-    await ev(`[...document.querySelectorAll('.card')].every(c => { const box = c.getBoundingClientRect(); const r = c.querySelector('.card-loan').getBoundingClientRect(); return r.left >= box.left - 0.5 && r.right <= box.right + 0.5 }) && document.querySelector('.loan-note').getBoundingClientRect().right <= 375`),
+    await ev(`[...document.querySelectorAll('.card')].every(c => { const box = c.getBoundingClientRect(); const r = c.querySelector('.card-loan').getBoundingClientRect(); return r.left >= box.left - 0.5 && r.right <= box.right + 0.5 }) && document.querySelector('main .ai-note').getBoundingClientRect().right <= 375`),
   )
   await shot('L10_loan_375')
   await viewport(1280, 900)
@@ -2236,7 +2262,8 @@ try {
   ok('[L11.1] mock_more=few: 첫 추천 5권', await moreSearch(MOCK + '?mock_more=few', 5))
   const r1 = await roundView()
   ok('[L11.1] 카드 아래 "같은 취향으로 다른 책 보기 (남은 3번)" · 1번째는 "n번째 추천" 없음', r1.button === '같은 취향으로 다른 책 보기 (남은 3번)' && r1.round === null, JSON.stringify(r1))
-  ok('[L11.1] 버튼은 카드 목록 · 대출 안내 아래 (카드 안이 아님)', await ev(`(() => { const b = document.querySelector('${MORE_BTN}'); const note = document.querySelector('.loan-note'); return !b.closest('.card') && (note.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 })()`))
+  // D4 허락분(12/04, 표 A4): 카드 아래 안내가 AI 추천 안내(.ai-note)로 바뀜 → 선택자만 (순서 확인 그대로)
+  ok('[L11.1] 버튼은 카드 목록 · 대출 안내 아래 (카드 안이 아님)', await ev(`(() => { const b = document.querySelector('${MORE_BTN}'); const note = document.querySelector('main .ai-note'); return !b.closest('.card') && (note.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 })()`))
   await ev(`window.scrollTo(0, document.body.scrollHeight), true`)
   ok('[L11.1] 누르면 새 5권으로 바뀜', await pressMore())
   const r2 = await roundView()
@@ -3268,7 +3295,8 @@ try {
       scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
       const f = document.querySelector('.recent-fab').getBoundingClientRect()
       const hit = (r) => r.width > 0 && r.height > 0 && !(r.right <= f.left || f.right <= r.left || r.bottom <= f.top || f.bottom <= r.top)
-      const els = [...document.querySelectorAll('main button, main a, .loan-note, .site-header button')]
+      // D4 허락분(12/04, 표 A5): 카드 아래 안내 선택자 .loan-note → .ai-note (홈 AI 안내도 함께 걸림. 꼬리말 링크는 아래 꼬리말 글자 확인에 들어감)
+      const els = [...document.querySelectorAll('main button, main a, .ai-note, .site-header button')]
       const bad = els.filter(e => hit(e.getBoundingClientRect())).map(e => e.className || e.tagName)
       const range = document.createRange()
       // D2 허락분(12/03): 꼬리말이 두 줄이 되어 첫 줄만 → 모든 줄(p)을 확인
@@ -3393,14 +3421,14 @@ try {
   // ----- 겹침 (페이지 끝) · 375px -----
   await go(MOCK)
   await search('모험', 'question')
-  await waitFor(`document.querySelectorAll('.card').length === 3 && !!document.querySelector('.loan-note')`)
+  await waitFor(`document.querySelectorAll('.card').length === 3 && !!document.querySelector('main .ai-note')`) // D4 허락분(12/04, 표 A5): 선택자만
   ok('[L11.3] 1280 결과 화면 끝: 둥근 버튼이 ♡ · 버튼 · 링크 · 대출 안내 · 꼬리말 글자를 가리지 않음', (await fabOverlaps()) === '[]', await fabOverlaps())
   await openCard(0)
   ok('[L11.3] 1280 상세 화면 끝: 둥근 버튼이 아무것도 가리지 않음', (await fabOverlaps()) === '[]', await fabOverlaps())
   await viewport(375, 812)
   ok('[L11.3] 375 상세 화면 끝: 둥근 버튼이 아무것도 가리지 않음', (await fabOverlaps()) === '[]', await fabOverlaps())
   await backToCards()
-  await waitFor(`!!document.querySelector('.loan-note')`)
+  await waitFor(`!!document.querySelector('main .ai-note')`) // D4 허락분(12/04, 표 A5): 선택자만
   ok('[L11.3] 375 결과 화면 끝: 둥근 버튼이 ♡ · 버튼 · 링크 · 대출 안내 · 꼬리말 글자를 가리지 않음', (await fabOverlaps()) === '[]', await fabOverlaps())
   ok('[L11.3] 375: 둥근 버튼은 화면 안 · 누를 크기(44px 이상)', await ev(`(() => { const r = ${fabSel}.getBoundingClientRect(); return r.left >= 0 && r.right <= 375 && r.width >= 44 && r.height >= 44 })()`))
   await noHScroll('[L11.3] 결과 + 둥근 버튼', 375)
@@ -3999,6 +4027,107 @@ try {
   )
   await clickText('.site-header button', '로그아웃')
   await waitFor(headerIs(LOGGED_OUT))
+
+  // =====================================================================
+  // D4 4단계: 안내 문구 — AI 추천 안내(홈 · 결과) · 꼬리말 3줄 + 마포중앙도서관 링크 (mock, 새로 추가)
+  //   - 문구는 맨 위 PM_* 상수(PM 원문을 따로 적은 것)와 글자 그대로 비교
+  //   - 링크색 대비는 화면에서 계산한 색으로 WCAG 식 그대로 (어두운 꼬리말 · 로그인 흰 꼬리말 둘 다 4.5:1 이상)
+  // =====================================================================
+  /** 꼬리말: 3줄 글자 그대로 · 링크 1개 = 공식 주소 · 새 탭 · noopener noreferrer · 낭독기용 "(새 탭에서 열림)" · 가운데 줄 안 */
+  const d4FootOk = `(() => { const t = [...document.querySelectorAll('.site-footer p')].map(p => p.textContent.trim()); const a = [...document.querySelectorAll('.site-footer a')]
+    return JSON.stringify(t) === ${JSON.stringify(JSON.stringify([FOOTER_FIRST, PM_FOOTER_LINE, FOOTER_FONT]))} && a.length === 1 && a[0].getAttribute('href') === ${JSON.stringify(MAPO_HOME)}
+      && a[0].target === '_blank' && a[0].rel === 'noopener noreferrer' && a[0].querySelector('.visually-hidden')?.textContent === ' (새 탭에서 열림)' && !!a[0].closest('.site-footer-notice') })()`
+  /** 꼬리말 링크 글자색 ↔ 꼬리말 바탕 대비 (WCAG 상대 밝기 식) · 밑줄 */
+  const d4LinkContrast = `(() => { const a = document.querySelector('.site-footer a'), f = document.querySelector('.site-footer')
+    const lum = (c) => { const [r, g, b] = c.match(/\\d+(\\.\\d+)?/g).slice(0, 3).map(Number).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+    const color = getComputedStyle(a).color, bg = getComputedStyle(f).backgroundColor, x = lum(color), y = lum(bg)
+    return { ratio: Math.round(((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)) * 100) / 100, underline: getComputedStyle(a).textDecorationLine.includes('underline'), color, bg } })()`
+  /** 요소들이 화면(375) 안에 있고 넘치지 않는지 */
+  const d4Inside375 = (sels) =>
+    ev(`${JSON.stringify(sels)}.every(s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= 375 && e.scrollWidth <= e.clientWidth })`)
+
+  // --- 홈 1280 ---
+  await viewport(1280)
+  await go(MOCK)
+  await waitFor(`!!document.querySelector('#query')`)
+  const d4HomeNote = await ev(`(() => { const n = [...document.querySelectorAll('main .ai-note')], s = document.querySelector('.home-steps'), r = n[0]?.getBoundingClientRect(), cw = document.documentElement.clientWidth
+    return { count: n.length, text: n[0]?.textContent ?? '', home: !!n[0]?.classList.contains('home-ai-note'),
+      afterSteps: !!s && !!n[0] && (s.compareDocumentPosition(n[0]) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && r.top >= s.getBoundingClientRect().bottom,
+      outside: !!n[0] && !n[0].closest('.home-hero, form, .home-steps'), centered: !!r && Math.abs(r.left - (cw - r.right)) <= 1, color: n[0] ? getComputedStyle(n[0]).color : '' } })()`)
+  ok('[D4] 홈: AI 추천 안내 한 번 = PM 원문 글자 그대로', d4HomeNote.count === 1 && d4HomeNote.text === PM_AI_NOTE, JSON.stringify(d4HomeNote.text))
+  ok(
+    '[D4] 홈: 안내 자리 = 3단계 안내 아래 · 가운데 · 회색(--muted) · 검색 상자 · 칩 · 3단계 안내 밖 (김경 결정 12/04)',
+    d4HomeNote.home && d4HomeNote.afterSteps && d4HomeNote.outside && d4HomeNote.centered && d4HomeNote.color === 'rgb(95, 107, 116)',
+    JSON.stringify(d4HomeNote),
+  )
+  ok('[D4] 홈: 꼬리말 3줄 글자 그대로(가운데 줄 = PM 원문 + 링크) · 링크 1개(공식 주소 · 새 탭 · noopener noreferrer · 낭독기 "새 탭에서 열림")', await ev(d4FootOk))
+  const d4DarkLink = await ev(d4LinkContrast)
+  ok('[D4] 어두운 꼬리말(#333): 링크색 대비 4.5:1 이상 · 밑줄 (지금 링크색 #0a5ad4 는 2.06:1 이라 안 씀)', d4DarkLink.ratio >= 4.5 && d4DarkLink.underline && d4DarkLink.bg === 'rgb(51, 51, 51)', JSON.stringify(d4DarkLink))
+  await shot('d4_notice_home_1280')
+
+  // --- 결과 1280 ---
+  await search('모험', 'question')
+  await waitFor(`document.querySelectorAll('.card').length === 3`)
+  ok(
+    '[D4] 결과: 카드 목록 바로 아래 AI 추천 안내 한 번 = PM 원문 글자 그대로 · 옛 대출 안내(.loan-note · "전날 기준") 없음',
+    await ev(`(() => { const n = [...document.querySelectorAll('main .ai-note')]; return n.length === 1 && n[0].textContent === ${JSON.stringify(PM_AI_NOTE)}
+      && n[0].previousElementSibling?.classList.contains('card-list') && !document.querySelector('.loan-note') && !document.querySelector('main').textContent.includes('전날 기준') })()`),
+  )
+  await shot('d4_notice_results_1280')
+
+  // --- 모든 화면에 같은 꼬리말 (결과 · 상세 · 추가 질문 · 나만의 도서관 · 로그인 · 회원가입 · 내 정보) ---
+  const d4FootBad = []
+  const d4FootAt = async (name) => {
+    if (!(await ev(d4FootOk))) d4FootBad.push(name)
+  }
+  await d4FootAt('결과')
+  await openCard(0)
+  await d4FootAt('상세')
+  await clickText('.site-header button', '나만의 도서관')
+  await waitFor(`document.querySelector('h1')?.textContent === '내 서재'`)
+  await d4FootAt('나만의 도서관')
+  await clickText('.site-header button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  await d4FootAt('로그인')
+  const d4WhiteLink = await ev(d4LinkContrast)
+  await clickText('.auth-switch button', '회원가입')
+  await waitFor(`document.querySelector('h1')?.textContent === '회원가입'`)
+  await d4FootAt('회원가입')
+  await go(MOCK)
+  await setValue('#query', '모험')
+  await ev(`document.querySelector('.searchbox button.primary').click(), true`)
+  await waitFor(`!!document.querySelector('.clarify-question')`, 9000)
+  await d4FootAt('추가 질문')
+  await go(MOCK)
+  await mockLogin()
+  await waitFor(headerIs(loggedIn(0)))
+  await clickText('.site-header button', '[샘플] 독자님')
+  await waitFor(`!!document.querySelector('.myinfo')`)
+  await d4FootAt('내 정보')
+  await clickText('.site-header button', '로그아웃')
+  await waitFor(headerIs(LOGGED_OUT))
+  ok('[D4] 모든 화면(결과 · 상세 · 나만의 도서관 · 로그인 · 회원가입 · 추가 질문 · 내 정보)에 같은 꼬리말 3줄 · 링크', d4FootBad.length === 0, JSON.stringify(d4FootBad))
+  ok(
+    '[D4] 로그인 흰 꼬리말: 링크색 대비 4.5:1 이상 · 밑줄 (흰 바탕용 --link)',
+    d4WhiteLink.ratio >= 4.5 && d4WhiteLink.underline && d4WhiteLink.bg === 'rgb(255, 255, 255)',
+    JSON.stringify(d4WhiteLink),
+  )
+
+  // --- 375 (홈 · 로그인): 넘침 없음 · 최근 본 책 버튼이 안내 · 꼬리말을 가리지 않음 ---
+  await viewport(375, 812)
+  await go(MOCK)
+  await waitFor(`!!document.querySelector('#query')`)
+  ok('[D4] 375 홈: AI 안내 · 꼬리말 가운데 줄 · 링크가 화면 안 (넘침 없음)', await d4Inside375(['.home-ai-note', '.site-footer-notice', '.site-footer a']))
+  await noHScroll('[D4] 안내 문구가 있는 홈', 375)
+  ok('[D4] 375 홈 끝: 최근 본 책 버튼이 AI 안내 · 버튼 · 꼬리말 글자를 가리지 않음', (await fabOverlaps()) === '[]', await fabOverlaps())
+  await shot('d4_notice_home_375')
+  await clickText('.site-header button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  ok('[D4] 375 로그인: 꼬리말 가운데 줄 · 링크가 화면 안 (넘침 없음)', await d4Inside375(['.site-footer-notice', '.site-footer a']))
+  await noHScroll('[D4] 꼬리말 3줄 로그인', 375)
+  ok('[D4] 375 로그인 끝: 최근 본 책 버튼이 버튼 · 꼬리말 글자를 가리지 않음', (await fabOverlaps()) === '[]', await fabOverlaps())
+  await shot('d4_notice_login_375')
+  await viewport(1280)
 
   // =====================================================================
   // 구글 로그인 L2 (5단계에서 새로 추가. 위의 기존 점검은 그대로)

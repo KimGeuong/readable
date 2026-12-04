@@ -27,6 +27,9 @@
   --top-tint: #f3f8fd; /* D4 (PM 12/04): 결과 · 나만의 도서관 위쪽 연하늘 (아래로 갈수록 흰색) */
   --footer-bg: #333333; /* 푸터 어두운 띠 */
   --footer-text: #bdbdbd; /* 푸터 글자 (#333 위 대비 7:1 이상) */
+  /* D4: 푸터 링크 (#333 위 대비 7.39:1). 지금 링크색 #0a5ad4 는 #333 위 2.06:1 이라 못 씀
+     → 한 색으로는 어두운 띠 · 흰 바탕 둘 다 4.5:1 이 안 되므로, 로그인 · 회원가입의 흰 꼬리말은 --link 로 바꿈 (.app-auth) */
+  --footer-link: #9fcce9;
   --available: #0f7a4b; /* "대출 가능"만 초록 (시안 배지 색. 다른 상태는 회색) */
   --available-bg: #e6f4ec;
 
@@ -247,6 +250,20 @@ a {
 /* D2: 폰트 출처 표기 줄 (조금 작은 글씨. 색은 같은 #bdbdbd 라 어두운 띠 위 대비 7:1 이상 그대로) */
 .site-footer .site-footer-font {
   font-size: 0.78rem;
+}
+
+/* D4: 가운데 줄 = 운영 주체 · 대출 안내 + 마포중앙도서관 홈페이지 링크 (긴 문장이라 조금 작게, 좁은 화면에서는 줄바꿈) */
+.site-footer .site-footer-notice {
+  font-size: 0.8rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+/* 링크: 색만으로 알리지 않게 밑줄도 (D4, 김경 결정 12/04) */
+.site-footer a {
+  color: var(--footer-link);
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 .muted {
@@ -904,8 +921,10 @@ button.primary:disabled {
   font-weight: 700;
 }
 
-/* L10: 결과 카드 목록 아래 안내 (카드 밖, 한 번만) */
-.loan-note {
+/* L10: 결과 카드 목록 아래 안내 (카드 밖, 한 번만)
+   D4 (PM 12/04): 대출 안내(.loan-note) → AI 추천 안내(.ai-note). 모양(작은 회색 글씨)은 그대로, 링크는 꼬리말로 옮김
+   홈에서도 같은 클래스 + .home-ai-note (3단계 안내 아래 가운데) */
+.ai-note {
   margin: 14px 2px 0;
   color: var(--muted);
   font-size: 0.82rem;
@@ -913,9 +932,10 @@ button.primary:disabled {
   overflow-wrap: anywhere;
 }
 
-.loan-note a {
-  color: var(--link);
-  font-weight: 700;
+.home-ai-note {
+  max-width: 640px;
+  margin: 20px auto 0;
+  text-align: center;
 }
 
 /* ---------- L11.1: 같은 취향으로 다른 책 보기 (시안의 결과 아래 가운데 "더 보기" 자리 · 모양) ---------- */
@@ -2687,10 +2707,12 @@ button.primary.auth-submit {
   margin: 0;
 }
 
-/* 꼬리말도 흰 바탕 (문구 · 폰트 출처 줄 그대로). 글자색 --muted = 흰 바탕 대비 5.47:1 */
+/* 꼬리말도 흰 바탕 (문구 · 폰트 출처 줄 그대로). 글자색 --muted = 흰 바탕 대비 5.47:1
+   D4 4단계: 링크색도 흰 바탕용 --link (#0a5ad4, 흰 바탕 대비 6.13:1) */
 .app-auth .site-footer {
   background: var(--bg);
   --footer-text: var(--muted);
+  --footer-link: var(--link);
 }
 
 @media (max-width: 550px) {

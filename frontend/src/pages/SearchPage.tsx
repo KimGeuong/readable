@@ -20,6 +20,7 @@
 //   입력칸 아래 작은 안내 "Enter로 추천받기 · Shift+Enter 줄바꿈" (aria-describedby 로 화면 낭독기도 읽음)
 import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { PreferenceTags } from '../components/PreferenceTags.tsx'
+import { AI_RECOMMEND_NOTE } from '../constants/notices.ts'
 import { countSelected } from '../constants/preferences.ts'
 import { EXAMPLE_QUERIES } from '../constants/examples.ts'
 import type { PreferenceKey, Preferences, RecommendRequest } from '../types/api.ts'
@@ -188,6 +189,9 @@ export function SearchPage({ initial, onSearch, preferences, onRemovePreference,
           ))}
         </ol>
       </section>
+
+      {/* D4 (PM 12/04): AI 추천 안내 (PM 원문 그대로). 자리는 3단계 안내 아래 작은 회색 글씨 (김경 결정 12/04, 검색 상자 · 칩 배치는 그대로) */}
+      <p className="ai-note home-ai-note">{AI_RECOMMEND_NOTE}</p>
     </section>
   )
 }

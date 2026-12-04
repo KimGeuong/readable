@@ -21,8 +21,7 @@ export const LOAN_LIBRARY = {
   homepage: 'https://mplib.mapo.go.kr/mcl/index.do',
 }
 
-/** 결과 카드 아래 안내 문장 (PM 노션 문구 그대로 포함) */
-export const LOAN_NOTE = '대출 상태는 정보나루의 전날 기준 자료예요. 실제 대출 가능 여부는 도서관 홈페이지에서 확인해 주세요.'
+// (L10 의 결과 카드 아래 안내 LOAN_NOTE 는 D4 4단계에서 없앰: 그 자리는 AI 추천 안내, 대출 안내는 꼬리말 문구로 — constants/notices.ts)
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000 // 한국 시간 = UTC + 9시간 (서머타임 없음)
 
