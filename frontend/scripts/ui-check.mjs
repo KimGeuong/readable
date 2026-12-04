@@ -2824,7 +2824,8 @@ try {
   // D2 2단계 새 점검: 375px 회원가입 · 로그인 카드 로고 (높이 40px 그대로, 카드 밖으로 넘치지 않음) + 사진
   const authFits = `(() => { const i = document.querySelector('.auth-card .auth-logo').getBoundingClientRect(); const c = document.querySelector('.auth-card').getBoundingClientRect(); return Math.round(i.height) === 40 && i.left >= c.left && i.right <= c.right })()`
   ok('[D2] 375px 회원가입 카드: 새 로고 높이 40px, 카드 안', await ev(authFits))
-  await clickText('.site-header button', '로그인')
+  // D4 허락분(12/04, 표 A7): 회원가입 화면에 머리말이 없어짐 → 화면 안 "이미 계정이 있으신가요? 로그인" 버튼으로 (로그인 화면으로 가는 뜻 그대로)
+  await clickText('.auth-switch button', '로그인')
   await waitFor(`document.querySelector('h1')?.textContent === '로그인'`)
   await noHScroll('[D2] 로그인 화면 (새 로고)', 375)
   ok('[D2] 375px 로그인 카드: 새 로고 높이 40px, 카드 안', await ev(authFits))
@@ -3888,6 +3889,118 @@ try {
   await waitFor(headerIs(LOGGED_OUT))
 
   // =====================================================================
+  // D4 3단계: 로그인 · 회원가입 = 머리말 없는 흰 화면 + 로고 버튼 (mock, 새로 추가)
+  //   - 머리말은 그리지 않음 (CSS 숨김이 아님) · 내 정보에는 머리말 그대로
+  //   - 머리말이 없어도 남아야 할 것: 가짜 데이터 안내 띠 · 화면 위 알림 · 최근 본 책 버튼 · 꼬리말 출처 줄
+  // =====================================================================
+  const D4_HOME_NAME = '읽어볼래 처음 화면으로'
+  /** 로그인 · 회원가입 화면 모양: 머리말 · 클래스 · 흰 바탕 · 카드 모양 없음 · 위 여백 · 폼 폭 · 로고 버튼 · 흰 꼬리말 */
+  const d4Auth = () =>
+    ev(`(() => { const app = document.querySelector('.app'), main = document.querySelector('main'), card = document.querySelector('.auth-card'), page = document.querySelector('.auth-page')
+      const cs = getComputedStyle(card), foot = document.querySelector('.site-footer'), fs = getComputedStyle(foot), btn = document.querySelector('.auth-home-link'), img = btn?.querySelector('img')
+      return { header: !!document.querySelector('.site-header'), appCls: app.className, mainCls: main.className,
+        appBg: getComputedStyle(app).backgroundColor, mainBg: getComputedStyle(main).backgroundColor,
+        card: [cs.backgroundColor, cs.borderTopWidth, cs.borderRadius, cs.boxShadow].join(' | '), cardW: Math.round(card.getBoundingClientRect().width),
+        top: getComputedStyle(page).paddingTop,
+        btn: !!btn && btn.tagName === 'BUTTON' && btn.type === 'button' && btn.getAttribute('aria-label') === ${JSON.stringify(D4_HOME_NAME)} && !!btn.closest('.auth-card'),
+        img: !!img && img.getAttribute('alt') === '' && img.getAttribute('src') === '/readable_logo.svg' && img.classList.contains('auth-logo'),
+        footBg: fs.backgroundColor, footColor: getComputedStyle(foot.querySelector('p')).color,
+        foot: [...foot.querySelectorAll('p')].map(p => p.textContent) } })()`)
+  const WHITE = 'rgb(255, 255, 255)'
+  const MUTED = 'rgb(95, 107, 116)' // --muted #5f6b74 (흰 바탕 대비 5.47:1)
+  const FONT_LINE = "본 서비스에는 ㈜여기어때컴퍼니가 제공한 '여기어때 잘난체 2'이 적용되어 있습니다."
+  const d4AuthLook = (a, cls, top, w) =>
+    !a.header && a.appCls === 'app app-auth' && a.mainCls === cls && a.appBg === WHITE && a.mainBg === WHITE &&
+    a.card === 'rgba(0, 0, 0, 0) | 0px | 0px | none' && a.cardW === w && a.top === top && a.btn && a.img &&
+    a.footBg === WHITE && a.footColor === MUTED && a.foot.includes(FONT_LINE)
+
+  // --- 로그인 1280 ---
+  await viewport(1280)
+  await go(MOCK)
+  await clickText('.site-header button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  const d4Login = await d4Auth()
+  ok(
+    '[D4] 1280 로그인: 머리말 없음 · 클래스 app-auth / container-auth · 화면 · 꼬리말 흰색(글자 --muted) · 카드 모양 없음(폼 폭 440) · 위 여백 120px · 출처 줄 있음',
+    d4AuthLook(d4Login, 'container container-auth', '120px', 440),
+    JSON.stringify(d4Login),
+  )
+  ok(
+    `[D4] 로그인 로고 = <button type="button"> · 낭독기 이름 "${D4_HOME_NAME}" · 그림은 꾸밈(alt="")`,
+    d4Login.btn && d4Login.img && JSON.stringify((await axButtons(D4_HOME_NAME)).map((b) => b.name)) === JSON.stringify([D4_HOME_NAME]),
+  )
+  ok(
+    '[D4] 머리말이 없어도 남음: 가짜 데이터 안내 띠(맨 위) · 최근 본 책 버튼 · 로그인 폼 그대로(아이디 · 비밀번호 · 상태 유지 · 로그인 · 회원가입 링크 · 아이디 칸에 커서)',
+    await ev(`(() => { const v = (s) => { const e = document.querySelector(s); return !!e && e.offsetHeight > 0 }
+      return v('.mode-banner') && document.querySelector('.app').firstElementChild.classList.contains('mode-banner') && v('.recent-fab')
+        && v('#login-id') && v('#login-password') && v('.checkbox-line input') && v('.auth-submit') && v('.auth-switch button') && document.activeElement?.id === 'login-id' })()`),
+  )
+  // 진짜 키보드(CDP 키 입력): 아이디 칸에서 Shift+Tab → 바로 앞의 로고 버튼으로 · 초점 테두리 보임
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
+  ok(
+    '[D4] 키보드: 아이디 칸에서 Shift+Tab → 로고 버튼 · 초점 테두리가 보임 (3px 실선)',
+    await ev(`(() => { const b = document.activeElement; const s = getComputedStyle(b); return b.classList.contains('auth-home-link') && b.matches(':focus-visible') && s.outlineStyle === 'solid' && s.outlineWidth === '3px' })()`),
+    await ev(`document.activeElement?.className ?? ''`),
+  )
+  await shot('d4_login_1280')
+  // 로고 버튼 → 처음 화면 (머리말 로고와 같은 goSearch): 검색 화면 · 머리말 다시 보임 · 클래스 원래대로
+  await ev(`document.querySelector('.auth-home-link').click(), true`)
+  ok(
+    '[D4] 로그인 로고 버튼 → 처음 화면(검색) · 머리말 다시 보임 · app-auth 없어짐',
+    await waitFor(`!!document.querySelector('#query') && !!document.querySelector('.site-header') && document.querySelector('.app').className === 'app' && document.querySelector('main').className === 'container container-home'`),
+  )
+
+  // --- 로그인 375 ---
+  await viewport(375)
+  await go(MOCK)
+  await clickText('.site-header button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  const d4Login375 = await d4Auth()
+  ok('[D4] 375 로그인: 같은 모양 · 위 여백 88px · 폼 폭 = 화면 - 28', d4AuthLook(d4Login375, 'container container-auth', '88px', 375 - 28), JSON.stringify(d4Login375))
+  await noHScroll('[D4] 머리말 없는 로그인', 375)
+  await shot('d4_login_375')
+
+  // --- 회원가입 375 → 1280 ---
+  await clickText('.auth-switch button', '회원가입')
+  await waitFor(`document.querySelector('h1')?.textContent === '회원가입'`)
+  const d4Signup375 = await d4Auth()
+  ok('[D4] 375 회원가입: 머리말 없음 · 클래스 container-signup 더함 · 위 여백 40px · 로고 버튼', d4AuthLook(d4Signup375, 'container container-auth container-signup', '40px', 375 - 28), JSON.stringify(d4Signup375))
+  await noHScroll('[D4] 머리말 없는 회원가입', 375)
+  await shot('d4_signup_375')
+  await viewport(1280)
+  const d4Signup = await d4Auth()
+  ok(
+    '[D4] 1280 회원가입: 머리말 없음 · 흰 화면 · 카드 모양 없음(폼 폭 440) · 위 여백 40px · 개인정보 안내 · 안내 확인 체크 그대로',
+    d4AuthLook(d4Signup, 'container container-auth container-signup', '40px', 440) && (await ev(`!!document.querySelector('#signup-notice') && !!document.querySelector('.checkbox-line input[aria-describedby]')`)),
+    JSON.stringify(d4Signup),
+  )
+  await shot('d4_signup_1280')
+  await ev(`document.querySelector('.auth-home-link').click(), true`)
+  ok('[D4] 회원가입 로고 버튼 → 처음 화면(검색) · 머리말 다시 보임', await waitFor(`!!document.querySelector('#query') && !!document.querySelector('.site-header')`))
+
+  // --- 화면 위 알림: 구글 로그인 실패로 로그인 화면에 왔을 때 (머리말 없이도 보임) ---
+  await go(MOCK + '?google=failed')
+  ok(
+    '[D4] 머리말이 없어도 화면 위 알림이 보임 (구글 로그인 실패 → 로그인 화면 + role=alert 알림, 본문 위)',
+    await waitFor(`(() => { const n = document.querySelector('.app-notice[role=alert]'); return !!n && n.offsetHeight > 0 && n.textContent === '구글 로그인에 실패했어요. 다시 시도해 주세요.'
+      && !document.querySelector('.site-header') && !!document.querySelector('#login-id') && (n.compareDocumentPosition(document.querySelector('main')) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 })()`),
+  )
+
+  // --- 내 정보는 머리말 그대로 ---
+  await go(MOCK)
+  await mockLogin()
+  await waitFor(headerIs(loggedIn(0)))
+  await clickText('.site-header button', '[샘플] 독자님')
+  await waitFor(`!!document.querySelector('.myinfo')`)
+  ok(
+    '[D4] 내 정보 화면에는 머리말 있음 · app-auth 없음 · 카드 모양(테두리) 그대로',
+    await ev(`!!document.querySelector('.site-header') && document.querySelector('.app').className === 'app' && getComputedStyle(document.querySelector('.auth-card.myinfo')).borderTopWidth === '1px'`),
+  )
+  await clickText('.site-header button', '로그아웃')
+  await waitFor(headerIs(LOGGED_OUT))
+
+  // =====================================================================
   // 구글 로그인 L2 (5단계에서 새로 추가. 위의 기존 점검은 그대로)
   //   - 가짜(mock)에서는 구글 사용 여부가 항상 false → 버튼 없음
   //   - 구글에서 돌아온 뒤의 처리(?google=ok|failed)는 주소만 바꿔서 확인 (진짜 구글에 가지 않음)
@@ -3901,7 +4014,8 @@ try {
   await waitFor(`!!document.querySelector('#login-id')`)
   await sleep(500) // 구글 사용 여부 응답을 기다림
   const noGoogleOnLogin = await ev(noGoogleButton)
-  await clickText('.site-header button', '회원가입')
+  // D4 허락분(12/04, 표 A8): 로그인 화면에 머리말이 없어짐 → 화면 안 "아직 계정이 없으신가요? 회원가입" 버튼으로 (뜻 그대로)
+  await clickText('.auth-switch button', '회원가입')
   await waitFor(`document.querySelector('h1')?.textContent === '회원가입'`)
   ok('[구글] mock: 로그인·회원가입 화면 모두 구글 버튼·"또는" 줄 없음 (사용 여부 false)', noGoogleOnLogin && (await ev(noGoogleButton)))
 
@@ -4032,7 +4146,9 @@ try {
   await ev(`document.querySelector('.auth-submit').click(), true`)
   ok('[real] 없는 아이디 → 서버 401 → "아이디 또는 비밀번호가 틀렸어요"', await waitFor(`document.querySelector('.auth-error')?.textContent === '아이디 또는 비밀번호가 틀렸어요'`))
   ok('[real] 로그인 안 함: document.cookie 에 세션 값 없음', !(await ev(`document.cookie.includes('readable_session')`)))
-  await clickText('.site-header button', '책 찾기')
+  // D4 허락분(12/04, 표 A9): 로그인 화면에 머리말이 없어짐 → 머리말 "책 찾기" 대신 화면 안 로고 버튼(처음 화면으로) (검색 화면으로 가는 뜻 그대로)
+  await ev(`document.querySelector('.auth-home-link').click(), true`)
+  await waitFor(`!!document.querySelector('#query')`)
   await search('모험', 'question') // L3 1단계 허락(11/25): 질문 화면 → 바로 추천
   await waitFor(`document.querySelectorAll('.card').length === 3`)
   await ev(`document.querySelectorAll('.card-save')[0].click(), true`)

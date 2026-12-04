@@ -18,6 +18,8 @@ import { isValidLoginId, isValidNickname, isValidPassword } from '../utils/authR
 interface Props {
   onSuccess: (user: User) => void
   onGoLogin: () => void
+  /** D4: 위 로고 버튼 → 처음 화면(검색). App 이 머리말 로고와 같은 함수를 넘겨줌 */
+  onGoHome: () => void
   /** 구글 버튼을 보일지 (/api/auth/google/enabled) */
   googleEnabled: boolean
   /** 구글로 떠나기 직전 (돌아갈 화면·담을 책 저장) */
@@ -27,7 +29,7 @@ interface Props {
 type FieldName = 'loginId' | 'nickname' | 'password' | 'confirm' | 'agreed'
 const FIELD_ORDER: FieldName[] = ['loginId', 'nickname', 'password', 'confirm', 'agreed']
 
-export function SignupPage({ onSuccess, onGoLogin, googleEnabled, onGoogleStart }: Props) {
+export function SignupPage({ onSuccess, onGoLogin, onGoHome, googleEnabled, onGoogleStart }: Props) {
   const [loginId, setLoginId] = useState('')
   const [nickname, setNickname] = useState('')
   const [password, setPassword] = useState('')
@@ -97,8 +99,11 @@ export function SignupPage({ onSuccess, onGoLogin, googleEnabled, onGoogleStart 
   return (
     <section className="auth-page">
       <div className="auth-card">
-        {/* D1 (시안 v12): 카드 위 "읽어볼래?" 로고. 꾸밈이라 alt="" (제목 "회원가입"이 화면 이름). D2: PM 새 로고 SVG */}
-        <img className="auth-logo" src="/readable_logo.svg" alt="" width={307} height={74} />
+        {/* D1 (시안 v12): 카드 위 "읽어볼래?" 로고. D2: PM 새 로고 SVG
+            D4 (PM 12/04): 이 화면엔 머리말이 없어서 로고를 "처음 화면으로" 버튼으로. 버튼 이름은 aria-label, 그림은 꾸밈(alt="") */}
+        <button type="button" className="auth-home-link" aria-label="읽어볼래 처음 화면으로" onClick={onGoHome}>
+          <img className="auth-logo" src="/readable_logo.svg" alt="" width={307} height={74} />
+        </button>
         <p className="section-eyebrow">MEMBERSHIP · 회원가입</p>
         <h1>회원가입</h1>
         <p className="auth-desc">아이디와 닉네임만 있으면 가입할 수 있어요.</p>

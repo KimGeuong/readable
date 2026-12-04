@@ -17,13 +17,15 @@ interface Props {
   /** 로그인 성공 (App 이 원래 화면으로 돌려보낸다) */
   onSuccess: (user: User) => void
   onGoSignup: () => void
+  /** D4: 위 로고 버튼 → 처음 화면(검색). App 이 머리말 로고와 같은 함수를 넘겨줌 */
+  onGoHome: () => void
   /** 구글 버튼을 보일지 (/api/auth/google/enabled) */
   googleEnabled: boolean
   /** 구글로 떠나기 직전 (돌아갈 화면·담을 책 저장) */
   onGoogleStart: () => void
 }
 
-export function LoginPage({ onSuccess, onGoSignup, googleEnabled, onGoogleStart }: Props) {
+export function LoginPage({ onSuccess, onGoSignup, onGoHome, googleEnabled, onGoogleStart }: Props) {
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const [remember, setRemember] = useState(false)
@@ -53,8 +55,11 @@ export function LoginPage({ onSuccess, onGoSignup, googleEnabled, onGoogleStart 
   return (
     <section className="auth-page">
       <div className="auth-card">
-        {/* D1 (시안 v12): 카드 위 "읽어볼래?" 로고. 꾸밈이라 alt="" (제목 "로그인"이 화면 이름). D2: PM 새 로고 SVG */}
-        <img className="auth-logo" src="/readable_logo.svg" alt="" width={307} height={74} />
+        {/* D1 (시안 v12): 카드 위 "읽어볼래?" 로고. D2: PM 새 로고 SVG
+            D4 (PM 12/04): 이 화면엔 머리말이 없어서 로고를 "처음 화면으로" 버튼으로. 버튼 이름은 aria-label, 그림은 꾸밈(alt="") */}
+        <button type="button" className="auth-home-link" aria-label="읽어볼래 처음 화면으로" onClick={onGoHome}>
+          <img className="auth-logo" src="/readable_logo.svg" alt="" width={307} height={74} />
+        </button>
         <p className="section-eyebrow">MEMBERSHIP · 로그인</p>
         <h1>로그인</h1>
         <p className="auth-desc">로그인하면 마음에 드는 책을 내 서재에 담아 둘 수 있어요.</p>

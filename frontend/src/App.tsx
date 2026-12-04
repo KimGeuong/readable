@@ -51,6 +51,7 @@
 //
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 // 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader: 로고 · 메뉴 탭 · 회원 메뉴) → [알림] → 본문(main) → 꼬리말(SiteFooter)
+//   D4 (PM 12/04): 로그인 · 회원가입 화면만 머리말 없음 (화면 안 로고 버튼으로 처음 화면에 감). 내 정보는 머리말 그대로
 // 로그인하지 않아도 검색 → 결과 → 상세는 전과 똑같이 동작한다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { countSelected, emptyPreferences } from './constants/preferences.ts'
@@ -154,6 +155,12 @@ function mainClassOf(screen: Screen): string {
       return 'container container-wide'
     case 'bookshelf':
       return 'container container-shelf'
+    // D4 3단계: 로그인 · 회원가입 = 헤더 없는 흰 화면. 회원가입은 위 여백만 달라서 container-signup 을 하나 더
+    //   (PM 코드는 입력칸 id #signup-login-id 로 구분 → 입력칸 이름이 바뀌어도 깨지지 않게 클래스로)
+    case 'login':
+      return 'container container-auth'
+    case 'signup':
+      return 'container container-auth container-signup'
     default:
       return 'container' // 추가 질문 · 상세 · 내 정보 등은 이번 범위 밖 → 지금 그대로
   }
@@ -585,8 +592,11 @@ function App() {
   // 메뉴 탭 중 지금 화면 (D3: 결과 · 상세 · 추가 질문 · 로그인 등은 해당 탭 없음, 김경 결정 12/03)
   const tab: TabPlace = screen.name === 'search' ? 'home' : screen.name === 'bookshelf' ? 'library' : null
 
+  // D4 3단계 (PM 12/04): 로그인 · 회원가입 화면인지 → 헤더를 그리지 않고, 화면 · 꼬리말을 흰색으로 (app-auth)
+  const authScreen = isAuthScreen(screen)
+
   return (
-    <div className="app">
+    <div className={authScreen ? 'app app-auth' : 'app'}>
       {/* 가짜 데이터로 동작 중일 때만 보이는 안내 (시연 중 착각 방지). 화면 맨 위에 둔다 */}
       {API_MODE === 'mock' && (
         <p className="mode-banner" role="note">
@@ -594,18 +604,22 @@ function App() {
         </p>
       )}
 
-      <SiteHeader
-        user={user}
-        shelfCount={user && shelfIsbns ? shelfIsbns.length : null}
-        current={place}
-        tab={tab}
-        onGoSearch={goSearch}
-        onGoMyInfo={goMyInfo}
-        onGoBookshelf={goBookshelf}
-        onGoLogin={goLogin}
-        onGoSignup={goSignup}
-        onLogout={handleLogout}
-      />
+      {/* D4 3단계: 로그인 · 회원가입에서는 머리말을 아예 그리지 않음 (CSS 로 숨기면 낭독기 · 점검이 안 보이는 버튼을 찾을 수 있어서, 김경 결정 12/04)
+          대신 화면 안 로고 버튼이 처음 화면으로 보내 줌. 위 안내 띠 · 아래 알림 · 최근 본 책 버튼은 그대로 */}
+      {!authScreen && (
+        <SiteHeader
+          user={user}
+          shelfCount={user && shelfIsbns ? shelfIsbns.length : null}
+          current={place}
+          tab={tab}
+          onGoSearch={goSearch}
+          onGoMyInfo={goMyInfo}
+          onGoBookshelf={goBookshelf}
+          onGoLogin={goLogin}
+          onGoSignup={goSignup}
+          onLogout={handleLogout}
+        />
+      )}
 
       {notice && (
         <p className={`app-notice ${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'}>
@@ -707,6 +721,7 @@ function App() {
           <LoginPage
             onSuccess={handleAuthSuccess}
             onGoSignup={goSignup}
+            onGoHome={goSearch} // D4: 화면 안 로고 버튼 = 머리말 로고와 같은 함수
             googleEnabled={googleEnabled}
             onGoogleStart={handleGoogleStart}
           />
@@ -716,6 +731,7 @@ function App() {
           <SignupPage
             onSuccess={handleAuthSuccess}
             onGoLogin={goLogin}
+            onGoHome={goSearch} // D4: 화면 안 로고 버튼 = 머리말 로고와 같은 함수
             googleEnabled={googleEnabled}
             onGoogleStart={handleGoogleStart}
           />
