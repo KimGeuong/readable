@@ -27,7 +27,7 @@ export interface RecommendRequest {
   /** 추천 받을 책 수 (선택, 기본 5, 1~50) */
   top_k?: number
   // ---- L3에서 추가한 선택 칸 (안 보내면 지금과 완전히 같다) ----
-  /** 추가 질문의 답 (선택, 0~2개) */
+  /** 추가 질문의 답 (선택, 0~2개). L3.2: 화면은 더는 보내지 않음 (서버 약속은 그대로, 구글 복귀 옛 저장 값에만 남을 수 있음) */
   answers?: ClarifyAnswer[]
   /** 취향 설문에서 고른 값 (선택) */
   preferences?: Preferences | null
@@ -252,28 +252,5 @@ export type PreferenceKey = 'genres' | 'moods' | 'topics'
  *  L8: 모두 버튼 ID — genres = 장르 GB01~07, moods = 스토리 SB01~11, topics = 소재 MB01~12 (칸 이름은 그대로) */
 export type Preferences = Record<PreferenceKey, string[]>
 
-/** schemas.ClarifyRequest: POST /api/preferences/clarify 요청 본문 */
-export interface ClarifyRequest {
-  query: string
-  answers: ClarifyAnswer[]
-}
-
-/** schemas.ClarifyQuestion: 다음에 물을 질문 */
-export interface ClarifyQuestion {
-  id: ClarifyQuestionId
-  text: string
-  /** 선택지 ID (L6). 화면에는 constants/preferences.ts 의 labelOf 로 글자를 보여 준다 */
-  options: string[]
-  multiple: boolean
-}
-
-/** schemas.ClarifyResponse: POST /api/preferences/clarify 응답 */
-export interface ClarifyResponse {
-  needs_clarification: boolean
-  /** 지금까지 받은 답 수 */
-  asked: number
-  /** 최대 질문 수 (2) */
-  max_questions: number
-  /** 다음 질문 (needs_clarification=false 면 null) */
-  question: ClarifyQuestion | null
-}
+// L3.2: POST /api/preferences/clarify 의 요청 · 응답 모양(ClarifyRequest · ClarifyQuestion · ClarifyResponse)은 지움
+//   화면이 더는 부르지 않음 (서버 API 는 그대로). 위 ClarifyAnswer 는 /api/recommend 의 answers 칸이라 남김

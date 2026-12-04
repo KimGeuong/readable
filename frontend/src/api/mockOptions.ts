@@ -27,8 +27,8 @@
 //   http://localhost:5173/?mock_taste=load_fail → 모달을 열 때 저장한 취향 확인만 실패 (불러오기 · 지우기 꺼짐, 저장은 됨)
 //   http://localhost:5173/?mock_taste=slow      → 확인 · 저장 · 지우기 모두 2초 더 늦게 (보내는 동안 잠금 확인)
 //   http://localhost:5173/?mock_taste=stale     → 저장값에 지금은 없는 버튼 2개가 섞인 것처럼 (빼고 불러오기 · 개수 안내 확인)
-//   L3: 추가 질문 판단(clarify)은 network·server 에서만 실패하고, validation·timeout 은 추천에만 (결정기록 11/25 L3 Q1)
-//       mock_delay 는 clarify 를 포함한 모든 요청에 (Q2)
+//   L3: validation·timeout 은 추천에만 (결정기록 11/25 L3 Q1), mock_delay 는 모든 요청에 (Q2)
+//       (L3.2: 추가 질문 판단 clarify 흉내는 지움 — 화면이 더는 부르지 않음)
 //
 // ⚠️ 개발 서버(npm run dev)에서만 동작한다. 빌드한 배포 파일(npm run build)에서는 항상 꺼져 있다.
 
@@ -49,8 +49,7 @@ export type MockOperation =
   | 'getBookshelf'
   | 'addToBookshelf'
   | 'removeFromBookshelf'
-  // L3에서 추가: 추가 질문 판단
-  | 'clarify'
+  // (L3 의 'clarify' 는 L3.2 에서 지움)
   // L7에서 추가: 회원정보 수정 · 탈퇴 (?mock_fail=network·server 만 적용, 규칙은 그대로)
   | 'changeNickname'
   | 'changePassword'

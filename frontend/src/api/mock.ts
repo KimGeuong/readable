@@ -10,15 +10,14 @@
 //
 // ※ 로그인 L1: 가짜 회원가입·로그인·내 책장도 이 파일 아래쪽에 있습니다 (샘플 계정 sample01).
 //
-// ※ L3: 추가 질문 판단(clarify)과 추천의 answers·preferences 도 백엔드와 같은 규칙으로 흉내 냅니다
-//   (규칙은 utils/preferenceRules.ts 한 곳: 422 검사, Mock 판단, 합친 문장, 언어권·형식 kdc)
+// ※ L3: 추천의 answers·preferences 도 백엔드와 같은 규칙으로 흉내 냅니다
+//   (규칙은 utils/preferenceRules.ts 한 곳: 422 검사, 합친 문장)
+//   L3.2: 추가 질문 판단(clarify) 흉내는 지움 — 화면이 더는 부르지 않음 (서버 API 는 그대로)
 import type {
   AvailabilityItem,
   BookDetail,
   BookshelfBook,
   BookshelfResponse,
-  ClarifyRequest,
-  ClarifyResponse,
   FeedbackPutRequest,
   FeedbackResponse,
   Holding,
@@ -48,9 +47,8 @@ import {
   hasQueryOrPreferences,
   isValidAnswers,
   isValidPreferences,
-  nextQuestion,
 } from '../utils/preferenceRules.ts'
-import { countSelected, MAX_QUESTIONS } from '../constants/preferences.ts'
+import { countSelected } from '../constants/preferences.ts'
 import { cleanSavedPreferences } from '../utils/savedPreferences.ts'
 import { ApiError } from './errors.ts'
 import { currentMockOptions, failureFor, type MockMoreKind, type MockOperation } from './mockOptions.ts'
@@ -242,24 +240,6 @@ export async function recommendMore(searchId: string): Promise<RecommendResponse
     return { books, search_id: null, rounds_left: 0 }
   }
   return { books, search_id: searchId, rounds_left: entry.roundsLeft }
-}
-
-/** POST /api/preferences/clarify 흉내 (backend clarifier.py 와 같은 규칙, utils/preferenceRules.ts) */
-export async function clarify(req: ClarifyRequest): Promise<ClarifyResponse> {
-  await simulate('clarify')
-  if (!req.query.trim() || [...req.query.trim()].length > 500) {
-    throw new ApiError('validation', 422, '[mock] query 규칙 위반')
-  }
-  if (!isValidAnswers(req.answers)) throw new ApiError('validation', 422, '[mock] answers 규칙 위반')
-  const question = nextQuestion(req.query.trim(), req.answers)
-  return {
-    needs_clarification: question !== null,
-    asked: req.answers.length,
-    max_questions: MAX_QUESTIONS,
-    question: question
-      ? { id: question.id, text: question.text, options: [...question.options], multiple: true }
-      : null,
-  }
 }
 
 /** GET /api/books/{isbn13} 흉내. 없으면 ApiError('not_found') (백엔드 404) */

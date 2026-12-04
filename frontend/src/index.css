@@ -1254,84 +1254,8 @@ button.secondary:hover {
   font-weight: 700;
 }
 
-/* ---------- L3 추가 질문 화면 (기존 규칙은 그대로, 색은 기존 변수만) ---------- */
-.clarify {
-  max-width: 640px;
-  margin: 8px auto 0;
-}
-
-.clarify-query {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 0.85rem;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-}
-
-.clarify-query strong {
-  color: var(--text-sub);
-}
-
-.clarify-status {
-  min-height: 1.6em;
-  margin: 10px 0 0;
-  color: var(--text-sub);
-  font-size: 0.88rem;
-}
-
-.clarify-judging {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.spinner.spinner-small {
-  width: 14px;
-  height: 14px;
-  border-width: 2px;
-}
-
-.clarify-question {
-  margin-top: 6px;
-  padding: 26px 24px;
-  background: var(--card-bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: 0 13px 37px rgba(26, 43, 45, 0.06);
-}
-
-.clarify-title {
-  margin: 0;
-  font-size: 1.45rem;
-  letter-spacing: -0.8px;
-}
-
-.clarify-desc {
-  margin: 8px 0 18px;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.clarify-choices {
-  margin: 0 0 18px;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-
-.clarify-choices legend {
-  margin-bottom: 10px;
-  padding: 0;
-  color: var(--accent-ink);
-  font-size: 0.85rem;
-  font-weight: 800;
-}
-
-.clarify-choices legend .muted {
-  color: var(--muted);
-  font-weight: 600;
-}
-
+/* ---------- 선택 칩 (L3 에서 만들어 L6-2 취향 모달이 씀) ----------
+   L3.2: 추가 질문 화면(.clarify*) · 작은 스피너(.spinner-small) 스타일은 화면과 함께 지움 */
 .choice-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1369,68 +1293,6 @@ button.secondary:hover {
 .choice-chip:has(input:focus-visible) {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
-}
-
-.clarify-count {
-  text-align: right;
-}
-
-.clarify-hint {
-  margin: 0 0 14px;
-}
-
-.clarify-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-}
-
-.clarify-actions button.primary {
-  margin-top: 0;
-  padding: 12px 20px;
-}
-
-.clarify-actions button.secondary {
-  padding: 11px 16px;
-}
-
-.clarify-actions button:disabled,
-.clarify-prev:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.clarify-prev {
-  margin-top: 16px;
-}
-
-.clarify-error {
-  margin-top: 6px;
-  padding: 20px 22px;
-  border: 1px solid #efc9c4;
-  border-radius: var(--radius-card);
-  background: #fff5f3;
-  color: #a8323a;
-  font-weight: 700;
-}
-
-.clarify-error p {
-  margin: 0 0 14px;
-}
-
-@media (max-width: 550px) {
-  .clarify-question {
-    padding: 20px 16px;
-  }
-
-  .clarify-title {
-    font-size: 1.25rem;
-  }
-
-  .clarify-actions button {
-    flex: 1 1 100%;
-  }
 }
 
 /* 순위 표시 (L5 세부 장르, L6-2 취향 모달에서 씀. L6-2 3단계에서 설문 화면 스타일은 지움) */

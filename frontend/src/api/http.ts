@@ -10,8 +10,6 @@ import type {
   BookDetail,
   BookshelfBook,
   BookshelfResponse,
-  ClarifyRequest,
-  ClarifyResponse,
   FeedbackPutRequest,
   FeedbackResponse,
   GoogleEnabledResponse,
@@ -202,19 +200,7 @@ export function createHttpApi(baseURL: string, timeout: number = REQUEST_TIMEOUT
       return `${baseURL}/api/auth/google/start?remember=${remember ? '1' : '0'}`
     },
 
-    // ---------- 추가 질문 L3 ----------
-
-    /** POST /api/preferences/clarify → 추가 질문을 할지 (로그인·쿠키 필요 없음) */
-    async clarify(req: ClarifyRequest): Promise<ClarifyResponse> {
-      const data = await call(() => client.post<ClarifyResponse>('/api/preferences/clarify', req))
-      expect(
-        typeof data?.needs_clarification === 'boolean' &&
-          typeof data.asked === 'number' &&
-          (data.question === null || (typeof data.question?.id === 'string' && Array.isArray(data.question.options))),
-        'clarify',
-      )
-      return data
-    },
+    // (추가 질문 L3 의 clarify() 는 L3.2 에서 지움: 화면이 더는 부르지 않음. 서버 POST /api/preferences/clarify 는 그대로 남아 있음)
 
     // ---------- 회원정보 수정 · 탈퇴 L7 ----------
     // ⚠️ 비밀번호를 콘솔에 남기지 않는다 (실패해도 ApiError 에는 상태 코드와 axios 문장만)

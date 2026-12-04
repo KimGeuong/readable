@@ -29,8 +29,7 @@ export const removeFromBookshelf = api.removeFromBookshelf
 // 구글 로그인 L2
 export const getGoogleEnabled = api.getGoogleEnabled
 export const googleStartUrl = api.googleStartUrl
-// 추가 질문 L3
-export const clarify = api.clarify
+// (추가 질문 L3 의 clarify 는 L3.2 에서 지움: 문장만 검색해도 바로 결과)
 // 회원정보 수정 · 탈퇴 L7
 export const changeNickname = api.changeNickname
 export const changePassword = api.changePassword

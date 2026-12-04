@@ -23,16 +23,16 @@
 //
 //   내 정보 L3 (7단계): 머리말 "○○님" → 내 정보(myinfo). 로그인 안 했으면 로그인 → 성공하면 내 정보
 //
-//   추가 질문 L3 (5단계): 검색 → 추가 질문(clarify) → 결과
-//     검색 화면의 "책 추천받기" → 추가 질문 화면(서버가 질문할지 판단) → 질문이 없거나 끝나면 결과 화면
-//     첫 질문에서 "이전" → 검색 화면 (문장 유지). 답은 결과 요청(answers)에만 쓰고 저장하지 않는다
+//   추가 질문 L3 (5단계) → L3.2 (PM 12/04 P0)에서 없앰: 문장만 보내도 질문 없이 바로 결과
+//     추가 질문 화면(ClarifyPage) · 판단 요청(POST /api/preferences/clarify)을 화면에서 부르지 않는다 (서버 API 는 그대로)
+//     되돌릴 때는 태그 v15.0-design-d4 의 pages/ClarifyPage.tsx
 //   취향 모달 L6-2 (작업지시서 0-1 · 0-2 · 0-3): L3 의 설문 화면(survey) 대신 홈 위 취향 모달 (components/PreferenceModal.tsx)
 //     여는 곳: 검색 상자 안 "취향 선택" · 결과의 "취향 다시 고르기" (홈이 아니면 홈으로 온 뒤 열기)
 //       (D1 의 메뉴 탭 "나의 취향"은 D3 에서 없앰 — 같은 모달을 검색 상자 버튼으로 연다)
 //     "취향 적용하기"를 눌러야 appliedPrefs 가 바뀐다 (× · Esc · 바깥 클릭은 취소). 검색 상자 안 태그 × 로 하나씩 빼기
 //     고른 것(appliedPrefs)은 앱이 켜져 있는 동안만 기억 (새로고침하면 사라짐, 저장하지 않음)
 //     "책 추천받기" (3단계, 김경 결정 11/30: 요청 규칙까지 3단계에서)
-//       문장만      → 추가 질문 화면 (지금과 같음)
+//       문장만      → 질문 없이 바로 결과 (query 만, answers 없음. L3.2 — 전에는 추가 질문 화면)
 //       취향만      → 질문 없이 바로 결과 (preferences 만, 분위기 · 주제는 ID)
 //       문장 + 취향 → 질문 없이 바로 결과 (둘 다 보냄)
 //     마지막으로 보낸 요청(lastRequest)으로 검색 상자 문장을 다시 채운다 → 문장 없이 보냈으면 빈 칸 (결정기록 L6-2 ⑧)
@@ -54,7 +54,7 @@
 //   D4 (PM 12/04): 로그인 · 회원가입 화면만 머리말 없음 (화면 안 로고 버튼으로 처음 화면에 감). 내 정보는 머리말 그대로
 // 로그인하지 않아도 검색 → 결과 → 상세는 전과 똑같이 동작한다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { countSelected, emptyPreferences } from './constants/preferences.ts'
+import { emptyPreferences } from './constants/preferences.ts'
 import {
   addToBookshelf,
   ApiError,
@@ -72,7 +72,6 @@ import type { TabPlace } from './components/SiteTabs.tsx'
 import { API_MODE } from './config.ts'
 import { BookDetailPage } from './pages/BookDetailPage.tsx'
 import { BookshelfPage } from './pages/BookshelfPage.tsx'
-import { ClarifyPage } from './pages/ClarifyPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { MyInfoPage } from './pages/MyInfoPage.tsx'
 import { ResultsPage, type ResultsRound } from './pages/ResultsPage.tsx'
@@ -104,8 +103,7 @@ import { RecentBooks } from './components/RecentBooks.tsx'
 /** 로그인·회원가입이 아닌 화면 (로그인에 성공하면 돌아갈 곳) */
 type MainScreen =
   | { name: 'search' }
-  // L3: 추가 질문. base = 검색 화면에서 만든 요청 (답은 화면 안에서 모아 결과로 넘김)
-  | { name: 'clarify'; base: RecommendRequest }
+  // (L3 의 추가 질문 화면 'clarify' 는 L3.2 에서 없앰 → 문장만 보내도 바로 결과)
   // (L3 의 취향 설문 화면 'survey' 는 L6-2 3단계에서 없앰 → 홈 위 취향 모달)
   // L11.1: round = "같은 취향으로 다른 책 보기"로 2번째 이상을 보던 중이면 그 회차 (상세에서 돌아와도 그대로, 다시 요청 안 함)
   | { name: 'results'; request: RecommendRequest; round?: ResultsRound | null }
@@ -162,7 +160,7 @@ function mainClassOf(screen: Screen): string {
     case 'signup':
       return 'container container-auth container-signup'
     default:
-      return 'container' // 추가 질문 · 상세 · 내 정보 등은 이번 범위 밖 → 지금 그대로
+      return 'container' // 상세 · 내 정보 등은 이번 범위 밖 → 지금 그대로
   }
 }
 
@@ -480,7 +478,9 @@ function App() {
       // 내 책장에서 연 상세는 내 책장으로 (결정기록 11/25 L3 Q7)
       saveGoogleReturn({ screen: 'bookshelf', isbn13, request: null })
     } else {
-      // 검색 · 추가 질문 · 내 정보 → 검색 화면 (추가 질문은 돌아와서 그대로 만들 수 없음)
+      // 검색 · 내 정보 → 검색 화면
+      //   L3.2: 추가 질문 화면은 없어짐. 예전에 그 화면에서 저장한 값도 'search' 였고,
+      //   화면 이름이 'clarify' 인 값은 readGoogleReturn 이 버림 → 둘 다 검색 화면
       //   L6-2: 홈에서 적용한 취향 태그는 저장하지 않는다 (취향 저장 안 함, 결정기록 L6-2 ④)
       saveGoogleReturn({ screen: 'search', isbn13, request: null })
     }
@@ -531,18 +531,13 @@ function App() {
   const goMyInfo = () => go({ name: 'myinfo' })
 
   /**
-   * 검색 화면에서 "책 추천받기"
-   *   L3: 문장만 → 추가 질문 화면 (질문이 없으면 그 화면이 바로 결과로 보냄)
+   * 검색 화면에서 "책 추천받기" (버튼 · Enter 모두 여기로)
    *   L6-2 (작업지시서 0-3): 취향을 하나라도 골랐으면 추가 질문 없이 바로 결과 (취향만 · 문장 + 취향 모두)
+   *   L3.2 (PM 12/04 P0): 문장만이어도 바로 결과. 전에는 추가 질문 화면으로 갔음
+   *     → 추가 질문 판단 요청(POST /api/preferences/clarify)을 보내지 않고, 추천 요청에 answers 도 붙이지 않는다
    */
   function startSearch(request: RecommendRequest) {
-    if (request.preferences && countSelected(request.preferences) > 0) {
-      goResults(request)
-      return
-    }
-    setLastRequest(request)
-    setSearchId((n) => n + 1)
-    go({ name: 'clarify', base: request })
+    goResults(request)
   }
 
   /** L6-2: 취향 모달 열기. 홈이 아니면 홈으로 온 뒤 (적용한 취향 · 마지막 문장은 그대로) */
@@ -589,7 +584,7 @@ function App() {
   const place: HeaderPlace =
     screen.name === 'myinfo' || screen.name === 'login' || screen.name === 'signup' ? screen.name : 'other'
 
-  // 메뉴 탭 중 지금 화면 (D3: 결과 · 상세 · 추가 질문 · 로그인 등은 해당 탭 없음, 김경 결정 12/03)
+  // 메뉴 탭 중 지금 화면 (D3: 결과 · 상세 · 로그인 등은 해당 탭 없음, 김경 결정 12/03)
   const tab: TabPlace = screen.name === 'search' ? 'home' : screen.name === 'bookshelf' ? 'library' : null
 
   // D4 3단계 (PM 12/04): 로그인 · 회원가입 화면인지 → 헤더를 그리지 않고, 화면 · 꼬리말을 흰색으로 (app-auth)
@@ -661,15 +656,6 @@ function App() {
             onRemovePreference={removePreference}
             onOpenPreferences={openPreferences}
             prefsButtonRef={prefsButtonRef}
-          />
-        )}
-
-        {screen.name === 'clarify' && (
-          <ClarifyPage
-            key={searchId}
-            query={screen.base.query ?? ''} // 문장만 보낸 요청만 여기로 옴 (취향이 있으면 바로 결과) → 문장이 늘 있음
-            onDone={(answers) => goResults({ ...screen.base, answers })}
-            onBackToSearch={goSearch}
           />
         )}
 

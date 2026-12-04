@@ -1,8 +1,9 @@
-// 추가 질문 · 취향 설문 규칙 (L3). 화면 미리 안내와 가짜 API(mock.ts)가 같이 쓴다.
+// 추가 질문 답 · 취향 설문 규칙 (L3). 화면 미리 안내와 가짜 API(mock.ts)가 같이 쓴다.
 // ⚠️ 백엔드와 같은 규칙이어야 한다. 서버가 최종으로 검사한다 (화면 검사만 믿지 않음).
 //   - 답 · 설문 검사       ↔ backend/app/schemas.py (ClarifyAnswer · AnswerList · Preferences)
-//   - 추가 질문 판단(Mock) ↔ backend/app/clarifier.py (MockClarifier)
 //   - 합친 문장            ↔ backend/app/routers/recommend.py (build_recommender_query)
+//   L3.2(12/04): 추가 질문 화면을 없앰 → 판단(Mock) · 화면 전용 함수는 지움.
+//     답 검사 · 요약은 남김: /api/recommend 의 answers 칸(서버 약속)과 구글 복귀 옛 저장 값이 아직 쓴다
 //   L5(11/26): 언어권 · 형식 kdc 규칙 사본은 서버에서 지워져 여기서도 지움
 import {
   ANSWER_TEXT_MAX,
@@ -12,7 +13,6 @@ import {
   MAX_QUESTIONS,
   PREFERENCE_GROUPS,
   questionOf,
-  type ClarifyQuestionDef,
 } from '../constants/preferences.ts'
 import type { ClarifyAnswer, PreferenceKey, Preferences } from '../types/api.ts'
 import { charCount, NICKNAME_FORBIDDEN } from './authRules.ts'
@@ -130,36 +130,8 @@ export function togglePreference(
   return { next: { ...preferences, [key]: values }, limited: false }
 }
 
-// ---------------------------------------------------------------------------
-// 추가 질문 판단 (Mock) — backend/app/clarifier.py 의 MockClarifier 와 같은 규칙
-// ---------------------------------------------------------------------------
-
-/** 이 단어가 원문이나 직접 입력에 있으면 "그 질문은 이미 말했다"고 본다 (작업지시서 3-5)
- *  L8: mood = 스토리 질문, theme = 소재 질문. 원래 단어는 그대로 두고 새 단어만 뒤에 더함 (서버 clarifier.py 와 같음, 결정기록 L8 ⑧) */
-export const ALREADY_SAID_WORDS: Record<ClarifyQuestionDef['id'], readonly string[]> = {
-  mood: ['힐링', '위로', '편안', '따뜻', '잔잔', '긴장', '몰입', '유쾌', '무서', '슬프', '감동', '스릴', '설레', '실화', '갈등'],
-  theme: [
-    '성장', '우정', '관계', '추리', '미스터리', '사랑', '로맨스', '이별', '일상', '여행', '판타지', '모험', '가족', '역사',
-    '과학', '직업', '심리', '취미',
-  ],
-}
-
-/**
- * 다음에 물을 질문 (없으면 null)
- *   아직 답하지도 · 건너뛰지도 않았고, 원문 + 직접 입력에 그 질문의 단어가 없는 질문 중 첫 번째.
- *   답이 이미 2개면 항상 null. 고른 선택지의 글자는 보지 않는다 (결정기록 11/25 L3 Q5)
- */
-export function nextQuestion(query: string, answers: readonly ClarifyAnswer[]): ClarifyQuestionDef | null {
-  if (answers.length >= MAX_QUESTIONS) return null
-  const done = new Set(answers.map((a) => a.question_id))
-  const said = [query, ...answers.map((a) => normalizeAnswerText(a.text) ?? '')].join(' ')
-  for (const question of CLARIFY_QUESTIONS) {
-    if (done.has(question.id)) continue
-    if (ALREADY_SAID_WORDS[question.id].some((word) => said.includes(word))) continue
-    return question
-  }
-  return null
-}
+// (추가 질문 판단 Mock — nextQuestion · ALREADY_SAID_WORDS 는 L3.2 에서 지움: 화면이 더는 묻지 않음.
+//  서버 backend/app/clarifier.py 는 그대로)
 
 // ---------------------------------------------------------------------------
 // 합친 문장 — backend/app/routers/recommend.py 의 build_recommender_query 와 같음
@@ -199,20 +171,4 @@ export function summarizeAnswers(answers: readonly ClarifyAnswer[]): string | nu
     .map((a) => `${questionOf(a.question_id).name} – ${answerValues(a).join(', ')}`)
   return parts.length > 0 ? parts.join(', ') : null
 }
-
-/** 두 답이 같은지 (이전으로 돌아갔다가 바꾸지 않고 다음을 눌렀는지 볼 때) */
-export function sameAnswer(a: ClarifyAnswer | undefined, b: ClarifyAnswer | undefined): boolean {
-  if (!a || !b) return false
-  return (
-    a.question_id === b.question_id &&
-    a.skipped === b.skipped &&
-    normalizeAnswerText(a.text) === normalizeAnswerText(b.text) &&
-    a.choices.length === b.choices.length &&
-    a.choices.every((c, i) => c === b.choices[i])
-  )
-}
-
-/** 직접 입력에서 쓸 수 없는 문자(줄바꿈·제어·보이지 않는 서식 문자)를 지운다 (입력하는 동안) */
-export function stripForbiddenText(text: string): string {
-  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
-}
+// (추가 질문 화면 전용 sameAnswer · stripForbiddenText 는 L3.2 에서 화면과 함께 지움)
