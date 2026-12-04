@@ -1650,6 +1650,125 @@ try {
     `1번: ${surveyOne}개, 2번: ${surveyTwo}개`,
   )
 
+  // ===== L3.1: 검색창 Enter = 책 추천받기 · Shift+Enter = 줄바꿈 (real, 새로 추가. 위의 기존 점검은 그대로) =====
+  //   요청 수: 위 검색 버튼 점검과 같은 방식 (POST /api/recommend · /api/preferences/clarify 를 셈)
+  //   "요청 1번" = 버튼을 한 번 눌렀을 때와 같은 수 (개발 서버 StrictMode 로 화면 요청이 두 번 갈 수 있어서)
+  //   키는 CDP 진짜 키 입력(Input.dispatchKeyEvent), 한글 조합은 CDP Input.imeSetComposition 으로 흉내
+  const L31_BASE = '마음이 편안해지는 성장 소' // + 조합 글자 '설' = NO_QUESTION_QUERY (질문 없이 바로 결과)
+  const l31Bodies = []
+  const countL31 = (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && /\/api\/(recommend|preferences\/clarify)$/.test(m.params.request.url)) l31Bodies.push(m.params.request.postData ?? '')
+  }
+  /** 검색창에서 Enter 한 번 (modifiers: 1=Alt 2=Ctrl 4=Cmd 8=Shift, keyCode: 브라우저에 넘길 키 번호) */
+  async function l31Enter({ modifiers = 0, keyCode = 13 } = {}) {
+    const k = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: keyCode, modifiers }
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...k, text: '\r' })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...k })
+  }
+  /** 홈 → 문장 넣고 입력칸에 초점 → act() → 보낸 요청 본문들 (results=true 면 결과 화면까지 기다림, 아니면 1.5초 지켜봄) */
+  async function l31Try(text, act, results) {
+    await go(REAL)
+    await waitFor(`!!document.querySelector('#query')`)
+    await setValue('#query', text)
+    // 입력칸 keydown 엿듣기: CDP 흉내가 브라우저에서 isComposing · keyCode 를 실제로 어떻게 만드는지 기록
+    await ev(`(() => { window.__l31Keys = []; const q = document.querySelector('#query'); q.focus(); q.setSelectionRange(q.value.length, q.value.length);
+      q.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.__l31Keys.push({ isComposing: e.isComposing, keyCode: e.keyCode }) }, true); return true })()`)
+    l31Bodies.length = 0
+    eventHandlers.push(countL31)
+    await act()
+    const keys = await ev(`JSON.stringify(window.__l31Keys ?? null)`)
+    if (results) await waitFor(`document.querySelectorAll('.card').length > 0`)
+    else await sleep(1500)
+    await sleep(500)
+    eventHandlers.splice(eventHandlers.indexOf(countL31), 1)
+    return { bodies: [...l31Bodies], keys, value: await ev(`document.querySelector('#query')?.value ?? null`) }
+  }
+  const sentQuery = (bodies) => { try { return JSON.parse(bodies[0]).query ?? null } catch { return null } }
+  const stillHome = `!!document.querySelector('#query') && !document.querySelector('.clarify-question, .results-intro')`
+
+  // 기준: 버튼을 한 번 눌렀을 때의 요청 수
+  const l31Click = await l31Try(NO_QUESTION_QUERY, () => submitSearch(), true)
+  const l31One = await l31Try(NO_QUESTION_QUERY, () => l31Enter(), true)
+  ok(
+    '[L3.1] (real) 검색창 Enter → "책 추천받기"와 같은 제출: 요청 수가 버튼 한 번과 같음 · 보낸 문장 그대로 · 결과 화면',
+    l31Click.bodies.length > 0 && l31One.bodies.length === l31Click.bodies.length && sentQuery(l31One.bodies) === NO_QUESTION_QUERY &&
+      (await ev(`!!document.querySelector('.results-intro')`)),
+    `버튼: ${l31Click.bodies.length}개, Enter: ${l31One.bodies.length}개, 문장: ${sentQuery(l31One.bodies)}`,
+  )
+  const l31Shift = await l31Try(NO_QUESTION_QUERY, () => l31Enter({ modifiers: 8 }), false)
+  ok(
+    '[L3.1] (real) Shift+Enter → 요청 0번 · 입력칸 값 끝에 줄바꿈 · 검색 화면 그대로',
+    l31Shift.bodies.length === 0 && l31Shift.value === NO_QUESTION_QUERY + '\n' && (await ev(stillHome)),
+    JSON.stringify([l31Shift.bodies.length, l31Shift.value]),
+  )
+  const l31Empty = await l31Try('', () => l31Enter(), false)
+  const l31Blank = await l31Try('   ', () => l31Enter(), false)
+  ok(
+    '[L3.1] (real) 빈 입력 · 공백뿐에서 Enter → 요청 0번 (버튼이 꺼진 것과 같음) · 줄바꿈도 안 들어감 · 검색 화면 그대로',
+    l31Empty.bodies.length === 0 && l31Empty.value === '' && l31Blank.bodies.length === 0 && l31Blank.value === '   ' && (await ev(stillHome)),
+    JSON.stringify([l31Empty.bodies.length, l31Empty.value, l31Blank.bodies.length, l31Blank.value]),
+  )
+  const l31Mods = []
+  for (const modifiers of [2, 1, 4]) l31Mods.push((await l31Try(NO_QUESTION_QUERY, () => l31Enter({ modifiers }), false)).bodies.length)
+  ok(
+    '[L3.1] (real) Ctrl+Enter · Alt+Enter · Cmd+Enter → 요청 0번 · 검색 화면 그대로 (김경 결정 12/04)',
+    l31Mods.every((n) => n === 0) && (await ev(stillHome)),
+    `Ctrl/Alt/Cmd: ${JSON.stringify(l31Mods)}`,
+  )
+  // 한글 조합 중 Enter: '설'을 조합하는 중(밑줄 상태)에 Enter → 제출하면 안 됨
+  const l31Composing = await l31Try(L31_BASE, async () => {
+    await send('Input.imeSetComposition', { text: '설', selectionStart: 1, selectionEnd: 1 })
+    await l31Enter()
+  }, false)
+  ok(
+    '[L3.1] (real) 한글 조합 중 Enter (CDP Input.imeSetComposition) → 요청 0번 · 검색 화면 그대로',
+    l31Composing.bodies.length === 0 && (await ev(stillHome)),
+    `요청: ${l31Composing.bodies.length}개, 브라우저가 받은 Enter: ${l31Composing.keys}`,
+  )
+  // 일부 브라우저(Safari 등)는 조합 중 키를 keyCode 229 로 보낸다 → 조합 없이 keyCode 229 Enter 만 보내도 제출하면 안 됨
+  const l31Ime229 = await l31Try(NO_QUESTION_QUERY, () => l31Enter({ keyCode: 229 }), false)
+  ok(
+    '[L3.1] (real) keyCode 229 인 Enter (Safari 식 조합 키) → 요청 0번 · 검색 화면 그대로',
+    l31Ime229.bodies.length === 0 && (await ev(stillHome)),
+    `요청: ${l31Ime229.bodies.length}개, 브라우저가 받은 Enter: ${l31Ime229.keys}`,
+  )
+  // 조합을 끝낸 뒤(Input.insertText = 조합 글자 확정) Enter → 1번, 마지막 글자 '설'이 빠지지 않음
+  const l31Committed = await l31Try(L31_BASE, async () => {
+    await send('Input.imeSetComposition', { text: '설', selectionStart: 1, selectionEnd: 1 })
+    await send('Input.insertText', { text: '설' })
+    await l31Enter()
+  }, true)
+  ok(
+    '[L3.1] (real) 조합을 끝낸 뒤 Enter → 요청 수가 버튼 한 번과 같음 · 보낸 문장에 마지막 글자 "설"까지 있음',
+    l31Committed.bodies.length === l31Click.bodies.length && sentQuery(l31Committed.bodies) === NO_QUESTION_QUERY,
+    `요청: ${l31Committed.bodies.length}개, 문장: ${sentQuery(l31Committed.bodies)}, 브라우저가 받은 Enter: ${l31Committed.keys}`,
+  )
+  // 빨리 두 번: 같은 순간(화면이 다시 그려지기 전)에 Enter keydown 두 번 → 요청 수는 한 번과 같음
+  //   CDP 키는 한 번씩 브라우저를 오가 그사이 화면이 바뀔 수 있어서, 화면 안에서 같은 순간에 두 번 보낸다
+  const l31Double = await l31Try(NO_QUESTION_QUERY, () =>
+    ev(`(() => { const q = document.querySelector('#query'); for (let i = 0; i < 2; i++) q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return true })()`), true)
+  ok(
+    '[L3.1] (real) Enter 를 같은 순간에 두 번 → 요청 수가 버튼 한 번과 같음 (보내는 중 잠금 그대로)',
+    l31Double.bodies.length === l31Click.bodies.length,
+    `버튼 한 번: ${l31Click.bodies.length}개, Enter 두 번: ${l31Double.bodies.length}개`,
+  )
+  // 안내 문구: 검색 상자 바로 아래 · 입력칸 aria-describedby 로 연결 (화면 낭독기가 입력칸에서 함께 읽음)
+  const L31_HINT = 'Enter로 추천받기 · Shift+Enter 줄바꿈'
+  const l31HintOk = (w) => `(() => { const h = document.querySelector('#query-hint'), box = document.querySelector('.searchbox').getBoundingClientRect(), r = h?.getBoundingClientRect();
+    return !!h && h.textContent.trim() === ${JSON.stringify(L31_HINT)} && document.querySelector('#query').getAttribute('aria-describedby') === 'query-hint'
+      && !!h.closest('form.search-form') && r.top >= box.bottom - 1 && r.left >= 0 && r.right <= ${w} && h.scrollWidth <= h.clientWidth })()`
+  await go(REAL)
+  await waitFor(`!!document.querySelector('#query')`)
+  ok(`[L3.1] 검색 상자 바로 아래 안내 "${L31_HINT}" · 입력칸 aria-describedby="query-hint" (1280px)`, await ev(l31HintOk(1280)))
+  await shot('l31_enter_hint_1280')
+  await viewport(375)
+  await go(REAL)
+  await waitFor(`!!document.querySelector('#query')`)
+  ok('[L3.1] 375px: 안내 문구가 화면 밖으로 넘치지 않음 (검색 상자 아래, 잘림 없음)', await ev(l31HintOk(375)))
+  await noHScroll('[L3.1] 안내 문구가 있는 홈', 375)
+  await shot('l31_enter_hint_375')
+  await viewport(1280)
+
   // ===== 추천 이유가 빈 글자 / 공백뿐일 때 (real, 응답만 바꿔치기 — 백엔드는 그대로) =====
   // 브라우저가 받은 /api/recommend 응답에서 1번 책 reason 을 "", 2번 책을 "   " 로 바꿔 화면에 넘긴다
   await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/recommend', requestStage: 'Response' }] })

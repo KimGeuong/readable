@@ -15,7 +15,10 @@
 //   "책 추천받기"는 문장(공백 제외 1자 이상) 또는 취향(1개 이상)이 있으면 켜진다
 //   요청: 있는 것만 담는다 → { query } / { preferences } / { query, preferences } (추가 질문을 할지는 App 이 정함)
 //   3단계에서 "검색어 대신 취향을 골라서 찾기 →" 버튼은 없앴다 (김경 허락분)
-import { useRef, useState, type FormEvent, type RefObject } from 'react'
+// L3.1 (PM 12/04): 입력칸에서 Enter = "책 추천받기"와 같은 제출 · Shift+Enter = 줄바꿈 · 한글 조합 중 Enter 는 무시
+//   Ctrl/Alt/Cmd+Enter 는 아무 일도 안 함, 휴대폰 화면 키보드의 Enter 도 제출 (김경 결정 12/04)
+//   입력칸 아래 작은 안내 "Enter로 추천받기 · Shift+Enter 줄바꿈" (aria-describedby 로 화면 낭독기도 읽음)
+import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { PreferenceTags } from '../components/PreferenceTags.tsx'
 import { countSelected } from '../constants/preferences.ts'
 import { EXAMPLE_QUERIES } from '../constants/examples.ts'
@@ -73,6 +76,22 @@ export function SearchPage({ initial, onSearch, preferences, onRemovePreference,
     })
   }
 
+  /**
+   * L3.1: 입력칸에서 Enter → "책 추천받기"를 누른 것과 같은 길로 제출
+   *   form.requestSubmit() = 버튼을 누른 것처럼 form 의 submit 을 일으킴 → 위 handleSubmit 이 그대로 불린다 (복사 없음)
+   *   빈 입력 · 보내는 중이면 handleSubmit 안의 검사(canSubmit · submittedRef)가 막는다 (버튼이 꺼진 것과 같은 결과)
+   */
+  function handleQueryKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key !== 'Enter') return
+    if (e.shiftKey) return // Shift+Enter → 원래대로 줄바꿈
+    if (e.ctrlKey || e.altKey || e.metaKey) return // Ctrl/Alt/Cmd+Enter → 제출하지 않음 (김경 결정 12/04)
+    // 한글 조합 중 Enter 는 무시: 조합을 끝내는 Enter 로 제출되면 마지막 글자가 빠지거나 두 번 제출될 수 있다
+    //   isComposing = 글자를 조합하는 중이면 true, keyCode 229 = 일부 브라우저(Safari 등)가 조합 중 키에 붙이는 번호
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    e.preventDefault() // 줄바꿈 막기
+    e.currentTarget.form?.requestSubmit()
+  }
+
   /** 태그 × : 하나 빼고 "취향 선택" 버튼으로 포커스 (지운 태그가 사라져 포커스가 길을 잃지 않게) */
   function removePreference(key: PreferenceKey, value: string) {
     onRemovePreference(key, value)
@@ -113,6 +132,8 @@ export function SearchPage({ initial, onSearch, preferences, onRemovePreference,
                 placeholder="예: 지친 마음을 위로해 줄 성장 소설"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={handleQueryKeyDown}
+                aria-describedby="query-hint"
               />
             </div>
             {/* L6-2: 적용한 취향 태그 (없으면 안 그림) */}
@@ -133,6 +154,10 @@ export function SearchPage({ initial, onSearch, preferences, onRemovePreference,
               </button>
             </div>
           </div>
+          {/* L3.1: 바뀐 키 동작 안내 (검색 상자 바로 아래 오른쪽, 작은 회색 글씨). 입력칸의 aria-describedby 가 이 줄을 가리킴 */}
+          <p id="query-hint" className="searchbox-hint">
+            Enter로 추천받기 · Shift+Enter 줄바꿈
+          </p>
         </form>
 
         {/* 예시 문장 칩: type="button" 이라 눌러도 검색(제출)되지 않는다

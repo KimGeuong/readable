@@ -391,6 +391,15 @@ a {
   gap: 10px;
 }
 
+/* L3.1: 검색 상자 바로 아래 키 안내 "Enter로 추천받기 · Shift+Enter 줄바꿈" (작은 회색 글씨, 오른쪽 정렬, 좁은 화면에서는 줄바꿈 허용) */
+.searchbox-hint {
+  margin: 6px 14px 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 .searchbox button.prefs-open {
   border-radius: 99px;
   background: var(--accent-soft);
