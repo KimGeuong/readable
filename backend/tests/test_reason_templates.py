@@ -22,6 +22,7 @@ from app.reason_templates import (
     TAG_EXPRESSIONS,
 )
 from app.standard_tags import STANDARD_TAGS
+from tests.test_survey_v4 import pm_label  # L8.1 허락분(12/04): SB02 표시명 변경 예외 (한 곳에 둠)
 
 V6_DIR = Path(os.environ.get("READABLE_V6_DIR", r"C:\dev\v6"))
 TEMPLATES_PATH = V6_DIR / "recommendation_reason_templates_200_v1_1.csv"
@@ -95,7 +96,8 @@ def test_표현_원본의_앞_칸은_L8_태그_사전과_같음(expressions_csv)
     rows = expressions_csv[1]
     assert [(r["tag_id"], r["button_id"], r["canonical_tag"], r["display_hashtag"]) for r in rows] == [
         (t.id, t.button_id, t.canonical, t.hashtag) for t in STANDARD_TAGS]
-    assert all(r["button_label"] == BUTTONS_BY_ID[r["button_id"]].label for r in rows)
+    # L8.1 허락분(12/04): 글자는 pm_label 로 (SB02 표시명 변경 예외)
+    assert all(pm_label(r["button_id"], r["button_label"]) == BUTTONS_BY_ID[r["button_id"]].label for r in rows)
 
 
 # ---------- 2) 상수끼리 (원본 없이도) ----------

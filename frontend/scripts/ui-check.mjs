@@ -991,7 +991,8 @@ try {
   )
   // #7 (L6 새 점검: 분위기 · 주제 칩은 서버 ID 가 아니라 표시 글자, 설문 v3 원본 순서)
   // L8 허락분(11/30): 스토리 11 · 소재 12 버튼 글자 · CSV 순서 (backend/app/preferences.py 와 같은 글자)
-  const STORIES_11 = ['성장·인생', '사랑·연애', '관계·갈등', '사건·범죄', '판타지·모험', '경험·실화', '따뜻하고 편안한 분위기', '즐겁고 설레는 분위기', '슬프고 감성적인 분위기', '긴장감 있고 어두운 분위기', '비판적 이야기']
+  // L8.1 허락분(12/04, U1): 스토리 둘째 글자 "사랑·연애" → "만남·연애·이별" (PM 표시명 변경, ID SB02 그대로)
+  const STORIES_11 = ['성장·인생', '만남·연애·이별', '관계·갈등', '사건·범죄', '판타지·모험', '경험·실화', '따뜻하고 편안한 분위기', '즐겁고 설레는 분위기', '슬프고 감성적인 분위기', '긴장감 있고 어두운 분위기', '비판적 이야기']
   const MATERIALS_12 = ['사랑·연애', '가족·인간관계', '자아·심리', '일상·취미·생활', '추리·범죄 소재', '판타지·초자연적 존재', '과학·미래사회', '사회문제·가치관', '역사·시대적 배경', '공간·생활 배경', '인물·직업', '기타 관심 소재']
   const topicLabels = await modalChips() // 소재 탭
   await clickTab('스토리')
@@ -1001,6 +1002,15 @@ try {
     JSON.stringify(moodLabels) === JSON.stringify(STORIES_11) && JSON.stringify(topicLabels) === JSON.stringify(MATERIALS_12),
     JSON.stringify([moodLabels, topicLabels]),
   )
+  // ----- L8.1 새 점검(12/04): 스토리 SB02 표시명 "만남·연애·이별", 소재 MB01 "사랑·연애" 그대로 (mock, 고르지 않고 글자만) -----
+  const countOf = (list, text) => list.filter((x) => x === text).length
+  ok(
+    '[L8.1] 취향 창 스토리 탭 둘째 버튼 "만남·연애·이별"(옛 "사랑·연애" 없음) · 소재 탭 첫 버튼 "사랑·연애" 그대로("만남·연애·이별" 없음)',
+    moodLabels[1] === '만남·연애·이별' && countOf(moodLabels, '만남·연애·이별') === 1 && countOf(moodLabels, '사랑·연애') === 0 &&
+      topicLabels[0] === '사랑·연애' && countOf(topicLabels, '사랑·연애') === 1 && countOf(topicLabels, '만남·연애·이별') === 0,
+    JSON.stringify([moodLabels.slice(0, 3), topicLabels.slice(0, 3)]),
+  )
+  await shot('L8_1_story_tab_1280') // 스토리 탭 (지금 열린 탭)
   // #8 (L5: 장르 14개가 서버와 글자 하나까지 같은 순서)
   // L8 허락분(11/30): 장르 버튼 7개
   const GENRES_7 = ['로맨스', '추리·스릴러', '판타지·SF', '역사·시대물', '일반 문학', '에세이', '기타 문학 형식']
@@ -1449,6 +1459,7 @@ try {
   // L8 5단계: 탭 3개를 375px 로 사진만 (점검 아님, 작업지시서 5단계 "스크린샷(탭 3개, 375px)")
   await clickTab('스토리')
   await shot('48_prefs_modal_story_375')
+  await shot('L8_1_story_tab_375') // L8.1: 새 표시명 사진 (점검 아님)
   await clickTab('소재')
   await shot('49_prefs_modal_material_375')
   await press('Escape')
@@ -1546,7 +1557,8 @@ try {
   // ----- L8 5단계 새 점검: 질문 2 · 3 의 "사랑·연애" 구분 (결정기록 L8 ②) — 실제 서버, 화면 글자 · 보낸 ID 모두 -----
   await go(REAL)
   await openPrefsFromHeader()
-  await pickInTab('스토리', ['사랑·연애'])
+  // L8.1 허락분(12/04, U2): 스토리 쪽만 새 글자 "만남·연애·이별" (보내는 ID SB02 · MB01 검사는 그대로)
+  await pickInTab('스토리', ['만남·연애·이별'])
   await pickInTab('소재', ['사랑·연애'])
   const loveSummary = await modalSummary()
   await applyPrefs()
@@ -1561,14 +1573,52 @@ try {
   eventHandlers.splice(eventHandlers.indexOf(readLove), 1)
   const loveBody = (() => { try { return JSON.parse(loveBodies[0] ?? 'null') } catch { return null } })()
   ok(
-    '[L8] (real) 스토리 "사랑·연애" + 소재 "사랑·연애" → 모달 요약 · 검색 상자 태그 "스토리 · 사랑·연애" / "소재 · 사랑·연애", 결과 위 같은 구분, 요청은 moods ["SB02"] · topics ["MB01"] (서버 200)',
-    JSON.stringify(loveSummary) === JSON.stringify(['스토리 · 사랑·연애', '소재 · 사랑·연애']) &&
-      JSON.stringify(loveTags) === JSON.stringify(['스토리 · 사랑·연애', '소재 · 사랑·연애']) &&
-      loveShown && (await preferencesLine()) === '고른 취향: 스토리 · 사랑·연애, 소재 · 사랑·연애' &&
+    '[L8] (real) 스토리 "만남·연애·이별" + 소재 "사랑·연애" → 모달 요약 · 검색 상자 태그 "스토리 · 만남·연애·이별" / "소재 · 사랑·연애", 결과 위 같은 구분, 요청은 moods ["SB02"] · topics ["MB01"] (서버 200)',
+    JSON.stringify(loveSummary) === JSON.stringify(['스토리 · 만남·연애·이별', '소재 · 사랑·연애']) &&
+      JSON.stringify(loveTags) === JSON.stringify(['스토리 · 만남·연애·이별', '소재 · 사랑·연애']) &&
+      loveShown && (await preferencesLine()) === '고른 취향: 스토리 · 만남·연애·이별, 소재 · 사랑·연애' &&
       JSON.stringify(loveBody?.preferences) === JSON.stringify({ genres: [], moods: ['SB02'], topics: ['MB01'] }),
     JSON.stringify([loveSummary, loveTags, await preferencesLine(), loveBodies[0]]),
   )
   await shot('47_love_romance_two_questions_1280')
+
+  // ----- L8.1 새 점검(12/04): 두 글자가 한 화면에 한 번씩만 · 결과 "고른 취향"에 새 이름 · 보내는 값은 ID SB02 그대로 -----
+  const onceEach = (list) =>
+    list.filter((t) => t.includes('만남·연애·이별')).length === 1 && list.filter((t) => t.includes('사랑·연애')).length === 1
+  await go(MOCK)
+  await openPrefsFromHeader()
+  await pickInTab('스토리', ['만남·연애·이별'])
+  await pickInTab('소재', ['사랑·연애'])
+  const l81Summary = await modalSummary()
+  await applyPrefs()
+  const l81Tags = await homeTags()
+  await submitSearch()
+  const l81Shown = await waitFor(`document.querySelectorAll('.card').length === 3`)
+  const l81Line = await preferencesLine()
+  ok(
+    '[L8.1] (mock) 스토리 "만남·연애·이별" + 소재 "사랑·연애" → 모달 요약 · 검색 상자 태그에 두 글자가 한 번씩만, 결과 "고른 취향: 스토리 · 만남·연애·이별, 소재 · 사랑·연애"',
+    onceEach(l81Summary) && onceEach(l81Tags) && l81Shown && l81Line === '고른 취향: 스토리 · 만남·연애·이별, 소재 · 사랑·연애',
+    JSON.stringify([l81Summary, l81Tags, l81Line]),
+  )
+  await go(REAL)
+  await openPrefsFromHeader()
+  await pickInTab('스토리', ['만남·연애·이별'])
+  await applyPrefs()
+  const sb02Bodies = []
+  const readSb02 = (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && m.params.request.url.endsWith('/api/recommend')) sb02Bodies.push(m.params.request.postData ?? '')
+  }
+  eventHandlers.push(readSb02)
+  await submitSearch()
+  const sb02Shown = await waitFor(`document.querySelectorAll('.card').length === 3`)
+  eventHandlers.splice(eventHandlers.indexOf(readSb02), 1)
+  const sb02Body = (() => { try { return JSON.parse(sb02Bodies[0] ?? 'null') } catch { return null } })()
+  ok(
+    '[L8.1] (real) 스토리 "만남·연애·이별"만 골라 보냄 → 요청 moods ["SB02"] (ID 그대로, 글자 아님) · 서버 200 · 결과 "고른 취향: 스토리 · 만남·연애·이별"',
+    sb02Shown && JSON.stringify(sb02Body?.preferences) === JSON.stringify({ genres: [], moods: ['SB02'], topics: [] }) &&
+      (await preferencesLine()) === '고른 취향: 스토리 · 만남·연애·이별',
+    JSON.stringify([sb02Bodies[0], await preferencesLine()]),
+  )
 
   // 설문 "이 취향으로 추천 보기"를 두 번 눌러도 결과 화면은 한 번만 열림 (실제 백엔드, 추천 요청 수를 셈)
   //   검색 버튼 점검과 같은 방식: 개발 서버는 StrictMode 로 결과 화면 요청이 두 번 갈 수 있어 "한 번 누를 때와 같은 수"로 비교
@@ -3289,7 +3339,8 @@ try {
   const queryValue = () => ev(`document.querySelector('#query')?.value ?? null`)
   const SAVED_DATE = /^\d{1,2}월 \d{1,2}일에 저장했어요$/
   const LOADED = "저장한 취향을 불러왔어요. '취향 적용하기'를 눌러야 적용돼요."
-  const FULL_TASTE = ['1순위 · 판타지·SF', '2순위 · 로맨스', '스토리 · 사랑·연애', '소재 · 사랑·연애']
+  // L8.1 허락분(12/04, U3): 스토리 쪽만 새 글자 (아래 고르기 · 점검 이름 · "취소" 기대값도 같음)
+  const FULL_TASTE = ['1순위 · 판타지·SF', '2순위 · 로맨스', '스토리 · 만남·연애·이별', '소재 · 사랑·연애']
 
   // ----- 비회원 -----
   await viewport(1280)
@@ -3327,7 +3378,7 @@ try {
     JSON.stringify({ emptyView, axNames }),
   )
   await pickInTab('장르', ['판타지·SF', '로맨스'])
-  await pickInTab('스토리', ['사랑·연애'])
+  await pickInTab('스토리', ['만남·연애·이별']) // L8.1 허락분(12/04, U3)
   await pickInTab('소재', ['사랑·연애'])
   await savedClick('.pref-saved-save')
   await savedIdle()
@@ -3349,7 +3400,7 @@ try {
   await savedClick('.pref-saved-load')
   const loaded = await savedView()
   ok(
-    '[L11.4] 0개에서 "불러오기" → 묻지 않고 모달 선택만 바뀜 (장르 순위 그대로 · "사랑·연애"는 스토리 · 소재 따로) + 안내, 아직 태그 없음 · 검색 문장 그대로',
+    '[L11.4] 0개에서 "불러오기" → 묻지 않고 모달 선택만 바뀜 (장르 순위 그대로 · 스토리 "만남·연애·이별" · 소재 "사랑·연애" 따로) + 안내, 아직 태그 없음 · 검색 문장 그대로',
     loaded.question === null && loaded.msg === LOADED && JSON.stringify(await modalSummary()) === JSON.stringify(FULL_TASTE) &&
       (await modalFooter()).apply === '취향 적용하기 (4)' && JSON.stringify(await homeTags()) === '[]' && (await queryValue()) === '바다 모험',
     JSON.stringify({ loaded, summary: await modalSummary(), query: await queryValue() }),
@@ -3378,7 +3429,7 @@ try {
   await sleep(100)
   ok(
     '[L11.4] "취소" → 고른 것 그대로 ([판타지·SF, 에세이] + 스토리 · 소재), 포커스는 "불러오기"로',
-    JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 판타지·SF', '2순위 · 에세이', '스토리 · 사랑·연애', '소재 · 사랑·연애']) &&
+    JSON.stringify(await modalSummary()) === JSON.stringify(['1순위 · 판타지·SF', '2순위 · 에세이', '스토리 · 만남·연애·이별', '소재 · 사랑·연애']) && // L8.1 허락분(U3)
       (await savedView()).question === null && (await focusedLabel()) === '저장한 취향 불러오기',
     JSON.stringify(await modalSummary()),
   )

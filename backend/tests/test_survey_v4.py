@@ -46,6 +46,15 @@ DEFAULT_REASON_SURVEY = "[샘플] 고른 취향에 대한 임시 추천입니다
 # 원본 CSV 의 question 값 → API 칸
 QUESTION_TO_KEY = {"질문1. 장르": "genres", "질문2. 스토리": "moods", "질문3. 소재": "topics"}
 BUTTONS_OF = {"genres": GENRE_BUTTONS, "moods": STORY_BUTTONS, "topics": MATERIAL_BUTTONS}
+# L8.1 허락분(12/04): PM 12/04 표시명 변경 — 원본 CSV 는 옛 글자 그대로라서 이 버튼만 (옛 글자 → 새 글자)로 바꿔 비교
+#   원본이 정확히 옛 글자일 때만 바꿈 → 나머지 줄은 지금처럼 한 글자까지 비교. PM 이 원본을 고치면 SHA 테스트가 먼저 알려 줌 → 이 줄을 지움
+PM_LABEL_CHANGES = {"SB02": ("사랑·연애", "만남·연애·이별")}
+
+
+def pm_label(button_id: str, csv_label: str) -> str:
+    """원본 CSV 의 버튼 글자 → 지금 써야 할 글자 (PM_LABEL_CHANGES 예외만 바꿈)"""
+    old, new = PM_LABEL_CHANGES.get(button_id, (None, None))
+    return new if csv_label == old else csv_label
 
 
 def _pipe(value: str) -> tuple[str, ...]:
@@ -89,7 +98,8 @@ def test_버튼_상수가_원본과_같음(buttons_csv, question, key):
     """질문별 ID · 화면 글자 · 순서(display_order) · 붙은 태그 ID 가 한 글자도 다르지 않다"""
     rows = sorted((r for r in buttons_csv[1] if r["question"] == question), key=lambda r: int(r["display_order"]))
     assert [int(r["display_order"]) for r in rows] == list(range(1, len(rows) + 1))  # 빠진 번호 없음
-    assert [(r["button_id"], r["button_label"], _pipe(r["tag_ids_pipe"])) for r in rows] == [
+    # L8.1 허락분(12/04): 글자는 pm_label 로 (SB02 표시명 변경 예외)
+    assert [(r["button_id"], pm_label(r["button_id"], r["button_label"]), _pipe(r["tag_ids_pipe"])) for r in rows] == [
         (b.id, b.label, tuple(t.id for t in b.tags)) for b in BUTTONS_OF[key]
     ]
     assert all(int(r["tag_count"]) == len(_pipe(r["tag_ids_pipe"])) for r in rows)
@@ -120,7 +130,8 @@ def test_태그_상수가_원본과_같음(tags_csv):
 @needs_v4
 def test_태그의_버튼_글자도_원본_버튼과_같음(tags_csv):
     """태그 CSV 의 button_label 칸도 버튼 상수의 글자와 같다 (두 원본 파일이 서로 맞는지)"""
-    assert all(r["button_label"] == BUTTONS_BY_ID[r["button_id"]].label for r in tags_csv[1])
+    # L8.1 허락분(12/04): 글자는 pm_label 로 (SB02 표시명 변경 예외)
+    assert all(pm_label(r["button_id"], r["button_label"]) == BUTTONS_BY_ID[r["button_id"]].label for r in tags_csv[1])
 
 
 @needs_mapping
@@ -150,14 +161,17 @@ def test_ID_형식_번호_순서_서로_겹치지_않음():
     assert len(set(all_ids)) == len(all_ids) == len(BUTTONS_BY_ID) == 30
 
 
-def test_같은_글자는_스토리와_소재의_사랑_연애_하나뿐():
-    """질문 안에서는 글자가 겹치지 않고, 질문끼리는 "사랑·연애"(SB02 · MB01)만 같다 → ID 로 구분 (작업지시서 0-1)"""
+def test_질문끼리_같은_글자_없음():
+    """질문 안에서도, 질문끼리도 글자가 겹치지 않는다
+    L8.1 허락분(12/04): 전에는 "사랑·연애"(SB02 · MB01)만 같았는데, PM 요청으로 SB02 표시명이 바뀌어 겹침이 없어짐
+    """
     for buttons in BUTTONS_OF.values():
         assert len({b.label for b in buttons}) == len(buttons)
     labels = [b.label for b in BUTTONS_BY_ID.values()]
     duplicated = {label for label in labels if labels.count(label) > 1}
-    assert duplicated == {"사랑·연애"}
-    assert [b.id for b in BUTTONS_BY_ID.values() if b.label == "사랑·연애"] == ["SB02", "MB01"]
+    assert duplicated == set()
+    assert BUTTONS_BY_ID["SB02"].label == "만남·연애·이별"
+    assert [b.id for b in BUTTONS_BY_ID.values() if b.label == "사랑·연애"] == ["MB01"]  # 소재 쪽은 그대로
 
 
 def test_가운뎃점은_모두_U00B7():
@@ -183,7 +197,9 @@ def test_버튼_단어는_태그의_대표_이름과_다른_말():
 
 def test_label_of():
     assert label_of("GB03") == "판타지·SF"
-    assert label_of("SB02") == label_of("MB01") == "사랑·연애"
+    # L8.1 허락분(12/04): SB02 는 새 표시명, MB01 은 그대로
+    assert label_of("SB02") == "만남·연애·이별"
+    assert label_of("MB01") == "사랑·연애"
     assert label_of("MB12") == "기타 관심 소재"
 
 

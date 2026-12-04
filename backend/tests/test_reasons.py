@@ -187,6 +187,15 @@ def test_R11_은_최대_1개_고른_순서로_첫_번째_스토리_먼저():
     assert "‘일상·취미·생활’" in r.short
 
 
+def test_L8_1_R11_에는_스토리_SB02_새_표시명_소재_MB01_은_그대로():
+    """L8.1(12/04): R11 문장에 들어가는 버튼 글자 — SB02 는 "만남·연애·이별", MB01 은 "사랑·연애" (근거 태그 · ID 는 그대로)"""
+    r = build_reason(EVEN, [], [(ROMANCE_S, S)], sel(stories=["SB02"]))
+    assert r.template_id == "R11"
+    assert r.short == r.detail == "선택하신 ‘만남·연애·이별’ 취향과 관련이 있을 것으로 보이는 작품이에요."
+    r = build_reason(EVEN, [], [(LOVE_M, S)], sel(materials=["MB01"]))
+    assert r.short == "선택하신 ‘사랑·연애’ 취향과 관련이 있을 것으로 보이는 작품이에요."
+
+
 def test_스토리_소재_confirmed_근거가_있으면_R11_안_씀():
     r = build_reason(EVEN, [], [(ADVENTURE, C), (CAT, S)], sel(stories=["SB05"], materials=["MB04"]))
     assert "선택하신" not in r.detail

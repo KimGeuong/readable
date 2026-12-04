@@ -4,8 +4,9 @@
 // L8(11/30): PM 취향 버튼 30개 (C:\dev\v4\읽어볼래_취향버튼_30.csv)
 //   - 장르 7(GB01~07) · 스토리 11(SB01~11) · 소재 12(MB01~12), 질문마다 0~3개. **버튼 ID로 주고받고** 화면에는 글자
 //   - 칸 이름은 그대로 (API 약속): genres = 장르 버튼, moods = 스토리 버튼, topics = 소재 버튼
-//   - 질문 2 · 3에 같은 글자 "사랑·연애"(SB02 · MB01)가 있어서, 검색 상자 태그 · 요약에서는
-//     스토리 · 소재 글자 앞에 항상 질문 이름을 붙인다 ("스토리 · 사랑·연애" / "소재 · 사랑·연애", 결정기록 L8 ②)
+//   - 검색 상자 태그 · 요약에서는 스토리 · 소재 글자 앞에 항상 질문 이름을 붙인다
+//     ("스토리 · 만남·연애·이별" / "소재 · 사랑·연애", 결정기록 L8 ②)
+//   - L8.1(12/04, PM 요청): SB02 표시명만 "사랑·연애" → "만남·연애·이별" (ID 그대로). 서버 preferences.py 와 같은 글자
 //   - "더보기"는 없앰 (새 목록에 extra 구분이 없음, 결정기록 L8 ⑩)
 import type { ClarifyQuestionId, PreferenceKey, Preferences } from '../types/api.ts'
 
@@ -41,7 +42,7 @@ export const GENRE_OPTIONS: readonly PreferenceOption[] = [
 /** 질문 2 스토리 11개 */
 export const STORY_OPTIONS: readonly PreferenceOption[] = [
   option('SB01', '성장·인생'),
-  option('SB02', '사랑·연애'),
+  option('SB02', '만남·연애·이별'), // L8.1: PM 12/04 표시명 변경 (ID 그대로)
   option('SB03', '관계·갈등'),
   option('SB04', '사건·범죄'),
   option('SB05', '판타지·모험'),
@@ -105,7 +106,7 @@ export function groupOf(key: PreferenceKey): PreferenceGroup {
 
 /**
  * 고른 값 하나를 태그 · 요약 글자로 (결정기록 L8 ②)
- *   장르: "1순위 · 로맨스" (rank = 0부터의 순위) / 스토리 · 소재: "스토리 · 사랑·연애", "소재 · 사랑·연애"
+ *   장르: "1순위 · 로맨스" (rank = 0부터의 순위) / 스토리 · 소재: "스토리 · 만남·연애·이별", "소재 · 사랑·연애"
  */
 export function tagLabel(key: PreferenceKey, value: string, rank: number): string {
   return key === 'genres' ? `${rank + 1}순위 · ${labelOf(value)}` : `${groupOf(key).title} · ${labelOf(value)}`
@@ -154,8 +155,8 @@ export function countSelected(preferences: Preferences): number {
 
 /**
  * 결과 위 "고른 취향: …" 한 줄용 글자: 장르는 **순위 순서**로 글자만, 스토리 · 소재는 화면 순서로 질문 이름을 붙여
- *   예) ["일반 문학", "로맨스", "스토리 · 사랑·연애", "소재 · 사랑·연애"]
- *   (장르는 L6-2 그대로 순위 표시 없이, 스토리 · 소재는 L8 ② "사랑·연애" 구분)
+ *   예) ["일반 문학", "로맨스", "스토리 · 만남·연애·이별", "소재 · 사랑·연애"]
+ *   (장르는 L6-2 그대로 순위 표시 없이, 스토리 · 소재는 L8 ② 질문 이름 붙이기)
  */
 export function selectedLabels(preferences: Preferences): string[] {
   return PREFERENCE_GROUPS.flatMap((g) =>

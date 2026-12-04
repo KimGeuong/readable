@@ -11,7 +11,8 @@ L8 2단계(11/30, 작업지시서 0-1 · 0-2): PM 취향 버튼 30개 (C:\\dev\\
   - **button_id 로 주고받는다** (화면에는 label). 옛 값(14장르 이름, 분위기 · 주제 ID)은 이제 422
   - API 칸 이름은 그대로 (김경 허락, 1단계 C-1): genres = 장르 버튼 · moods = 스토리 버튼 · topics = 소재 버튼
   - 장르는 보낸 순서 = 순위 (0번째가 1순위). 스토리 · 소재로 후보를 거르지 않는다 (점수에만 반영)
-  - 질문 2 "사랑·연애"(SB02)와 질문 3 "사랑·연애"(MB01)는 글자가 같다 → 항상 ID 로 구분
+  - 질문 2 SB02 와 질문 3 MB01 은 원본 CSV 에서 글자("사랑·연애")가 같았다 → 항상 ID 로 구분
+  - L8.1(12/04, PM 요청): SB02 표시명만 "사랑·연애" → "만남·연애·이별" (ID · 태그 · 점수 그대로, 원본 CSV 는 옛 글자)
   - 버튼마다 표준 태그(standard_tags.py)가 붙어 있다 → Mock 취향 모델의 단어 사전
   → tests/test_survey_v4.py 가 원본 CSV 와 아래 상수가 같은지 확인한다 (원본이 없으면 그 테스트만 건너뜀)
 """
@@ -62,7 +63,7 @@ GENRE_BUTTONS: tuple[SurveyButton, ...] = (
 # 질문 2 스토리 11개
 STORY_BUTTONS: tuple[SurveyButton, ...] = (
     SurveyButton("SB01", "성장·인생"),
-    SurveyButton("SB02", "사랑·연애"),
+    SurveyButton("SB02", "만남·연애·이별"),  # L8.1: PM 12/04 표시명 변경 (원본 CSV 는 "사랑·연애")
     SurveyButton("SB03", "관계·갈등"),
     SurveyButton("SB04", "사건·범죄"),
     SurveyButton("SB05", "판타지·모험"),
