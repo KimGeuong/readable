@@ -219,6 +219,11 @@ const setValue = (sel, v) =>
 const clickText = (sel, text) =>
   ev(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(sel)})].find(e => e.textContent.includes(${JSON.stringify(text)})); if (!el) return false; el.click(); return true })()`)
 const texts = (sel) => ev(`[...document.querySelectorAll(${JSON.stringify(sel)})].map(e => e.textContent.trim())`)
+/** L11.5 허락분(12/06, 표 A1~A6): 서재의 [상세 보기] · [빼기] 글자 버튼이 이름(aria-label)만 있는 버튼으로 바뀌어,
+ *  글자(textContent) 대신 "버튼 이름이 ○○로 끝나는 첫 버튼"을 누른다 (누르는 뜻 · 순서는 그대로: 첫 줄의 버튼)
+ *  '상세 보기' → "<제목> 상세 보기" 버튼, '내 서재에서 빼기' → "<제목> 내 서재에서 빼기"(×) 버튼 */
+const clickShelfButton = (suffix) =>
+  ev(`(() => { const b = [...document.querySelectorAll('.shelf-row button')].find(e => (e.getAttribute('aria-label') ?? '').endsWith(${JSON.stringify(suffix)})); if (!b) return false; b.click(); return true })()`)
 /**
  * D1 4단계: 브라우저가 계산한 "접근 가능한 이름"(화면 낭독기가 실제로 읽는 이름)으로 버튼 찾기
  *   textContent 는 aria-hidden(♡) · 숨김 글자를 가리지 않고 다 붙여서, 낭독기가 읽는 이름과 다를 수 있다.
@@ -2683,17 +2688,24 @@ try {
   // ----- 내 서재 (D1: 예전 "내 책장") -----
   await clickText('.site-header button', '나만의 도서관') // D3 허락분(12/03, 표 A11): 머리말 "내 서재" → 탭 "나만의 도서관"
   ok('[책장] 목록 2권 (최근에 담은 순)', await waitFor(`document.querySelectorAll('.shelf-row').length === 2`) && (await texts('.shelf-title'))[1] === '[샘플] 바다로 간 고양이', JSON.stringify(await texts('.shelf-title')))
-  await clickText('.shelf-row button', '상세 보기')
+  // L11.5 새로: mock 모드에서도 서재 배지가 가짜 대출 조회로 정해짐 (짧은 글자 4가지 중 하나, 결과 카드의 "(조회 기준)" 없음)
+  const SHELF_BADGES = ['대출 가능', '대출 불가', '소장 확인 필요', '상태 확인 불가']
+  ok(
+    '[L11.5] mock: 서재 배지가 대출 조회 뒤 정해짐 (대출 가능 · 대출 불가 · 소장 확인 필요 · 상태 확인 불가 중 하나)',
+    await waitFor(`(() => { const t = [...document.querySelectorAll('.shelf-row .shelf-loan')].map(e => e.textContent); return t.length === 2 && t.every(x => ${JSON.stringify(SHELF_BADGES)}.includes(x)) })()`),
+    JSON.stringify(await texts('.shelf-row .shelf-loan')),
+  )
+  await clickShelfButton('상세 보기') // L11.5 허락분(12/06, 표 A1): 글자 버튼 → 이름 "<제목> 상세 보기" 버튼
   await waitFor(`!!document.querySelector('.detail-title')`)
   ok('[책장] 상세 보기 → "← 내 서재로 돌아가기", 추천 이유 상자 없음', (await texts('.page-top .link-button'))[0] === '← 내 서재로 돌아가기' && !(await ev(`!!document.querySelector('.detail-reason')`)))
   await clickText('.link-button', '내 서재로 돌아가기')
   await waitFor(`document.querySelectorAll('.shelf-row').length === 2`)
-  await clickText('.shelf-row button', '빼기')
+  await clickShelfButton('내 서재에서 빼기') // L11.5 허락분(12/06, 표 A2): [빼기] 글자 버튼 → × (이름 "<제목> 내 서재에서 빼기")
   ok('[책장] 빼기 → "내 서재에서 뺄까요?" (커서는 취소)', await waitFor(`document.querySelector('.shelf-confirm')?.textContent.includes('내 서재에서 뺄까요?') && document.activeElement?.textContent === '취소'`))
   await shot('23_shelf_confirm_1280')
   await clickText('.shelf-confirm button', '취소')
   const keptAfterCancel = await waitFor(`!document.querySelector('.shelf-confirm') && document.querySelectorAll('.shelf-row').length === 2`)
-  await clickText('.shelf-row button', '빼기')
+  await clickShelfButton('내 서재에서 빼기') // L11.5 허락분(12/06, 표 A3): A2 와 같음
   await waitFor(`!!document.querySelector('.shelf-confirm')`)
   await ev(`document.querySelector('.shelf-confirm-yes').click(), true`)
   ok('[책장] 취소하면 그대로, 빼기 확인하면 1권 + 헤더 1권', keptAfterCancel && (await waitFor(`document.querySelectorAll('.shelf-row').length === 1 && ${headerIs(loggedIn(1))}`))) // L3 1단계 허락(11/25): 헤더에 "취향으로 찾기"(6단계) · "○○님"이 버튼(7단계)
@@ -2843,7 +2855,7 @@ try {
   )
   await clickText('.site-header button', '나만의 도서관') // D3 허락분(12/03, 표 A11): 머리말 "내 서재" → 탭 "나만의 도서관"
   await waitFor(`document.querySelectorAll('.shelf-row').length === 1`)
-  await clickText('.shelf-row button', '상세 보기')
+  await clickShelfButton('상세 보기') // L11.5 허락분(12/06, 표 A4)
   ok('[L11.2] 내 서재에서 연 상세에도 같은 반응 버튼 · 내 반응(보통이에요)', await waitFor(`!!document.querySelector('.detail-title') && ${reactionsReady} && ${pressedIs(['false', 'true', 'false'])}`))
   await clickText('.site-header button', '로그아웃')
   ok('[L11.2] 상세에서 로그아웃 → 반응 표시가 사라짐 (모두 눌림 아님)', await waitFor(`${headerIs(LOGGED_OUT)} && ${reactionsReady} && ${pressedIs(NONE)}`))
@@ -3067,7 +3079,7 @@ try {
   await clearRecent()
   await clickText('.site-header button', '나만의 도서관') // D3 허락분(12/03, 표 A11): 머리말 "내 서재" → 탭 "나만의 도서관"
   await waitFor(`document.querySelectorAll('.shelf-row').length === 1`)
-  await clickText('.shelf-row button', '상세 보기')
+  await clickShelfButton('상세 보기') // L11.5 허락분(12/06, 표 A5)
   await waitFor(`!!document.querySelector('.detail-title')`)
   ok('[L11.3] 내 서재 → 상세도 기록', JSON.stringify(await recentIsbns()) === JSON.stringify([recentB]))
   await clickText('.site-header button', '로그아웃')
@@ -3782,7 +3794,7 @@ try {
   await viewport(1280)
 
   // --- 범위 밖 화면은 그대로 (상세 · 내 정보) ---
-  await clickText('.shelf-row button', '상세 보기')
+  await clickShelfButton('상세 보기') // L11.5 허락분(12/06, 표 A6)
   await waitFor(`!!document.querySelector('.detail-title')`)
   const d4DetailCls = await ev(`document.querySelector('main').className`)
   await clickText('.site-header button', '[샘플] 독자님')
@@ -4439,6 +4451,197 @@ try {
     await send('Fetch.disable')
     eventHandlers.length = 0
   }
+
+  // =====================================================================
+  // L11.5 2단계: 나만의 도서관 목록 개선 (real + 응답 바꿔치기, 새로 추가. 위의 기존 점검은 표 A1~A6 줄만 바뀜)
+  //   - /api/auth/me · /api/bookshelf · /api/feedback 은 브라우저 안에서 가짜 응답 → 진짜 계정 · DB 에 쓰지 않음
+  //   - 서재 12권(6권 이상): /api/availability 는 가짜 응답을 일부러 늦게 돌려줘서
+  //     "목록이 먼저 보임 · 5권씩 나눠 차례로(동시에 2개 이상 없음) · 한 번만 · 화면을 떠나면 멈춤"을 확인
+  //   - 첫 책만 진짜 [샘플] 책 번호 (상세 화면이 진짜 서버에서 열리게), 나머지는 점검용 번호
+  // =====================================================================
+  eventHandlers.length = 0
+  await viewport(1280)
+  const L115_ISBNS = ['9790000000001', ...Array.from({ length: 11 }, (_, i) => `97911${String(99000000 + i)}`)]
+  const l115Shelf = L115_ISBNS.map((isbn13, i) => ({ isbn13, title: `점검 책 ${i + 1}`, authors: `점검 작가${i + 1}`, publisher: '점검출판사', added_at: '2026-12-06T00:00:00Z' }))
+  const L115_FIRST = l115Shelf[0].title
+  // 묶음 안 순서대로 돌려줄 가짜 상태 (5권 = 한 묶음)
+  const L115_FAKES = [
+    { status: 'available', checked_at: '2026-12-02T01:05:00Z', stale: false },
+    { status: 'unavailable', checked_at: '2026-12-01T14:59:00Z', stale: true },
+    { status: 'check_holding', checked_at: '2026-12-02T01:05:00Z', stale: false },
+    { status: 'unknown', checked_at: null, stale: false },
+    { status: 'available', checked_at: '2026-12-02T01:05:00Z', stale: false },
+  ]
+  const L115_TEXTS = ['대출 가능', '대출 불가', '소장 확인 필요', '상태 확인 불가', '대출 가능']
+  const l115 = { mode: 'states', delay: 300, sent: [], inflight: 0, maxInflight: 0, deletes: [] }
+  const l115Reply = (requestId, code, data) =>
+    send('Fetch.fulfillRequest', { requestId, responseCode: code, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(data === null ? '' : JSON.stringify(data), 'utf8').toString('base64') })
+  eventHandlers.push(async (m) => {
+    if (m.method !== 'Fetch.requestPaused') return
+    const { requestId, request } = m.params
+    const url = new URL(request.url)
+    const path = url.pathname
+    if (path === '/api/auth/me') return l115Reply(requestId, 200, { user: { login_id: 'uicheck02', nickname: '서재점검' } })
+    if (path === '/api/bookshelf' && request.method === 'GET') return l115Reply(requestId, 200, { books: l115Shelf })
+    if (path.startsWith('/api/bookshelf/') && request.method === 'DELETE') {
+      const isbn13 = decodeURIComponent(path.slice('/api/bookshelf/'.length))
+      l115.deletes.push(isbn13)
+      const at = l115Shelf.findIndex((b) => b.isbn13 === isbn13)
+      if (at >= 0) l115Shelf.splice(at, 1)
+      return l115Reply(requestId, 204, null)
+    }
+    if (path.startsWith('/api/feedback/')) return l115Reply(requestId, 200, { isbn13: decodeURIComponent(path.slice('/api/feedback/'.length)), reaction: null, displayed_rank: null })
+    if (path === '/api/availability') {
+      const isbns = (url.searchParams.get('isbn13') ?? '').split(',')
+      l115.sent.push(isbns)
+      l115.inflight++ // 지금 답을 기다리는 대출 조회 수 (차례로 부르면 늘 1 이하)
+      l115.maxInflight = Math.max(l115.maxInflight, l115.inflight)
+      await sleep(l115.delay)
+      l115.inflight--
+      if (l115.mode === 'fail') {
+        return send('Fetch.fulfillRequest', { requestId, responseCode: 500, responseHeaders: [{ name: 'Content-Type', value: 'text/plain' }], body: Buffer.from('Internal Server Error').toString('base64') })
+      }
+      return l115Reply(requestId, 200, { items: isbns.map((isbn13, i) => ({ isbn13, ...L115_FAKES[i % L115_FAKES.length] })) })
+    }
+    return send('Fetch.continueRequest', { requestId })
+  })
+  await send('Fetch.enable', {
+    patterns: ['*/api/auth/me', '*/api/bookshelf*', '*/api/feedback/*', '*/api/availability*'].map((urlPattern) => ({ urlPattern, requestStage: 'Request' })),
+  })
+  const shelfBadges = () => texts('.shelf-row .shelf-loan')
+  const badgesSettled = `(() => { const t = [...document.querySelectorAll('.shelf-row .shelf-loan')].map(e => e.textContent); return t.length > 0 && t.every(x => x !== '대출 상태 확인 중…') })()`
+  /** 탭으로 나만의 도서관 열기 (다른 화면에서 오면 서재가 새로 열림) */
+  const openShelfTab = async (rows) => {
+    await clickText('.site-header button', '나만의 도서관')
+    return waitFor(`document.querySelectorAll('.shelf-row').length === ${rows}`)
+  }
+
+  await go(REAL)
+  await waitFor(userButtonIs('서재점검'))
+  l115.delay = 600
+  const l115Rows = await openShelfTab(12)
+  const l115First = await shelfBadges()
+  ok(
+    '[L11.5][real] 서재 12권: 목록이 대출 조회보다 먼저 보임 (처음 배지는 모두 "대출 상태 확인 중…")',
+    l115Rows && l115First.length === 12 && l115First.every((t) => t === '대출 상태 확인 중…'),
+    JSON.stringify(l115First.slice(0, 3)),
+  )
+  const l115Settled = await waitFor(badgesSettled, 9000)
+  ok(
+    '[L11.5][real] 대출 조회는 5권씩 나눠 차례로: 5 · 5 · 2권 3번, 서재 순서 그대로, 동시에 2개 이상 보내지 않음',
+    l115Settled && JSON.stringify(l115.sent.map((b) => b.length)) === '[5,5,2]' && JSON.stringify(l115.sent.flat()) === JSON.stringify(L115_ISBNS) && l115.maxInflight === 1,
+    JSON.stringify({ sizes: l115.sent.map((b) => b.length), maxInflight: l115.maxInflight }),
+  )
+  const l115Badges = await shelfBadges()
+  const l115Expected = L115_ISBNS.map((_, i) => L115_TEXTS[i % 5])
+  ok(
+    '[L11.5][real] 배지 글자: "대출 가능" · "대출 불가"는 짧게(조회 기준 · 시각 없음), 소장 확인 필요 · 상태 확인 불가는 결과 카드와 같은 문구',
+    JSON.stringify(l115Badges) === JSON.stringify(l115Expected) && !(await ev(`document.querySelector('.shelf-list').innerText.includes('조회 기준')`)),
+    JSON.stringify(l115Badges.slice(0, 5)),
+  )
+  ok(
+    '[L11.5][real] 배지 모양: 결과 카드와 같은 알약(.card-loan) · "대출 가능"만 초록 바탕, 대출 불가 · 그 밖은 회색 바탕',
+    await ev(`(() => { const b = [...document.querySelectorAll('.shelf-row .shelf-loan')].slice(0, 4); const bg = (e) => getComputedStyle(e).backgroundColor
+      return b.every(e => e.classList.contains('card-loan') && getComputedStyle(e).borderRadius === '999px')
+        && JSON.stringify(b.map(e => e.dataset.status)) === '["available","unavailable","check_holding","unknown"]'
+        && bg(b[0]) !== bg(b[1]) && bg(b[1]) === bg(b[2]) && bg(b[2]) === bg(b[3]) })()`),
+  )
+  await shot('L11.5_shelf_1280')
+
+  // --- 버튼 이름 · 모양 ---
+  const l115Ax = (await axButtons(L115_FIRST + ' ')).map((b) => b.name)
+  ok(
+    `[L11.5][real] 버튼 이름: "${L115_FIRST} 상세 보기"(표지 그림 · 저자 글자가 이름에 끼지 않음) · "${L115_FIRST} 내 서재에서 빼기"(×)`,
+    l115Ax.includes(`${L115_FIRST} 상세 보기`) && l115Ax.includes(`${L115_FIRST} 내 서재에서 빼기`) && !(await ev(`!!document.querySelector('.shelf-row .shelf-buttons')`)),
+    JSON.stringify(l115Ax),
+  )
+  ok(
+    '[L11.5][real] 카드 모양: 버튼은 <button> 2개(상세 · ×) · × 는 36px 이상 · 카드 오른쪽 위 · 글자 칸과 겹치지 않음 · 기본 표지는 낭독기에서 숨김',
+    await ev(`(() => { const row = document.querySelector('.shelf-row'); const r = (s) => row.querySelector(s).getBoundingClientRect(); const x = r('.shelf-remove'), box = row.getBoundingClientRect(), body = r('.shelf-body'), cover = r('.shelf-cover')
+      const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top
+      return row.querySelectorAll('button').length === 2 && row.querySelector('.shelf-open').tagName === 'BUTTON' && row.querySelector('.shelf-remove').tagName === 'BUTTON'
+        && x.width >= 32 && x.height >= 32 && x.right <= box.right && box.right - x.right < 20 && x.top - box.top < 20
+        && apart(x, body) && apart(cover, body) && cover.left < body.left
+        && row.querySelector('.shelf-cover').getAttribute('aria-hidden') === 'true' })()`),
+  )
+
+  // --- 표지/제목 버튼 → 상세 (지금 [상세 보기]와 같은 이동) ---
+  await clickShelfButton('상세 보기')
+  ok(
+    '[L11.5][real] 카드(표지 · 제목) 버튼 → 그 책 상세 + "← 내 서재로 돌아가기"',
+    (await waitFor(`!!document.querySelector('.detail-title')`, 10000)) && (await texts('.page-top .link-button'))[0] === '← 내 서재로 돌아가기' && ((await texts('.detail-meta'))[0] ?? '').includes('9790000000001'),
+  )
+  await clickText('.link-button', '내 서재로 돌아가기')
+  await waitFor(`document.querySelectorAll('.shelf-row').length === 12`)
+  await waitFor(badgesSettled, 9000)
+
+  // --- × → 같은 확인 줄 · 취소 → × 로 초점 · 빼기 → 1권 줄고, 대출 조회는 다시 안 부름 ---
+  await clickShelfButton('내 서재에서 빼기')
+  const l115Confirm = await waitFor(`document.querySelector('.shelf-confirm')?.textContent.includes('내 서재에서 뺄까요?') && document.activeElement?.textContent === '취소' && !document.querySelector('#shelf-remove-9790000000001')`)
+  await clickText('.shelf-confirm button', '취소')
+  ok(
+    '[L11.5][real] × → 지금과 같은 확인 줄("내 서재에서 뺄까요?" · 초점은 취소) → 취소하면 줄은 그대로, 초점은 그 책의 × 로',
+    l115Confirm && (await waitFor(`!document.querySelector('.shelf-confirm') && document.activeElement?.id === 'shelf-remove-9790000000001' && document.querySelectorAll('.shelf-row').length === 12`)),
+  )
+  const l115SentBefore = l115.sent.length
+  await clickShelfButton('내 서재에서 빼기')
+  await waitFor(`!!document.querySelector('.shelf-confirm')`)
+  await ev(`document.querySelector('.shelf-confirm-yes').click(), true`)
+  const l115Removed = await waitFor(`document.querySelectorAll('.shelf-row').length === 11`)
+  await sleep(1000)
+  ok(
+    '[L11.5][real] 빼기 확인 → DELETE 1번 · 11권 · 남은 배지 그대로 · 대출 조회는 다시 부르지 않음',
+    l115Removed && JSON.stringify(l115.deletes) === '["9790000000001"]' && l115.sent.length === l115SentBefore && JSON.stringify(await shelfBadges()) === JSON.stringify(l115Expected.slice(1)),
+    JSON.stringify({ deletes: l115.deletes, 조회: l115.sent.length - l115SentBefore }),
+  )
+
+  // --- 375px: 겹침 · 가로 스크롤 없음 ---
+  await viewport(375)
+  await noHScroll('[L11.5] 나만의 도서관 카드 (표지 · 글자 · ×)', 375)
+  ok(
+    '[L11.5] 375px: 모든 카드에서 표지 · 글자 · × 가 카드 안에 있고 서로 겹치지 않음',
+    await ev(`[...document.querySelectorAll('.shelf-row')].every(row => { const r = (s) => row.querySelector(s).getBoundingClientRect(); const box = row.getBoundingClientRect(), x = r('.shelf-remove'), body = r('.shelf-body'), cover = r('.shelf-cover')
+      const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top
+      const inside = (a) => a.left >= box.left && a.right <= box.right + 0.5
+      return inside(x) && inside(body) && inside(cover) && apart(x, body) && apart(cover, body) && apart(x, cover) && x.width >= 32 })`),
+  )
+  await shot('L11.5_shelf_375')
+  await viewport(1280)
+
+  // --- 대출 조회 실패(500) → 목록 · 빼기는 정상, 배지는 "상태 확인 불가" ---
+  l115.mode = 'fail'
+  l115.delay = 100
+  await clickText('.site-header button', '책 찾기')
+  await waitFor(`!!document.querySelector('#query')`)
+  await openShelfTab(11)
+  const l115FailSettled = await waitFor(badgesSettled, 9000)
+  await clickShelfButton('내 서재에서 빼기')
+  const l115FailConfirm = await waitFor(`!!document.querySelector('.shelf-confirm')`)
+  ok(
+    '[L11.5][real] 대출 조회 500 → 오류 화면 없이 목록 11권, 배지는 모두 "상태 확인 불가"("대출 불가" 없음), × → 확인 줄은 그대로',
+    l115FailSettled && l115FailConfirm && !(await ev(`!!document.querySelector('.status-error')`)) &&
+      (await shelfBadges()).every((t) => t === '상태 확인 불가') && !(await ev(`document.querySelector('.shelf-list').innerText.includes('대출 불가')`)),
+    JSON.stringify((await shelfBadges()).slice(0, 3)),
+  )
+  await clickText('.shelf-confirm button', '취소')
+
+  // --- 화면을 떠나면 남은 묶음은 보내지 않음 ---
+  l115.mode = 'states'
+  l115.delay = 1500
+  await clickText('.site-header button', '책 찾기')
+  await waitFor(`!!document.querySelector('#query')`)
+  const l115LeaveBase = l115.sent.length
+  await openShelfTab(11)
+  for (let i = 0; i < 20 && l115.sent.length === l115LeaveBase; i++) await sleep(100)
+  await clickText('.site-header button', '책 찾기')
+  await sleep(2500)
+  ok(
+    '[L11.5][real] 첫 묶음을 기다리는 중에 다른 화면으로 가면 다음 묶음은 보내지 않음 (11권이라도 조회 1번)',
+    l115.sent.length - l115LeaveBase === 1,
+    `조회 ${l115.sent.length - l115LeaveBase}번`,
+  )
+  await send('Fetch.disable')
+  eventHandlers.length = 0
 } catch (e) {
   ok('점검 스크립트 실행', false, String(e))
 } finally {

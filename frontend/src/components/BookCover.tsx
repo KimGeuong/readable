@@ -7,6 +7,7 @@
 //   loading="lazy"              : 화면에 보일 때쯤 불러온다 (아래쪽 카드는 나중에)
 //   referrerPolicy="no-referrer": 표지 서버에 "어느 사이트에서 왔는지"(우리 주소)를 보내지 않는다
 //   alt="<제목> 표지"            : 화면 낭독기가 읽는 글자
+//   (L11.5) decorative 이면 alt="" : 버튼 이름("<제목> 상세 보기")이 따로 있는 카드 안에서 표지 글자가 이름에 끼지 않게
 import { useState, type ReactNode } from 'react'
 import { isSafeHttpsUrl } from '../utils/url.ts'
 
@@ -19,6 +20,8 @@ interface Props {
   className: string
   /** 상자 태그: 카드는 버튼 안이라 span, 상세는 div */
   as?: 'span' | 'div'
+  /** L11.5: 꾸밈 그림으로 둘지 (true 면 alt="", 기본은 "<제목> 표지") */
+  decorative?: boolean
   /** 기본 표지 안의 내용 (▤ 아이콘 등). 이미지가 없을 때만 보인다 */
   children: ReactNode
 }
@@ -29,7 +32,7 @@ export function BookCover({ url, ...rest }: Props) {
   return <CoverBox key={src ?? ''} src={src} {...rest} />
 }
 
-function CoverBox({ src, title, className, as: Tag = 'span', children }: Omit<Props, 'url'> & { src: string | null }) {
+function CoverBox({ src, title, className, as: Tag = 'span', decorative = false, children }: Omit<Props, 'url'> & { src: string | null }) {
   const [failed, setFailed] = useState(false)
 
   if (src && !failed) {
@@ -38,7 +41,7 @@ function CoverBox({ src, title, className, as: Tag = 'span', children }: Omit<Pr
         <img
           className="cover-image"
           src={src}
-          alt={`${title} 표지`}
+          alt={decorative ? '' : `${title} 표지`}
           loading="lazy"
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}

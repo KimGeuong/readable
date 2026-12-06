@@ -54,3 +54,27 @@ export function loanText(item: AvailabilityItem | null | undefined): string {
   if (!at) return label
   return `${label} · ${at}${item.stale ? ' (이전 조회)' : ''}`
 }
+
+// ---------------------------------------------------------------------------
+// L11.5: 나만의 도서관(서재) 카드의 대출 배지
+// ---------------------------------------------------------------------------
+
+/** 대출 조회 API 한 번에 물을 수 있는 최대 권수 (서버 app/availability.py 의 MAX_ISBNS 와 같은 값) */
+export const LOAN_BATCH_SIZE = 5
+
+/** 서재 배지 글자: PM 요청(12/04)대로 짧게. "대출 가능" · "대출 불가"만 줄이고, 그 밖은 결과 카드와 같은 문구
+ *  undefined = 아직 조회 중 → "대출 상태 확인 중…" */
+export function shelfLoanText(item: AvailabilityItem | null | undefined): string {
+  if (item === undefined) return LOAN_LOADING_TEXT
+  const status = safeStatus(item)
+  if (status === 'available') return '대출 가능'
+  if (status === 'unavailable') return '대출 불가'
+  return LOAN_STATUS_LABELS[status]
+}
+
+/** 목록을 size 개씩 자른다: [a,b,c,d,e,f,g] → [[a..e],[f,g]] (서재 대출 조회를 5권씩 나눠 부를 때) */
+export function chunk<T>(list: readonly T[], size: number): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size))
+  return out
+}

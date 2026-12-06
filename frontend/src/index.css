@@ -2481,7 +2481,9 @@ button.primary.auth-submit {
   gap: 12px;
 }
 
+/* L11.5: position: relative → × 버튼을 카드 오른쪽 위에 겹쳐 놓으려고 */
 .shelf-row {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2492,14 +2494,69 @@ button.primary.auth-submit {
   background: var(--card-bg);
 }
 
+/* L11.5: [표지 | 제목 · 저자 · 배지] 전체가 버튼 하나. 버튼 모양(테두리 · 바탕)은 없애고 카드처럼 보이게
+   오른쪽 44px 는 × 버튼 자리 (글자가 × 밑으로 들어가지 않게) */
+.shelf-open {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+  padding: 0 44px 0 0;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.shelf-open:hover .shelf-title {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.shelf-open:focus-visible,
+.shelf-remove:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* 작은 표지 (BookCover 가 이미지 · 기본 표지를 이 상자 안에 채움, 최근 본 책 .recent-cover 와 같은 방식) */
+.shelf-cover {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 80px;
+  overflow: hidden;
+  border: 1px solid #d3d9e0;
+  border-radius: 4px;
+  background: var(--tint-bg-strong);
+  color: var(--accent-ink);
+  font-size: 1.2rem;
+}
+
+.shelf-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0; /* 긴 제목이 카드 밖으로 밀고 나가지 않게 */
+}
+
 .shelf-title {
   font-size: 1.05rem;
   font-weight: 800;
+  overflow-wrap: anywhere;
 }
 
 .shelf-meta {
   color: var(--muted);
   font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+/* 배지는 .card-loan 그대로, 위 여백만 줄임 */
+.shelf-loan {
+  margin-top: 4px;
 }
 
 /* 휴대폰 폭: 회원 메뉴 버튼을 작게 (D3: 메뉴는 로고 "아래"가 아니라 로고 "오른쪽", 탭이 2줄 — 800px 규칙) */
@@ -2747,8 +2804,7 @@ button.primary.auth-submit {
   height: 19px;
 }
 
-/* 내 책장: 줄마다 [상세 보기] [빼기] */
-.shelf-buttons,
+/* 내 책장: "뺄까요?" 확인 줄 (L11.5: [상세 보기] [빼기] 글자 버튼 줄은 없앰) */
 .shelf-confirm {
   display: flex;
   flex-wrap: wrap;
@@ -2757,15 +2813,32 @@ button.primary.auth-submit {
   margin-top: 10px;
 }
 
-.shelf-buttons button.secondary,
 .shelf-confirm button.secondary {
   padding: 7px 14px;
   font-size: 0.85rem;
 }
 
+/* L11.5: 카드 오른쪽 위 × 버튼. 누를 수 있는 크기 36px (32px 이상) · 빼기라 붉은 계열 글자 */
 .shelf-remove {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card-bg);
   color: #8a4b3b;
-  font-size: 0.85rem;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.shelf-remove:hover {
+  border-color: #ead2c2;
+  background: #fbf4ef;
 }
 
 /* "내 책장에서 뺄까요?" 묻는 줄 */
@@ -2805,6 +2878,26 @@ button.primary.auth-submit {
 
   .card-item .card-title {
     padding-right: 36px;
+  }
+
+  /* L11.5: 휴대폰 폭 서재 카드 — 여백 · 표지를 조금 줄여 글자 칸을 넓힘 (× 크기 36px 는 그대로) */
+  .shelf-row {
+    padding: 14px;
+  }
+
+  .shelf-open {
+    gap: 12px;
+    padding-right: 40px;
+  }
+
+  .shelf-cover {
+    width: 48px;
+    height: 68px;
+  }
+
+  .shelf-remove {
+    top: 10px;
+    right: 10px;
   }
 }
 
