@@ -97,7 +97,9 @@ def test_add_201_and_body(auth_client):
     r = _add(auth_client)
     assert r.status_code == 201
     body = r.json()
-    assert set(body) == {"isbn13", "title", "authors", "publisher", "added_at"}
+    # L11.5 허락분(12/06, 표 B1): 끝에 cover_url 칸 추가 (5 → 6칸). [샘플] 책은 표지가 없어 null
+    assert set(body) == {"isbn13", "title", "authors", "publisher", "added_at", "cover_url"}
+    assert body["cover_url"] is None
     assert body["isbn13"] == CAT
     assert body["title"] == "[샘플] 바다로 간 고양이"
     assert body["authors"] == "샘플 작가1"
@@ -299,3 +301,54 @@ def test_search_and_detail_unchanged_with_bookshelf(auth_client):
         auth_client.get(f"/api/books/{CAT}").json(),
     )
     assert before == after
+
+
+# ---------- L11.5: 표지 주소 cover_url (app/covers.py clean_cover_url 그대로) ----------
+
+ALADIN = "https://image.aladin.co.kr/product/25495/5/cover/k612633028_1.jpg"
+THIRD = "9790000000003"
+OLD_KEYS = ["isbn13", "title", "authors", "publisher", "added_at"]
+
+
+def _set_covers(factory, covers: dict[str, str | None]) -> None:
+    """[샘플] 책의 DB 표지 원본을 점검용으로 바꿔 둠"""
+    with factory() as db:
+        for isbn13, raw in covers.items():
+            db.get(Book, isbn13).cover_image_url = raw
+        db.commit()
+
+
+def test_cover_url_rules_in_list(auth_client, auth_db_factory):
+    """https 그대로 · http → https · 허용 밖 호스트 → null · 표지 없음 → null"""
+    _set_covers(auth_db_factory, {
+        CAT: ALADIN,                                   # https 그대로
+        SECOND: ALADIN.replace("https://", "http://"),  # http → https
+        THIRD: "https://evil.example.com/a.jpg",       # 허용 밖 호스트 → null
+    })  # 9790000000004 는 [샘플] 그대로 = 표지 없음 → null
+    _signup(auth_client)
+    for isbn13 in (CAT, SECOND, THIRD, "9790000000004"):
+        assert _add(auth_client, isbn13).status_code == 201
+    covers = {b["isbn13"]: b["cover_url"] for b in auth_client.get(URL).json()["books"]}
+    assert covers == {CAT: ALADIN, SECOND: ALADIN, THIRD: None, "9790000000004": None}
+
+
+def test_cover_url_is_last_key_in_get_and_post(auth_client, auth_db_factory):
+    """기존 칸 · 순서는 그대로, cover_url 은 맨 끝 (GET 목록 · POST 담기 같은 모양)"""
+    _set_covers(auth_db_factory, {CAT: ALADIN})
+    _signup(auth_client)
+    posted = _add(auth_client, CAT).json()
+    listed = auth_client.get(URL).json()["books"][0]
+    assert list(posted) == OLD_KEYS + ["cover_url"]
+    assert list(listed) == OLD_KEYS + ["cover_url"]
+    assert posted["cover_url"] == listed["cover_url"] == ALADIN
+
+
+def test_cover_url_does_not_change_db(auth_client, auth_db_factory):
+    """응답에서만 정리하고, DB 원본(http)은 그대로 둔다"""
+    raw = ALADIN.replace("https://", "http://")
+    _set_covers(auth_db_factory, {CAT: raw})
+    _signup(auth_client)
+    _add(auth_client, CAT)
+    auth_client.get(URL)
+    with auth_db_factory() as db:
+        assert db.get(Book, CAT).cover_image_url == raw

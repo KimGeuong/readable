@@ -368,6 +368,8 @@ class BookshelfBook(BaseModel):
     authors: str
     publisher: str
     added_at: datetime = Field(..., description="담은 시각 (UTC, 예: 2026-11-24T03:00:00Z)")
+    # L11.5: 표지 주소 (추천 · 상세의 cover_url 과 같은 규칙 app/covers.py). 기존 칸 뒤에 "추가만"
+    cover_url: str | None = Field(None, description="https 표지 주소 (허용 호스트만). 없거나 못 쓰면 null → 화면은 기본 표지")
 
 
 class BookshelfResponse(BaseModel):

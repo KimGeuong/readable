@@ -150,6 +150,8 @@ export interface BookshelfBook {
   publisher: string
   /** 담은 시각 (UTC, 예: '2026-11-24T03:00:00Z') */
   added_at: string
+  /** L11.5: 표지 주소 (추천 · 상세의 cover_url 과 같은 규칙). null · 없음(옛 서버 응답)이면 기본 표지 */
+  cover_url?: string | null
 }
 
 /** schemas.BookshelfResponse: GET /api/bookshelf 응답 (최근에 담은 순) */

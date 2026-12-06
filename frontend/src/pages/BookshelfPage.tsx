@@ -9,7 +9,7 @@
 //     저자 · 배지는 aria-describedby 로 이름 뒤에 덧붙여 읽힘. 표지 그림은 alt="" (이름과 겹치지 않게)
 //   - [빼기] 글자 버튼 → × 아이콘 버튼 (이름 "<제목> 내 서재에서 빼기"). 누르면 지금과 같은 확인 줄
 //   - 대출 배지: 목록을 먼저 보여 주고, 대출 조회(GET /api/availability)는 5권씩 "차례로" (useShelfAvailability)
-//   - 표지는 아직 기본 표지 (서재 응답에 표지 주소가 없음 → 3단계에서 cover_url 연결)
+//   - 표지: 서재 응답의 cover_url (서버가 허용 호스트 · https 로 정리). 없거나 불러오기 실패면 기본 표지 (BookCover)
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, getAvailability, getBookshelf, removeFromBookshelf } from '../api/index.ts'
 import { BookCover } from '../components/BookCover.tsx'
@@ -225,8 +225,8 @@ function ShelfList({
                   aria-describedby={`shelf-meta-${book.isbn13} shelf-loan-${book.isbn13}`}
                   onClick={() => onOpenDetail(book.isbn13)}
                 >
-                  {/* 3단계 전까지는 표지 주소가 없어 기본 표지. 그림이 생겨도 alt="" (버튼 이름과 겹치지 않게) */}
-                  <BookCover url={null} title={book.title} className="shelf-cover" decorative>
+                  {/* 서버가 정리한 표지 주소(cover_url). 없거나 실패하면 기본 표지. 그림은 alt="" (버튼 이름과 겹치지 않게) */}
+                  <BookCover url={book.cover_url} title={book.title} className="shelf-cover" decorative>
                     <span>▤</span>
                   </BookCover>
                   <span className="shelf-body">

@@ -2527,6 +2527,7 @@ button.primary.auth-submit {
   place-items: center;
   width: 56px;
   height: 80px;
+  box-sizing: border-box; /* 테두리까지 넣어 56×80 (그림이 있어도 없어도 같은 크기) */
   overflow: hidden;
   border: 1px solid #d3d9e0;
   border-radius: 4px;

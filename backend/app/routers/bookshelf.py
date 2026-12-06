@@ -3,6 +3,7 @@
 - 로그인해야만 쓸 수 있다 (안 하면 401 "로그인이 필요해요"). 검색·상세는 지금처럼 로그인 없이 된다.
 - POST·DELETE는 요청 출처 검사(app/origin_check.py)를 먼저 통과해야 한다.
 - 422는 회원가입·로그인과 같은 모양 {"detail": "입력한 내용을 확인해 주세요"} (새 API끼리 하나로)
+- L11.5: 책마다 맨 끝에 cover_url (GET 목록 · POST 담기 응답 모두, 같은 모양 BookshelfBook)
 """
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.exc import IntegrityError
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app import auth_crud, crud
 from app.clock import as_utc
+from app.covers import clean_cover_url
 from app.db import get_db
 from app.models import Book, BookshelfItem, User
 from app.routers.auth import _INVALID_INPUT_RESPONSE, HideInputValidationRoute, get_current_user
@@ -42,6 +44,7 @@ def _to_out(item: BookshelfItem, book: Book) -> BookshelfBook:
         authors=book.authors,
         publisher=book.publisher,
         added_at=as_utc(item.created_at),  # SQLite 에서도 시간대(UTC)가 붙어 나가게
+        cover_url=clean_cover_url(book.cover_image_url),  # L11.5: DB 원본을 정리해서 (못 쓰면 None, L9.1 과 같은 함수)
     )
 
 

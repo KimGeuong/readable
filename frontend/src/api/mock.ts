@@ -404,7 +404,7 @@ export async function getBookshelf(): Promise<BookshelfResponse> {
   const books: BookshelfBook[] = (bookshelves.get(loginId) ?? []).flatMap((item) => {
     const book = BOOKS.find((b) => b.isbn13 === item.isbn13)
     return book
-      ? [{ isbn13: book.isbn13, title: book.title, authors: book.authors, publisher: book.publisher, added_at: item.added_at }]
+      ? [{ isbn13: book.isbn13, title: book.title, authors: book.authors, publisher: book.publisher, added_at: item.added_at, cover_url: null }] // L11.5: [샘플] 책은 표지 없음 → 기본 표지
       : []
   })
   return { books }
@@ -424,7 +424,7 @@ export async function addToBookshelf(isbn13: string): Promise<BookshelfBook> {
     item = { isbn13, added_at: new Date().toISOString() }
     bookshelves.set(loginId, [item, ...shelf]) // 맨 앞 = 가장 최근
   }
-  return { isbn13: book.isbn13, title: book.title, authors: book.authors, publisher: book.publisher, added_at: item.added_at }
+  return { isbn13: book.isbn13, title: book.title, authors: book.authors, publisher: book.publisher, added_at: item.added_at, cover_url: null } // L11.5
 }
 
 /** DELETE /api/bookshelf/{isbn13} 흉내 (없어도 성공) */

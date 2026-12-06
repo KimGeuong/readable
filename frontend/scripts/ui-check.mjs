@@ -4462,7 +4462,12 @@ try {
   eventHandlers.length = 0
   await viewport(1280)
   const L115_ISBNS = ['9790000000001', ...Array.from({ length: 11 }, (_, i) => `97911${String(99000000 + i)}`)]
-  const l115Shelf = L115_ISBNS.map((isbn13, i) => ({ isbn13, title: `점검 책 ${i + 1}`, authors: `점검 작가${i + 1}`, publisher: '점검출판사', added_at: '2026-12-06T00:00:00Z' }))
+  // L11.5 3단계: 끝에 cover_url (2번째 = 그림 있음, 3번째 = 불러오기 실패, 4번째 = http(화면에서도 막음), 나머지 = null)
+  //   표지 그림 요청도 브라우저 안에서 가짜로 돌려줌 → 바깥 사이트에 접속하지 않음
+  const L115_COVER_OK = 'https://image.aladin.co.kr/uicheck/cover_ok.png'
+  const L115_COVERS = [null, L115_COVER_OK, 'https://image.aladin.co.kr/uicheck/cover_broken.png', 'http://image.aladin.co.kr/uicheck/cover_http.png']
+  const l115Shelf = L115_ISBNS.map((isbn13, i) => ({ isbn13, title: `점검 책 ${i + 1}`, authors: `점검 작가${i + 1}`, publisher: '점검출판사', added_at: '2026-12-06T00:00:00Z', cover_url: L115_COVERS[i] ?? null }))
+  const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
   const L115_FIRST = l115Shelf[0].title
   // 묶음 안 순서대로 돌려줄 가짜 상태 (5권 = 한 묶음)
   const L115_FAKES = [
@@ -4481,6 +4486,10 @@ try {
     const { requestId, request } = m.params
     const url = new URL(request.url)
     const path = url.pathname
+    if (url.hostname === 'image.aladin.co.kr') {
+      if (request.url === L115_COVER_OK) return send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'image/png' }], body: PNG_1PX })
+      return send('Fetch.fulfillRequest', { requestId, responseCode: 404, responseHeaders: [{ name: 'Content-Type', value: 'text/plain' }], body: Buffer.from('not found').toString('base64') })
+    }
     if (path === '/api/auth/me') return l115Reply(requestId, 200, { user: { login_id: 'uicheck02', nickname: '서재점검' } })
     if (path === '/api/bookshelf' && request.method === 'GET') return l115Reply(requestId, 200, { books: l115Shelf })
     if (path.startsWith('/api/bookshelf/') && request.method === 'DELETE') {
@@ -4506,7 +4515,7 @@ try {
     return send('Fetch.continueRequest', { requestId })
   })
   await send('Fetch.enable', {
-    patterns: ['*/api/auth/me', '*/api/bookshelf*', '*/api/feedback/*', '*/api/availability*'].map((urlPattern) => ({ urlPattern, requestStage: 'Request' })),
+    patterns: ['*/api/auth/me', '*/api/bookshelf*', '*/api/feedback/*', '*/api/availability*', '*image.aladin.co.kr/*'].map((urlPattern) => ({ urlPattern, requestStage: 'Request' })),
   })
   const shelfBadges = () => texts('.shelf-row .shelf-loan')
   const badgesSettled = `(() => { const t = [...document.querySelectorAll('.shelf-row .shelf-loan')].map(e => e.textContent); return t.length > 0 && t.every(x => x !== '대출 상태 확인 중…') })()`
@@ -4563,6 +4572,23 @@ try {
         && x.width >= 32 && x.height >= 32 && x.right <= box.right && box.right - x.right < 20 && x.top - box.top < 20
         && apart(x, body) && apart(cover, body) && cover.left < body.left
         && row.querySelector('.shelf-cover').getAttribute('aria-hidden') === 'true' })()`),
+  )
+
+  // --- L11.5 3단계: 표지 그림 (BookCover 그대로: lazy · no-referrer · 실패/http → 기본 표지, 그림은 alt="") ---
+  const l115CoverLoaded = await waitFor(`(() => { const img = document.querySelectorAll('.shelf-row')[1]?.querySelector('img.cover-image'); return !!img && img.complete && img.naturalWidth > 0 })()`)
+  const l115CoverAx = (await axButtons('점검 책 2 ')).map((b) => b.name)
+  ok(
+    '[L11.5][real] 표지: cover_url 이 있으면 그림(alt="" · lazy · no-referrer, 상자 크기 그대로), 버튼 이름은 "점검 책 2 상세 보기" 그대로',
+    l115CoverLoaded &&
+      (await ev(`(() => { const row = document.querySelectorAll('.shelf-row')[1]; const img = row.querySelector('img.cover-image'); const box = row.querySelector('.shelf-cover').getBoundingClientRect()
+        return img.getAttribute('src') === ${JSON.stringify(L115_COVER_OK)} && img.getAttribute('alt') === '' && img.getAttribute('loading') === 'lazy' && img.getAttribute('referrerpolicy') === 'no-referrer'
+          && row.querySelector('.shelf-cover').classList.contains('cover-has-image') && Math.round(box.width) === 56 && Math.round(box.height) === 80 })()`)) &&
+      l115CoverAx.includes('점검 책 2 상세 보기'),
+    JSON.stringify(l115CoverAx),
+  )
+  ok(
+    '[L11.5][real] 표지: 불러오기 실패 · http 주소 · null → 기본 표지 (그림 없음, 낭독기에서 숨김)',
+    await waitFor(`[0, 2, 3].every(i => { const row = document.querySelectorAll('.shelf-row')[i]; const c = row?.querySelector('.shelf-cover'); return !!c && !c.querySelector('img') && c.getAttribute('aria-hidden') === 'true' })`),
   )
 
   // --- 표지/제목 버튼 → 상세 (지금 [상세 보기]와 같은 이동) ---
