@@ -18,6 +18,7 @@
 //     - 기억이 없으면(404) 오류 화면이 아니라 "처음부터 다시 검색해 주세요" (카드는 그대로)
 //     - 상세에 갔다 오면 2번째부터는 그 회차를 그대로 (initialRound, App 이 들고 다님). 1번째는 지금처럼 다시 요청
 //     - search_id 는 화면 메모리(state)에만 (저장소 · 주소에 넣지 않음)
+//   L12 (브라우저 뒤로가기): 보이는 회차를 onRoundShown 으로 App 에 알림 → 뒤로/앞으로로 돌아오면 initialRound 로 그대로 (추천 요청 0번)
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, getAvailability, recommend, recommendMore } from '../api/index.ts'
 import { BookCard } from '../components/BookCard.tsx'
@@ -108,8 +109,11 @@ interface Props {
   /** 카드 선택: 책 번호 + 그 책의 추천 이유 + (L11.1) 2번째 회차부터는 지금 회차 (돌아오면 그대로 보이게)
    *  + (L11.2) 이번 회차에서 몇 번째 카드였는지 (1~5, 상세의 반응 버튼이 함께 저장) */
   onSelect: (isbn13: string, reason: string, round: ResultsRound | null, rank: number) => void
-  /** L11.1: 상세에서 돌아왔을 때 보여 줄 회차 (있으면 다시 요청하지 않음) */
+  /** L11.1: 상세에서 돌아왔을 때 보여 줄 회차 (있으면 다시 요청하지 않음)
+   *  L12: 브라우저 뒤로/앞으로로 돌아왔을 때도 이 값으로 그대로 보여 줌 (1번째 회차 포함) */
   initialRound?: ResultsRound | null
+  /** L12: 지금 보이는 회차가 정해질 때마다 알림 → App 이 그 기록 칸의 메모리에 저장 (뒤로가기로 돌아오면 다시 요청 안 함) */
+  onRoundShown?: (round: ResultsRound) => void
   /** 검색 화면으로 (이전 입력 유지) */
   onBack: () => void
   /** 같은 문장으로 장르만 '전체'로 바꿔 다시 검색 */
@@ -128,6 +132,7 @@ export function ResultsPage({
   request,
   onSelect,
   initialRound = null,
+  onRoundShown,
   onBack,
   onSearchAllGenres,
   onReselectPreferences,
@@ -164,6 +169,18 @@ export function ResultsPage({
   // L10: 추천 결과가 도착한 뒤에만 대출 상태 조회 (결과가 없거나 실패면 조회하지 않음)
   //   L11.1: 회차가 바뀌면 책 번호 목록(key)이 바뀌어 새 책들로 다시 조회
   const availabilityOf = useAvailability(current ? current.books : null)
+
+  // L12: 지금 보이는 회차를 App 에 알림 (첫 추천이 도착했을 때 · "다른 책 보기"로 바뀌었을 때)
+  //   알림 함수는 손잡이(ref)로 들고 있다 → App 이 그릴 때마다 함수가 새로 만들어져도 이 effect 가 다시 돌지 않게
+  //   로딩 중 · 실패면 알리지 않음 → 메모리에 없음 → 뒤로가기로 돌아오면 검색 화면 (작업지시서 1-4)
+  const onRoundShownRef = useRef(onRoundShown)
+  useEffect(() => {
+    onRoundShownRef.current = onRoundShown
+  })
+  useEffect(() => {
+    const shown = moreRound ?? (state.status === 'success' ? toRound(state.data, 1) : null)
+    if (shown) onRoundShownRef.current?.(shown)
+  }, [moreRound, state])
 
   /** L11.1: 같은 취향으로 다른 책 보기 — 서버가 기억한 후보에서 다음 책들 (AI 를 다시 부르지 않음) */
   async function showMore() {

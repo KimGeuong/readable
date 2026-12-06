@@ -4668,6 +4668,264 @@ try {
   )
   await send('Fetch.disable')
   eventHandlers.length = 0
+
+  // =====================================================================
+  // L12 (12/06, docs/뒤로가기_L12_작업지시.md): 브라우저 뒤로가기 · 앞으로가기 = 앱 안의 이전 화면
+  //   history.back() · history.forward() = 사용자가 브라우저의 ← → 를 누른 것과 같은 일
+  //   기존 점검은 그대로 두고 새 점검만 추가 (지운 점검 · 바꾼 점검 없음)
+  // =====================================================================
+  /** 지금 어떤 화면인지 (결과는 로딩 중에도 'results') */
+  const L12_WHERE = `(document.querySelector('.results-intro') ? 'results' : document.querySelector('#query') ? 'search' : document.querySelector('.detail-title') ? 'detail' : (document.querySelector('main h1')?.textContent ?? ''))`
+  /** 뒤로(back) · 앞으로(forward) 누르고 기대한 화면이 될 때까지 */
+  async function l12Nav(dir, expect, timeout = 8000) {
+    await ev(`history.${dir}(), true`)
+    return waitFor(`${L12_WHERE} === ${JSON.stringify(expect)}`, timeout)
+  }
+  /** history.state 모양: 번호 하나만 { readableKey: 숫자 } */
+  const l12StateNow = () => ev(`JSON.stringify(history.state)`)
+  const l12StateOk = (s) => /^\{"readableKey":\d+\}$/.test(s ?? '')
+  const l12Cards = (n) => `document.querySelectorAll('.card').length === ${n}`
+  const l12NoDialog = `!document.querySelector('dialog[open]') && !document.body.classList.contains('modal-open')`
+  const l12LoggedIn = `[...document.querySelectorAll('.site-header button')].some(b => b.textContent.trim() === '로그아웃')`
+  // 추천 요청(POST /api/recommend) 세기 · 화면 안 오류(예외) 모으기
+  const l12Posts = []
+  const l12Errors = []
+  const l12Watch = (m) => {
+    if (m.method === 'Network.requestWillBeSent' && m.params.request.method === 'POST' && m.params.request.url.endsWith('/api/recommend')) l12Posts.push(m.params.request.url)
+    if (m.method === 'Runtime.exceptionThrown') l12Errors.push(m.params.exceptionDetails?.exception?.description ?? m.params.exceptionDetails?.text ?? '예외')
+  }
+  eventHandlers.push(l12Watch)
+  /**
+   * 페이지를 열고 화면 제목을 "진짜 마우스"로 한 번 누름 (CDP Input = 사람이 누른 것과 같은 사용자 활성화)
+   *   크롬은 사용자가 한 번도 누르지 않은 페이지가 기록을 추가하면 그 칸을 "뒤로가기 때 건너뛸 칸"으로 표시한다
+   *   (광고 페이지가 뒤로가기를 막는 것을 막는 브라우저 보호 기능). 이 점검의 다른 클릭은 el.click() 이라 사람 클릭으로 치지 않음
+   *   → 실제 사용자는 화면을 눌러 이동하므로, 점검도 처음에 한 번 진짜로 눌러 둔다 (화면 제목은 눌러도 아무 일 없음)
+   */
+  async function l12Go(url) {
+    await go(url)
+    await waitFor(`!!document.querySelector('main h1')`)
+    const p = await ev(`(() => { const r = document.querySelector('main h1').getBoundingClientRect(); return { x: r.left + 5, y: r.top + r.height / 2 } })()`)
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', clickCount: 1 })
+    await sleep(100)
+  }
+  await viewport(1280)
+
+  // --- 1. (real) 검색 → 결과 → 상세 → 뒤로 = 결과(요청 0번) → 뒤로 = 검색 → 앞으로 = 결과 ---
+  await l12Go(REAL)
+  const l12States = [await l12StateNow()]
+  await search('모험')
+  await waitFor(l12Cards(3))
+  const l12Titles = await ev(cardTitlesNow)
+  const l12PostsAfterSearch = l12Posts.length
+  l12States.push(await l12StateNow())
+  await ev(`document.querySelectorAll('.card')[0].click(), true`)
+  await waitFor(`!!document.querySelector('.detail-title')`, 10000)
+  l12States.push(await l12StateNow())
+  const l12BackResults = (await l12Nav('back', 'results')) && (await waitFor(l12Cards(3)))
+  await sleep(800) // 늦게라도 추천 요청이 나가는지 조금 기다림
+  ok(
+    '[L12][real] 검색 → 결과 → 상세 → 브라우저 뒤로 = 결과: 같은 책 같은 순서, 추천 요청 0번 추가 (로딩 없이 메모리에서)',
+    l12BackResults && (await ev(cardTitlesNow)) === l12Titles && l12Posts.length === l12PostsAfterSearch,
+    JSON.stringify({ 추가요청: l12Posts.length - l12PostsAfterSearch }),
+  )
+  const l12BackSearch = await l12Nav('back', 'search')
+  ok(
+    '[L12][real] 한 번 더 뒤로 = 검색 화면, 입력칸 문장 "모험" 그대로',
+    l12BackSearch && (await waitFor(`document.querySelector('#query')?.value === '모험'`)),
+    JSON.stringify(await ev(`({ where: ${L12_WHERE}, query: document.querySelector('#query')?.value ?? null, state: history.state, href: location.href })`)),
+  )
+  const l12Forward = (await l12Nav('forward', 'results')) && (await waitFor(l12Cards(3)))
+  await sleep(800)
+  ok(
+    '[L12][real] 앞으로 = 결과: 같은 책 같은 순서, 추천 요청 0번 추가',
+    l12Forward && (await ev(cardTitlesNow)) === l12Titles && l12Posts.length === l12PostsAfterSearch,
+    JSON.stringify({ 추가요청: l12Posts.length - l12PostsAfterSearch }),
+  )
+  l12States.push(await l12StateNow())
+  ok(
+    '[L12] history.state 에는 번호 하나만 { readableKey: 숫자 } — 검색 문장 · ISBN · 화면 이름 없음 (검색 · 결과 · 상세 · 다시 결과)',
+    // 모양 검사(숫자 번호 하나만)가 ISBN · 문장이 끼는 것을 모두 막는다 (번호 숫자 안에 979 가 우연히 있을 수 있어 글자 찾기는 문장만)
+    l12States.every(l12StateOk) && !l12States.some((s) => (s ?? '').includes('모험')),
+    JSON.stringify(l12States),
+  )
+  ok('[L12] 주소는 바뀌지 않음 (검색 · 결과 · 상세를 오가도 처음 주소 그대로)', (await ev(`location.href`)) === REAL, await ev(`location.href`))
+
+  // --- 2. (real) 검색 → 나만의 도서관 → 뒤로 = 검색 / 결과 → 나만의 도서관 → 뒤로 = 결과 ---
+  await l12Go(REAL)
+  await clickText('.site-tab', '나만의 도서관')
+  const l12Shelf1 = await waitFor(`document.querySelector('main h1')?.textContent === '내 서재'`)
+  ok('[L12][real] 검색 → 나만의 도서관 → 뒤로 = 검색', l12Shelf1 && (await l12Nav('back', 'search')))
+  await search('모험')
+  await waitFor(l12Cards(3))
+  const l12Posts2 = l12Posts.length
+  await clickText('.site-tab', '나만의 도서관')
+  const l12Shelf2 = await waitFor(`document.querySelector('main h1')?.textContent === '내 서재'`)
+  const l12Back2 = (await l12Nav('back', 'results')) && (await waitFor(l12Cards(3)))
+  await sleep(800)
+  ok(
+    '[L12][real] 결과 → 나만의 도서관 → 뒤로 = 결과 (같은 책, 추천 요청 0번 추가)',
+    l12Shelf2 && l12Back2 && (await ev(cardTitlesNow)) === l12Titles && l12Posts.length === l12Posts2,
+    JSON.stringify({ 추가요청: l12Posts.length - l12Posts2 }),
+  )
+
+  // --- 2-1. (mock) "같은 취향으로 다른 책 보기" 2번째 회차 → 상세 → 뒤로 = 그 회차 · 남은 횟수 그대로 ---
+  await l12Go(MOCK + '?mock_more=few')
+  await search('모험')
+  await waitFor(l12Cards(5))
+  await pressMore()
+  const l12Round2 = await roundView()
+  await ev(`document.querySelectorAll('.card')[0].click(), true`)
+  await waitFor(`!!document.querySelector('.detail-title')`, 10000)
+  await l12Nav('back', 'results')
+  await waitFor(l12Cards(5))
+  const l12Round2Back = await roundView()
+  ok(
+    '[L12][mock] 2번째 회차 → 상세 → 뒤로 = 같은 2번째 회차 5권 · "2번째 추천" · "(남은 2번)" 그대로',
+    l12Round2.round === '2번째 추천' && JSON.stringify(l12Round2Back.titles) === JSON.stringify(l12Round2.titles) && l12Round2Back.round === l12Round2.round && l12Round2Back.button === l12Round2.button,
+    JSON.stringify({ 전: l12Round2.button, 뒤: l12Round2Back.button }),
+  )
+
+  // --- 3. (mock) 로그인 성공 → 뒤로가기로 로그인 폼이 다시 나오지 않음 ---
+  await l12Go(MOCK)
+  await search('모험')
+  await waitFor(l12Cards(3))
+  await mockLogin()
+  const l12LoginDone = await waitFor(`${l12LoggedIn} && !!document.querySelector('.results-intro')`)
+  const l12AfterLoginBack = await l12Nav('back', 'results')
+  await sleep(500)
+  ok(
+    '[L12][mock] 결과 → 로그인 → 성공(결과로) → 뒤로 = 앞의 결과 (로그인 폼 아님, 로그인 상태 그대로)',
+    l12LoginDone && l12AfterLoginBack && !(await ev(`!!document.querySelector('#login-id')`)) && (await ev(l12LoggedIn)),
+  )
+  // 로그인 ⇄ 회원가입을 오간 뒤 성공: [결과, 로그인, 가입, (로그인→결과)] → 뒤로 = 가입 칸이지만 이미 로그인 → 폼 대신 돌아갈 화면
+  await l12Go(MOCK)
+  await search('모험')
+  await waitFor(l12Cards(3))
+  await clickText('.site-header button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  await clickText('.auth-switch button', '회원가입')
+  await waitFor(`document.querySelector('h1')?.textContent === '회원가입'`)
+  await clickText('.auth-switch button', '로그인')
+  await waitFor(`!!document.querySelector('#login-id')`)
+  await setInput('#login-id', 'sample01')
+  await setInput('#login-password', 'sample1234')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  const l12SwitchDone = await waitFor(`${l12LoggedIn} && !!document.querySelector('.results-intro')`)
+  await ev(`history.back(), true`)
+  await sleep(1000)
+  const l12SwitchWhere = await ev(L12_WHERE)
+  ok(
+    '[L12][mock] 로그인 ⇄ 회원가입을 오간 뒤 로그인 성공 → 뒤로 눌러도 로그인 · 회원가입 폼이 나오지 않음 (검색 또는 결과)',
+    l12SwitchDone && ['search', 'results'].includes(l12SwitchWhere) && !(await ev(`!!document.querySelector('#login-id, #signup-login-id, .auth-card')`)) && (await ev(l12LoggedIn)),
+    l12SwitchWhere,
+  )
+
+  // --- 4. (mock) 로그아웃 뒤 뒤로가기 → 로그인 상태 화면이 보이지 않음 ---
+  //   로그인 → 결과 → 나만의 도서관 → 로그아웃(화면 이동 없음) → 뒤로 = 결과 메모리가 지워져 검색 화면 → 앞으로 = 서재(로그인 안내)
+  await l12Go(MOCK)
+  await mockLogin()
+  await waitFor(l12LoggedIn)
+  await search('모험')
+  await waitFor(l12Cards(3))
+  await clickText('.site-tab', '나만의 도서관')
+  await waitFor(`document.querySelector('main h1')?.textContent === '내 서재' && !document.querySelector('.login-required')`)
+  await clickText('.site-header button', '로그아웃')
+  const l12LoggedOut = await waitFor(`!(${l12LoggedIn}) && !!document.querySelector('.login-required')`)
+  const l12LogoutBack = await l12Nav('back', 'search')
+  ok('[L12][mock] 로그아웃 뒤 뒤로 → 로그인 때 본 결과가 아니라 검색 화면 (메모리 표를 비움)', l12LoggedOut && l12LogoutBack && !(await ev(`!!document.querySelector('.card')`)))
+  const l12LogoutFwd = await l12Nav('forward', '내 서재')
+  ok(
+    '[L12][mock] 로그아웃 뒤 앞으로 = 나만의 도서관: 책 목록이 아니라 로그인 안내, 머리말도 로그아웃 상태',
+    l12LogoutFwd && (await waitFor(`!!document.querySelector('.login-required') && !document.querySelector('.shelf-row') && !(${l12LoggedIn})`)),
+  )
+
+  // --- 5. 열린 창이 있을 때 뒤로 → 창을 닫고 화면 이동 ---
+  await l12Go(MOCK)
+  await search('모험')
+  await waitFor(l12Cards(3))
+  await clickText('.site-tab', '책 찾기')
+  await waitFor(`!!document.querySelector('#query')`)
+  const l12ModalOpened = await openPrefs()
+  const l12ModalBack = await l12Nav('back', 'results')
+  ok('[L12][mock] 취향 모달이 열린 채 뒤로 → 모달 닫히고 결과 화면, 화면 위에 창 없음', l12ModalOpened && l12ModalBack && (await waitFor(l12NoDialog)))
+  await ev(`document.querySelector('.recent-fab').click(), true`)
+  const l12RecentOpened = await waitFor(`!!document.querySelector('dialog.recent-modal[open]')`)
+  const l12RecentBack = await l12Nav('back', 'search')
+  ok(
+    '[L12][mock] 최근 본 책 창이 열린 채 뒤로 → 창 닫히고 검색 화면, 화면 위에 창 없음, 둥근 버튼은 그대로',
+    l12RecentOpened && l12RecentBack && (await waitFor(l12NoDialog)) && (await ev(`!!document.querySelector('.recent-fab')`)),
+    JSON.stringify({ l12RecentOpened, l12RecentBack, now: await ev(`({ where: ${L12_WHERE}, dialogs: document.querySelectorAll('dialog[open]').length, modalOpen: document.body.classList.contains('modal-open'), fab: !!document.querySelector('.recent-fab') })`) }),
+  )
+
+  // --- 6. (mock) 검색 중(로딩) 뒤로 → 검색 화면, 늦게 온 응답이 화면을 바꾸지 않음 ---
+  await l12Go(MOCK + '?mock_delay=2500')
+  await setValue('#query', '모험')
+  await ev(`document.querySelector('.searchbox button.primary').click(), true`)
+  const l12Loading = await waitFor(`!!document.querySelector('.results-intro') && !document.querySelector('.card')`)
+  const l12LoadingBack = await l12Nav('back', 'search')
+  await sleep(3500) // 늦은 응답(2.5초)이 도착할 때까지
+  ok(
+    '[L12][mock] 검색 로딩 중 뒤로 → 검색 화면, 늦게 온 추천 응답이 화면을 결과로 바꾸지 않음',
+    l12Loading && l12LoadingBack && (await ev(`${L12_WHERE} === 'search' && !document.querySelector('.card')`)),
+  )
+  const l12LoadingFwd = await l12Nav('forward', 'search', 3000)
+  await sleep(500)
+  ok('[L12][mock] 그 뒤 앞으로 → 결과를 다 받지 못한 칸이라 검색 화면 (다시 검색하지 않음)', l12LoadingFwd && (await ev(`!document.querySelector('.results-intro')`)))
+
+  // --- 7. 이상한 state · 없는 번호 → 검색 화면, 오류 없음 ---
+  //   브라우저가 보내는 popstate 를 직접 만들어 보냄 (state 에 어떤 값이 와도 앱이 깨지지 않는지)
+  await l12Go(REAL)
+  const l12Odd = [{}, { readableKey: 12345 }, 'readableKey', null, { readableKey: '1' }, [1], { readableKey: 1.5 }]
+  const l12OddResults = []
+  const l12ErrorsBefore = l12Errors.length
+  for (const value of l12Odd) {
+    await clickText('.site-tab', '나만의 도서관')
+    await waitFor(`document.querySelector('main h1')?.textContent === '내 서재'`)
+    await ev(`window.dispatchEvent(new PopStateEvent('popstate', { state: ${JSON.stringify(value)} })), true`)
+    l12OddResults.push((await waitFor(`${L12_WHERE} === 'search'`, 3000)) && l12StateOk(await l12StateNow()))
+  }
+  ok(
+    '[L12] 이상한 state({} · 없는 번호 · 문자열 · null · 숫자 아닌 번호 · 배열 · 소수) → 검색 화면, 그 칸은 새 번호로 바꿔 씀, 화면 오류 없음',
+    l12OddResults.every(Boolean) && l12Errors.length === l12ErrorsBefore && !(await ev(`!!document.querySelector('.status-error, [role=alert]')`)),
+    JSON.stringify({ l12OddResults, errors: l12Errors.slice(l12ErrorsBefore) }),
+  )
+
+  // --- 8. 새로고침 뒤 뒤로가기 → 깨지지 않음 ---
+  await l12Go(MOCK)
+  await search('모험')
+  await waitFor(l12Cards(3))
+  await send('Page.reload')
+  await sleep(500)
+  const l12Reloaded = await waitFor(`${L12_WHERE} === 'search'`)
+  const l12ErrorsBefore8 = l12Errors.length
+  const l12ReloadBack = await l12Nav('back', 'search')
+  await sleep(500)
+  ok(
+    '[L12][mock] 결과에서 새로고침 → 검색 화면(지금처럼) → 뒤로 → 검색 화면, 오류 없음',
+    l12Reloaded && l12ReloadBack && l12Errors.length === l12ErrorsBefore8 && !(await ev(`!!document.querySelector('.status-error')`)),
+    JSON.stringify(l12Errors.slice(l12ErrorsBefore8)),
+  )
+
+  // --- 9. 구글 복귀 흉내 → 기록이 한 칸 늘지 않음 ---
+  //   이 점검 전까지 이동이 많아 기록이 브라우저 최대(50칸)에 닿아 있을 수 있음 → 먼저 기록을 비우고(Page.resetNavigationHistory) 센다
+  await go(MOCK)
+  const l12Reset = await send('Page.resetNavigationHistory')
+  await setGoogleSaved(savedBase({}))
+  await go(MOCK + '?google=failed') // 구글에서 돌아온 것처럼 새로 열림 (여기서 한 칸 = 페이지 이동)
+  await waitFor(`document.querySelector('h1')?.textContent === '로그인'`)
+  const l12LenAtReturn = await ev(`history.length`)
+  await setInput('#login-id', 'sample01')
+  await setInput('#login-password', 'sample1234')
+  await ev(`document.querySelector('.auth-submit').click(), true`)
+  const l12GoogleRestored = await waitFor(`${l12LoggedIn} && document.querySelectorAll('.card').length === 3`)
+  const l12LenAfter = await ev(`history.length`)
+  ok(
+    '[L12][mock] 구글 복귀 흉내(저장 값 + ?google=failed) → 처음 화면 · 로그인 성공 뒤 결과 복원까지 기록 칸 수 그대로 (2 = 앞 페이지 + 이 페이지)',
+    !l12Reset.error && l12GoogleRestored && l12LenAtReturn === 2 && l12LenAfter === 2 && l12StateOk(await l12StateNow()),
+    JSON.stringify({ reset: l12Reset.error?.message ?? 'ok', l12LenAtReturn, l12LenAfter }),
+  )
+
+  eventHandlers.splice(eventHandlers.indexOf(l12Watch), 1)
 } catch (e) {
   ok('점검 스크립트 실행', false, String(e))
 } finally {

@@ -49,6 +49,18 @@
 //       항목 → 상세(from='recent', 추천 이유 · 순위 없음) ──이전 화면으로 돌아가기──▶ 팝업을 연 화면
 //       다른 탭에서 바뀌면(storage 이벤트) 권수도 맞춘다
 //
+//   L12 브라우저 뒤로가기 · 앞으로가기 (docs/뒤로가기_L12_작업지시.md, utils/historyEntry.ts)
+//     화면을 옮기면(go) 브라우저 기록에 한 칸 추가(pushState). 주소는 그대로 → 새로고침하면 지금처럼 처음 화면
+//     칸에는 번호 하나만 { readableKey } · 번호 → 화면 정보는 메모리 표(entriesRef, 최근 50칸)에만
+//     바꿔 쓰기(replaceState, 칸 수 그대로): 처음 열 때 · 구글에서 돌아와 복원 · 로그인/가입 성공 뒤 · 탈퇴 뒤
+//     기록 안 함: 같은 화면으로 다시 가기 · 창(취향 모달 · 최근 본 책 등) 안 동작 · 로그아웃(화면 이동 없음)
+//     뒤로/앞으로(popstate) → 그 칸의 화면을 다시 그림
+//       결과 = 메모리의 회차 그대로 (추천 요청 0번). 메모리에 없으면 검색 화면
+//       상세 · 내 서재 · 내 정보 = 처음 열 때처럼 다시 불러옴 (로그아웃 상태면 지금처럼 로그인 안내)
+//       로그인 · 가입 칸인데 이미 로그인 상태 = 그 칸의 돌아갈 화면 (로그인 폼이 다시 나오지 않게)
+//       열린 창은 닫고 옮김 · 초점은 go 와 같이 옮기지 않음 (김경 결정 12/06)
+//     메모리 표 지우기: 로그아웃 · 세션 끝남(401) · 탈퇴 (최근 본 책과 같은 규칙, 김경 결정 12/06)
+//
 // 결과·상세 화면 안에서는 로딩 / 결과 없음 / 실패 상태를 각자 보여준다 (components/status/)
 // 화면 배치: [가짜 모드 안내 띠] → 머리말(SiteHeader: 로고 · 메뉴 탭 · 회원 메뉴) → [알림] → 본문(main) → 꼬리말(SiteFooter)
 //   D4 (PM 12/04): 로그인 · 회원가입 화면만 머리말 없음 (화면 안 로고 버튼으로 처음 화면에 감). 내 정보는 머리말 그대로
@@ -89,6 +101,7 @@ import {
   type GoogleResult,
   type GoogleReturn,
 } from './utils/googleReturn.ts'
+import { HISTORY_LIMIT, newHistoryKey, readHistoryKey, toHistoryState } from './utils/historyEntry.ts'
 import { togglePreference } from './utils/preferenceRules.ts'
 import {
   addRecentBook,
@@ -164,6 +177,16 @@ function mainClassOf(screen: Screen): string {
   }
 }
 
+/** L12: 브라우저 기록을 어떻게 남길지 — push = 한 칸 추가, replace = 지금 칸 바꿔 쓰기 */
+type HistoryMode = 'push' | 'replace'
+
+/** L12: 지금 화면과 같은 화면인지 (같으면 기록을 늘리지 않음). 결과는 늘 새 검색이라 다른 화면, 상세는 책 번호까지 같아야 같음 */
+function isSameScreen(a: Screen, b: Screen): boolean {
+  if (a.name !== b.name || a.name === 'results') return false
+  if (a.name === 'detail' && b.name === 'detail') return a.isbn13 === b.isbn13
+  return true
+}
+
 /** 로그인·회원가입 화면이면 그 전에 있던 화면, 아니면 지금 화면 */
 function mainOf(screen: Screen): MainScreen {
   return isAuthScreen(screen) ? screen.back : screen
@@ -208,6 +231,18 @@ function App() {
       ? { name: 'login', back: returnScreenOf(googleArrival.saved), pendingSave: null }
       : { name: 'search' },
   )
+  // ---------- L12 브라우저 뒤로가기 ----------
+  // 지금 칸 번호 (state: 결과 화면이 "이 칸의 회차"를 알릴 때 쓰려고 그림에 넘김)
+  const [entryKey, setEntryKey] = useState(newHistoryKey)
+  // 칸 번호 → 화면 정보 표 (메모리에만. 저장소 · 주소 · history.state 에 넣지 않음)
+  const entriesRef = useRef<Map<number, Screen>>(new Map())
+  // 지금 칸 번호 · 지금 화면 (한 번의 클릭 안에서 go 가 두 번 불려도 바로 최신 값을 보도록 손잡이에도 둠)
+  const currentKeyRef = useRef(entryKey)
+  const screenRef = useRef<Screen>(screen)
+  // 처음 화면 · 번호 (처음 한 번 도는 effect 에서 첫 칸을 바꿔 쓸 때 사용)
+  const initialEntryRef = useRef({ key: entryKey, screen })
+  // 최근 본 책 컴포넌트를 새로 그리게 하는 번호 (뒤로가기 때 팝업이 열려 있으면 1 올려 닫음)
+  const [recentResetKey, setRecentResetKey] = useState(0)
   // 마지막으로 보낸 요청 (다시 검색할 때 입력칸에 문장을 채워 두기)
   //   L3: 구글에서 돌아와 결과 화면을 다시 만들면, 그 검색 문장도 채워 둔다
   //   L6-2: 취향만 보낸 요청도 그대로 기억한다 (문장이 없으면 빈 칸, 결정기록 L6-2 ⑧)
@@ -266,13 +301,119 @@ function App() {
 
   const savedIsbns = useMemo<ReadonlySet<string>>(() => new Set(shelfIsbns ?? []), [shelfIsbns])
 
-  /** 화면 바꾸기 (알림·로그인 필요 안내는 지움) */
-  function go(next: Screen) {
+  /**
+   * L12: 브라우저 기록에 화면 남기기
+   *   새 번호를 만들어 표에 화면을 넣고, 칸에는 번호만 붙인다 (push = 한 칸 추가, replace = 지금 칸 바꿔 쓰기)
+   *   바꿔 쓰면 옛 번호는 표에서 지움. 표가 50칸을 넘으면 오래된 칸부터 지움
+   */
+  function record(next: Screen, mode: HistoryMode) {
+    const map = entriesRef.current
+    if (mode === 'replace') map.delete(currentKeyRef.current)
+    const key = newHistoryKey()
+    map.set(key, next)
+    while (map.size > HISTORY_LIMIT) {
+      const oldest = map.keys().next().value
+      if (oldest === undefined) break
+      map.delete(oldest)
+    }
+    currentKeyRef.current = key
+    setEntryKey(key)
+    try {
+      // 두 번째 값 '' = 제목(브라우저들이 쓰지 않음). 세 번째 값(주소)을 주지 않으면 주소는 그대로
+      if (mode === 'push') window.history.pushState(toHistoryState(key), '')
+      else window.history.replaceState(toHistoryState(key), '')
+    } catch {
+      // 브라우저가 기록 바꾸기를 막아도(너무 자주 부름 등) 화면 이동은 그대로 — 뒤로가기만 덜 정확해짐
+    }
+  }
+
+  /** 화면 바꾸기 (알림·로그인 필요 안내는 지움)
+   *  L12: 기록 한 칸 추가(push, 기본) / 바꿔 쓰기(replace). 지금 화면과 같은 화면이면 기록을 늘리지 않고 표만 맞춤 */
+  function go(next: Screen, mode: HistoryMode = 'push') {
     setNotice(null)
     setSavePrompt(null)
     setReactionPrompt(false)
+    if (mode === 'replace' || !isSameScreen(screenRef.current, next)) record(next, mode)
+    else entriesRef.current.set(currentKeyRef.current, next)
+    screenRef.current = next
     setScreen(next)
   }
+
+  /** L12: 결과 화면이 지금 보이는 회차를 알림 → 그 칸의 표에 저장 (표에서 이미 지워진 칸이면 아무것도 안 함) */
+  const rememberRound = useCallback((key: number, round: ResultsRound) => {
+    const entry = entriesRef.current.get(key)
+    if (entry?.name === 'results') entriesRef.current.set(key, { ...entry, round })
+  }, [])
+
+  /** L12: 메모리 표를 비움 (지금 칸만 남김) — 로그아웃 · 세션 끝남. 같은 PC 다음 사람이 뒤로가기로 앞사람 결과를 보지 않게 */
+  const forgetHistory = useCallback(() => {
+    const map = entriesRef.current
+    const current = map.get(currentKeyRef.current)
+    map.clear()
+    if (current) map.set(currentKeyRef.current, current)
+  }, [])
+
+  /**
+   * L12: 뒤로가기 · 앞으로가기(popstate)로 다른 칸에 옴 → 그 칸의 화면을 다시 그림
+   *   표에 없는 번호 · 이상한 값 → 검색 화면 (그 칸은 새 번호로 바꿔 씀)
+   *   결과인데 회차가 없음(로딩 중에 떠남 · 실패 · 표에서 지워짐) → 검색 화면 (다시 검색하지 않음)
+   *   로그인·가입 칸인데 이미 로그인 상태 → 그 칸의 돌아갈 화면 (바꿔 씀)
+   *   열린 창(취향 모달 · 최근 본 책)은 닫는다. 알림 · 안내 상자는 go 와 같이 지움. 초점은 go 와 같이 옮기지 않음
+   */
+  function handlePopState(state: unknown) {
+    const key = readHistoryKey(state)
+    let next: Screen | undefined = key === null ? undefined : entriesRef.current.get(key)
+    let rewrite = next === undefined
+    if (next && isAuthScreen(next) && user) {
+      next = next.back
+      rewrite = true
+    }
+    if (next?.name === 'results' && !next.round) {
+      next = undefined
+      rewrite = true
+    }
+    const target: Screen = next ?? { name: 'search' }
+
+    setPrefsOpen(false)
+    if (document.querySelector('dialog.recent-modal[open]')) setRecentResetKey((n) => n + 1)
+    setNotice(null)
+    setSavePrompt(null)
+    setReactionPrompt(false)
+
+    // 브라우저는 이미 그 칸으로 옮겨 왔다 → 지금 번호를 그 칸 번호로 (이상한 값이면 0: 쓰지 않는 번호)
+    currentKeyRef.current = key ?? 0
+    if (rewrite) record(target, 'replace')
+    else setEntryKey(currentKeyRef.current)
+    if (target.name === 'results') {
+      // 결과로 돌아옴: 검색 상자에 채울 마지막 요청도 그 검색으로, 결과 화면은 새로 그림(회차는 메모리 그대로)
+      setLastRequest(target.request)
+      setSearchId((n) => n + 1)
+    }
+    screenRef.current = target
+    setScreen(target)
+  }
+  // 아래 popstate 듣기 effect 는 처음 한 번만 붙이므로, 최신 handlePopState(로그인 상태 등)를 손잡이로 들고 있는다
+  const popStateRef = useRef<(state: unknown) => void>(() => {})
+  useEffect(() => {
+    popStateRef.current = handlePopState
+  })
+  useEffect(() => {
+    const onPopState = (e: PopStateEvent) => popStateRef.current(e.state)
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  // L12: 처음 열 때 → 첫 칸을 바꿔 씀 (기록 추가 X). 구글 실패로 돌아왔으면 첫 화면은 로그인
+  //   새로고침 전의 옛 칸들은 번호가 표에 없으므로, 뒤로가기로 가면 검색 화면
+  useEffect(() => {
+    const { key, screen: first } = initialEntryRef.current
+    entriesRef.current.set(key, first)
+    try {
+      window.history.replaceState(toHistoryState(key), '')
+    } catch {
+      // 무시 (뒤로가기만 덜 정확해짐)
+    }
+  }, [])
 
   /** L11.2: 로그인 전에 반응 버튼을 누름 → 반응 안내 상자 (♡ 안내 상자는 닫아서 하나만 보이게) */
   const showReactionPrompt = useCallback(() => {
@@ -342,7 +483,8 @@ function App() {
     setUser(null)
     setShelfIsbns(null)
     clearRecent()
-  }, [clearRecent])
+    forgetHistory() // L12: 뒤로가기 메모리 표도 지금 칸만 남기고 비움 (최근 본 책과 같은 규칙)
+  }, [clearRecent, forgetHistory])
 
   /** L11.3: 상세가 책 정보를 받음 → 최근 본 책 맨 앞에 (권수도 바로) */
   const handleViewed = useCallback((book: { isbn13: string; title: string; cover_url?: string | null }) => {
@@ -420,7 +562,7 @@ function App() {
     authChangedRef.current = true
     setUser(me)
     const pending = isAuthScreen(screen) ? screen.pendingSave : null
-    go(mainOf(screen))
+    go(mainOf(screen), 'replace') // L12: 로그인 칸을 바꿔 씀 → 뒤로가기로 로그인 폼에 다시 가지 않게
     if (pending) {
       if (await save(pending)) setNotice({ text: '로그인했어요. 그 책을 내 서재에 담았어요.', tone: 'info' })
     }
@@ -431,17 +573,18 @@ function App() {
   async function finishGoogleLogin(me: User | null) {
     authChangedRef.current = true
     const saved = googleArrival.saved
+    // L12: 구글에서 돌아와 화면을 복원할 때는 모두 첫 칸을 바꿔 씀 (기록 추가 X)
     if (!me) {
       setUser(null)
-      setSavePrompt(null)
-      setScreen({ name: 'login', back: returnScreenOf(saved), pendingSave: null })
+      // (L12 전에는 setScreen 으로 바로 바꿨음. go 도 알림 · 안내 상자를 지운 뒤 바꾸므로 결과는 같음)
+      go({ name: 'login', back: returnScreenOf(saved), pendingSave: null }, 'replace')
       setNotice(GOOGLE_FAILED_NOTICE)
       return
     }
     setUser(me)
     if (saved?.request) {
       // L3 (작업지시서 3-7): 결과·상세에서 갔으면 결과 화면으로 가서 다시 추천 요청 (아이디 로그인과 같은 흐름)
-      goResults(toRecommendRequest(saved.request))
+      goResults(toRecommendRequest(saved.request), 'replace')
       if (saved.isbn13) {
         if (await save(saved.isbn13)) setNotice({ text: '구글로 로그인했어요. 그 책을 내 서재에 담았어요.', tone: 'info' })
         // 담기에 실패하면 save 가 실패 알림을 이미 보여 줌
@@ -451,12 +594,12 @@ function App() {
     } else if (saved?.isbn13) {
       // 이어서 담기: 담은 뒤 내 책장으로 (L2 그대로: 검색·내 책장, 내 책장에서 연 상세에서 간 경우)
       if (await save(saved.isbn13)) {
-        go({ name: 'bookshelf' })
+        go({ name: 'bookshelf' }, 'replace')
         setNotice({ text: '구글로 로그인했어요. 그 책을 내 서재에 담았어요.', tone: 'info' })
       }
       // 담기에 실패하면 save 가 실패 알림을 이미 보여 줌
     } else {
-      go(returnScreenOf(saved))
+      go(returnScreenOf(saved), 'replace')
       setNotice({ text: '구글로 로그인했어요.', tone: 'info' })
     }
     refreshShelf()
@@ -493,6 +636,7 @@ function App() {
       setUser(null)
       setShelfIsbns(null)
       clearRecent() // L11.3: 로그아웃에 성공했을 때만 (실패하면 로그인 상태 그대로라 남겨 둠)
+      forgetHistory() // L12: 뒤로가기 메모리 표도 지금 칸만 남기고 비움 (화면 이동이 없으므로 기록은 그대로)
       setNotice(null)
       setSavePrompt(null)
       setReactionPrompt(false)
@@ -515,15 +659,16 @@ function App() {
     setShelfIsbns(null)
     setSavePrompt(null)
     clearRecent() // L11.3: 탈퇴하면 최근 본 책도 지움
-    go({ name: 'search' })
+    entriesRef.current.clear() // L12: 뒤로가기 메모리 표를 모두 비우고
+    go({ name: 'search' }, 'replace') //   지금 칸을 검색 화면으로 바꿔 씀 (뒤로가기로 로그인 상태 화면이 보이지 않게)
     setNotice({ text: '탈퇴했어요. 그동안 읽어볼래를 이용해 주셔서 고마워요.', tone: 'info' })
   }
 
-  function goResults(request: RecommendRequest) {
+  function goResults(request: RecommendRequest, mode: HistoryMode = 'push') {
     // L6-2: 어떤 요청이든 마지막 요청으로 기억 (L3 에서는 설문 결과만 덮어쓰지 않았음 → 이제 문장 없이 보냈으면 빈 칸)
     setLastRequest(request)
     setSearchId((n) => n + 1)
-    go({ name: 'results', request })
+    go({ name: 'results', request }, mode)
   }
   // (D1 의 탭 "추천도서" = 마지막 추천 결과로 가기 goLastResults 는 D3 에서 탭과 함께 없앰, 김경 결정 12/03)
 
@@ -664,6 +809,7 @@ function App() {
             key={searchId}
             request={screen.request}
             initialRound={screen.round}
+            onRoundShown={(round) => rememberRound(entryKey, round)} // L12: 이 칸의 회차를 메모리 표에
             onSelect={(isbn13, reason, round, rank) => go({ name: 'detail', request: screen.request, isbn13, reason, round, rank })}
             onBack={goSearch}
             onSearchAllGenres={() => goResults({ ...screen.request, genre: null })}
@@ -753,6 +899,7 @@ function App() {
           꼬리말 "앞"에 두는 이유: Tab 순서가 본문 → 최근 본 책 → 꼬리말이 되고, CSS 로 꼬리말 아래 여백을 줄 수 있음 */}
       {recentEnabled && (
         <RecentBooks
+          key={recentResetKey} // L12: 뒤로가기 때 팝업이 열려 있으면 이 번호를 바꿔 새로 그림 → 팝업 닫힘
           books={recentBooks}
           onRefresh={() => setRecentBooks(readRecentBooks())}
           onOpenBook={openRecentBook}
